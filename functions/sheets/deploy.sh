@@ -16,7 +16,7 @@ SERVICE_ACCOUNT="${SERVICE_ACCOUNT:-plot-device-sheets-readonly@${PROJECT}.iam.g
 ALLOWED_EMAILS="${ALLOWED_EMAILS:?set ALLOWED_EMAILS to the comma-separated Google accounts that may read}"
 # Required rather than optional: left unset, a redeploy for Plot Device alone would quietly take
 # Chessly Explorer's book away.
-BOOK_FILE_ID="${BOOK_FILE_ID:?set BOOK_FILE_ID to the Drive file id of Chessly Explorer's course book}"
+BOOK_FILE_ID="${BOOK_FILE_ID:?set BOOK_FILE_ID to the Drive file id of the Chessly Explorer course book}"
 ALLOWED_ORIGINS="https://plot.hani.fyi,https://hanikazmi.github.io,http://localhost:5173"
 
 cd "$(dirname "$0")"
