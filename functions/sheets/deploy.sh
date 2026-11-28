@@ -17,7 +17,7 @@ ALLOWED_EMAILS="${ALLOWED_EMAILS:?set ALLOWED_EMAILS to the comma-separated Goog
 # Required rather than optional: left unset, a redeploy for Plot Device alone would quietly take
 # Chessly Explorer's book away.
 BOOK_FILE_ID="${BOOK_FILE_ID:?set BOOK_FILE_ID to the Drive file id of the Chessly Explorer course book}"
-ALLOWED_ORIGINS="https://plot.hani.fyi,https://hanikazmi.github.io,http://localhost:5173"
+ALLOWED_ORIGINS="https://plot.hani.fyi,https://chess.hani.fyi,http://localhost:5173"
 
 cd "$(dirname "$0")"
 
