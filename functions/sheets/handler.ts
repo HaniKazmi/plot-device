@@ -1,3 +1,4 @@
+import type { BookCopy } from "./book.ts";
 import type { Config } from "./config.ts";
 import { admit, type TokenInfo } from "./google.ts";
 import { SESSION_HEADER, issueSession, verifySession } from "./session.ts";
@@ -15,6 +16,8 @@ export interface FunctionResponse {
   status: number;
   headers: Record<string, string>;
   body?: unknown;
+  /** Bytes already gzipped, sent as they are rather than serialised as `body` is. */
+  gzipped?: Buffer;
 }
 
 /** What the routes reach outside the process for, injected so the routing is testable offline. */
@@ -22,6 +25,8 @@ export interface Deps {
   fetchTokenInfo: (accessToken: string) => Promise<TokenInfo | undefined>;
   serviceAccountToken: () => Promise<string>;
   readRange: (spreadsheetId: string, range: string, token: string) => Promise<Response>;
+  /** Unset when the deployment names no book, which `GET /book` answers with a 404. */
+  readBook?: () => Promise<BookCopy>;
   nowSeconds: () => number;
   warn: (message: string) => void;
 }
@@ -47,7 +52,8 @@ const json = (status: number, body: unknown): FunctionResponse => ({
 
 /**
  * Builds the request handler: `POST /session` trades a Google access token for the function's own
- * session, and `GET /values` reads one range with the attached service account.
+ * session, `GET /values` reads one range with the attached service account, and `GET /book` serves
+ * Chessly Explorer's course book from Drive behind the same session.
  *
  * A read is one range and not the four together because the app issues them concurrently, which
  * measures faster than one batch, and fails them separately, so a renamed tab empties one medium
@@ -91,15 +97,20 @@ export const createHandler = (config: Config, deps: Deps) => {
     return json(200, { token, expiresAt: session.exp * 1000 });
   };
 
-  const values = async (request: FunctionRequest): Promise<FunctionResponse> => {
+  /** The 401 a read without a live session gets, or undefined to carry on. */
+  const refusal = (request: FunctionRequest): FunctionResponse | undefined => {
     const token = header(request, SESSION_HEADER)?.trim();
     const verdict = token
       ? verifySession(token, deps.nowSeconds(), config.sessionSecret)
       : { refused: "no session header" };
-    if ("refused" in verdict) {
-      deps.warn(`read refused: ${verdict.refused}`);
-      return json(401, UNAUTHORISED);
-    }
+    if (!("refused" in verdict)) return undefined;
+    deps.warn(`read refused: ${verdict.refused}`);
+    return json(401, UNAUTHORISED);
+  };
+
+  const values = async (request: FunctionRequest): Promise<FunctionResponse> => {
+    const refused = refusal(request);
+    if (refused) return refused;
 
     const { spreadsheetId, range } = request.query;
     if (typeof spreadsheetId !== "string" || typeof range !== "string" || !range)
@@ -123,6 +134,25 @@ export const createHandler = (config: Config, deps: Deps) => {
     return json(200, { values: body.values });
   };
 
+  const book = async (request: FunctionRequest): Promise<FunctionResponse> => {
+    const refused = refusal(request);
+    if (refused) return refused;
+    if (!deps.readBook) return json(404, { error: "This function serves no book" });
+
+    let copy: BookCopy;
+    try {
+      copy = await deps.readBook();
+    } catch (error) {
+      // Like a sheet fault: Drive's or the file's problem, never the 401 that signs a reader out.
+      return json(502, { error: error instanceof Error ? error.message : String(error) });
+    }
+    // The app sends the ETag it stored with its copy itself, rather than leaning on the browser's
+    // cache, so a 304 reaches it as a 304 and it skips parsing 12 MB it already holds.
+    const caching = { ETag: copy.etag, "Cache-Control": "private, no-cache", "Access-Control-Expose-Headers": "ETag" };
+    if (header(request, "if-none-match") === copy.etag) return { status: 304, headers: caching };
+    return { status: 200, headers: { "Content-Type": "application/json", ...caching }, gzipped: copy.gzipped };
+  };
+
   return async (request: FunctionRequest): Promise<FunctionResponse> => {
     const headers = cors(request);
     const respond = (response: FunctionResponse): FunctionResponse => ({
@@ -135,13 +165,14 @@ export const createHandler = (config: Config, deps: Deps) => {
         status: 204,
         headers: {
           "Access-Control-Allow-Methods": "GET, POST",
-          "Access-Control-Allow-Headers": `${SESSION_HEADER}, content-type`,
+          "Access-Control-Allow-Headers": `${SESSION_HEADER}, content-type, if-none-match`,
           "Access-Control-Max-Age": "86400",
         },
       });
     try {
       if (request.method === "POST" && request.path === "/session") return respond(await session(request));
       if (request.method === "GET" && request.path === "/values") return respond(await values(request));
+      if (request.method === "GET" && request.path === "/book") return respond(await book(request));
       return respond(json(404, { error: "Not found" }));
     } catch (error) {
       // Answered here rather than by the framework so the CORS headers ride along: without them the

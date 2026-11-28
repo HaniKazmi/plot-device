@@ -3236,8 +3236,11 @@ one entry in the box for each of the two questions.
   its syntax is held to what stripping erases. It shares no code with the app — the range strings
   arrive from `tabs.ts` on each request and the grid leaves as the Sheets API answered it — and CI
   typechecks it and runs its `node:test` suite in a job of its own. `deploy.sh` holds every
-  deployment value but the session secret, which Secret Manager supplies, and the email allowlist,
-  which is passed in so no address is written into the repository.
+  deployment value but the session secret, which Secret Manager supplies, and the email allowlist
+  and book file id, which are passed in so neither is written into the repository. Beside the
+  sheets it serves one other app: `GET /book` hands Chessly Explorer its course book, a JSON file in
+  Drive shared with the same service account, behind the same session (`book.ts`, and the
+  function's own README).
 - **`extension/`** — a standalone Chrome MV3 extension (plain JS, loaded unpacked) adding "Upload
   Game/Show/Movie Image" context-menu items on web images. Each opens a small window that fetches
   the image, asks for the object name — the title as the sheet writes it — says whether that name

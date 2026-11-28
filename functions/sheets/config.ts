@@ -1,7 +1,7 @@
 /**
  * Everything the function is told by its deployment, read once from the environment.
  *
- * Every value is required except the two with a stated default: a function missing its client id
+ * Every value is required except the book's file and the two with a stated default: a function missing its client id
  * or its allowlist would either refuse everyone, which reads as an auth bug in the app, or — for
  * an empty allowlist read as "no restriction" — admit anyone with a Google account. Failing at
  * start-up names the variable instead.
@@ -18,6 +18,12 @@ export interface Config {
   sessionSeconds: number;
   /** A service-account key file for local runs. Unset, tokens come from the metadata server. */
   credentialsPath: string | undefined;
+  /**
+   * The Drive file `GET /book` serves (Chessly Explorer's course book). Optional, unlike the rest:
+   * the sheets read nothing from it, and unset the route answers 404 rather than the function
+   * refusing to start.
+   */
+  bookFileId: string | undefined;
 }
 
 const required = (env: NodeJS.ProcessEnv, name: string) => {
@@ -59,5 +65,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv): Config => {
     sessionSecret: Buffer.from(secret),
     sessionSeconds: Math.round(days * 24 * 60 * 60),
     credentialsPath: env.GOOGLE_APPLICATION_CREDENTIALS?.trim() || undefined,
+    bookFileId: env.BOOK_FILE_ID?.trim() || undefined,
   };
 };
