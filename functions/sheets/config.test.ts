@@ -34,6 +34,11 @@ describe("loadConfig", () => {
     }
   });
 
+  it("reads the book's file as optional, so a deployment without one still starts", () => {
+    assert.equal(loadConfig(ENV).bookFileId, undefined);
+    assert.equal(loadConfig({ ...ENV, BOOK_FILE_ID: " 1AbC " }).bookFileId, "1AbC");
+  });
+
   it("refuses a short secret and a session length that is not a positive number", () => {
     assert.throws(() => loadConfig({ ...ENV, SESSION_SECRET: "short" }), /at least 32/);
     assert.throws(() => loadConfig({ ...ENV, SESSION_DAYS: "0" }), /SESSION_DAYS/);

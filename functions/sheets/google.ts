@@ -45,7 +45,14 @@ export const fetchTokenInfo = async (accessToken: string): Promise<TokenInfo | u
   return (await response.json()) as TokenInfo;
 };
 
-const SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
+/**
+ * Read-only on both, and still bounded by sharing: the service account reaches the Trackers book and
+ * the course book because each is shared with it, and nothing else in Drive.
+ */
+const SCOPES = [
+  "https://www.googleapis.com/auth/spreadsheets.readonly",
+  "https://www.googleapis.com/auth/drive.readonly",
+];
 
 /**
  * How long a token endpoint may take to answer. Concurrent reads share one pending fetch, so a fetch
@@ -84,7 +91,7 @@ const keyFileToken = async (path: string) => {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const unsigned = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({
     iss: key.client_email,
-    scope: SCOPE,
+    scope: SCOPES.join(" "),
     aud: "https://oauth2.googleapis.com/token",
     iat: now,
     exp: now + 3600,
@@ -103,12 +110,12 @@ const keyFileToken = async (path: string) => {
 };
 
 /**
- * The metadata server mints the attached account's token at whatever scopes are asked for. Without
- * `scopes` it answers `cloud-platform`, which the Sheets API refuses.
+ * The metadata server mints the attached account's token at whatever scopes are asked for, as a
+ * comma-separated list. Without `scopes` it answers `cloud-platform`, which the Sheets API refuses.
  */
 const metadataToken = async () => {
   const response = await fetch(
-    `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token?scopes=${SCOPE}`,
+    `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token?scopes=${SCOPES.join(",")}`,
     { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS) },
   );
   return readToken(response, "metadata server");
@@ -156,3 +163,19 @@ export const readRange = async (spreadsheetId: string, range: string, token: str
     `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
+
+const DRIVE_FILES = "https://www.googleapis.com/drive/v3/files";
+
+/**
+ * A file's content hash, which changes exactly when a new version is uploaded. A file made in Google
+ * Docs or Sheets has none, which is how the book store tells one from an uploaded JSON file.
+ */
+export const readDriveChecksum = async (fileId: string, token: string) =>
+  fetch(`${DRIVE_FILES}/${encodeURIComponent(fileId)}?fields=md5Checksum&supportsAllDrives=true`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+export const readDriveContent = async (fileId: string, token: string) =>
+  fetch(`${DRIVE_FILES}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });

@@ -4,7 +4,8 @@
 #
 # One-time setup this assumes (see README.md in this folder): the APIs enabled, the service account
 # created and shared as Viewer on the Trackers book, and the `sheets-session-secret` secret created
-# with that account allowed to read it.
+# with that account allowed to read it; the Drive API enabled and Chessly Explorer's book shared with
+# the account as Viewer.
 set -euo pipefail
 
 PROJECT="${PROJECT:?set PROJECT to the GCP project id}"
@@ -13,7 +14,10 @@ REGION="${REGION:-us-central1}"
 SERVICE_ACCOUNT="${SERVICE_ACCOUNT:-plot-device-sheets-readonly@${PROJECT}.iam.gserviceaccount.com}"
 
 ALLOWED_EMAILS="${ALLOWED_EMAILS:?set ALLOWED_EMAILS to the comma-separated Google accounts that may read}"
-ALLOWED_ORIGINS="https://plot.hani.fyi,http://localhost:5173"
+# Required rather than optional: left unset, a redeploy for Plot Device alone would quietly take
+# Chessly Explorer's book away.
+BOOK_FILE_ID="${BOOK_FILE_ID:?set BOOK_FILE_ID to the Drive file id of Chessly Explorer's course book}"
+ALLOWED_ORIGINS="https://plot.hani.fyi,https://hanikazmi.github.io,http://localhost:5173"
 
 cd "$(dirname "$0")"
 
@@ -37,7 +41,7 @@ gcloud functions deploy sheets \
   --memory=512Mi \
   --concurrency=8 \
   --max-instances=2 \
-  --set-env-vars="^;^GOOGLE_CLIENT_ID=${CLIENT_ID};ALLOWED_EMAILS=${ALLOWED_EMAILS};ALLOWED_ORIGINS=${ALLOWED_ORIGINS}" \
+  --set-env-vars="^;^GOOGLE_CLIENT_ID=${CLIENT_ID};ALLOWED_EMAILS=${ALLOWED_EMAILS};ALLOWED_ORIGINS=${ALLOWED_ORIGINS};BOOK_FILE_ID=${BOOK_FILE_ID}" \
   --set-secrets="SESSION_SECRET=sheets-session-secret:latest"
 
 gcloud functions describe sheets --project="$PROJECT" --region="$REGION" --format='value(serviceConfig.uri)'

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { loadConfig } from "./config.ts";
+import type { BookCopy } from "./book.ts";
 import { createHandler, type Deps, type FunctionRequest } from "./handler.ts";
 import { issueSession } from "./session.ts";
 
@@ -150,13 +151,73 @@ describe("GET /values", () => {
   });
 });
 
+describe("GET /book", () => {
+  const copy: BookCopy = { etag: '"abc"', gzipped: Buffer.from("gzipped book") };
+  const readBook = async () => copy;
+  const get = (token: string | undefined, extra: Record<string, string> = {}) =>
+    request({
+      path: "/book",
+      headers: { origin: "https://chessly.example", "x-plot-session": token, ...extra },
+    });
+  const chesslyConfig = { ...config, allowedOrigins: new Set(["https://chessly.example"]) };
+
+  it("serves the gzipped book with its ETag, readable cross-origin", async () => {
+    const response = await createHandler(chesslyConfig, deps({ readBook }))(get(sessionToken()));
+
+    assert.equal(response.status, 200);
+    assert.equal(response.gzipped, copy.gzipped);
+    assert.equal(response.headers.ETag, '"abc"');
+    assert.equal(response.headers["Access-Control-Expose-Headers"], "ETag");
+    assert.equal(response.headers["Access-Control-Allow-Origin"], "https://chessly.example");
+  });
+
+  it("answers 304 with no body to a device already holding this version", async () => {
+    const response = await createHandler(
+      chesslyConfig,
+      deps({ readBook }),
+    )(get(sessionToken(), { "if-none-match": '"abc"' }));
+
+    assert.equal(response.status, 304);
+    assert.equal(response.gzipped, undefined);
+    assert.equal(response.headers.ETag, '"abc"');
+  });
+
+  it("answers 401 without a live session, and never reads the book", async () => {
+    let reads = 0;
+    const handle = createHandler(config, deps({ readBook: async () => (reads++, copy) }));
+
+    for (const token of [undefined, sessionToken(-1)]) assert.equal((await handle(get(token))).status, 401);
+    assert.equal(reads, 0);
+  });
+
+  it("reports a Drive fault as a 502, never as the 401 that signs a reader out", async () => {
+    const response = await createHandler(
+      config,
+      deps({
+        readBook: async () => {
+          throw new Error("Drive answered 404 for the book: File not found");
+        },
+      }),
+    )(get(sessionToken()));
+
+    assert.equal(response.status, 502);
+    assert.match((response.body as { error: string }).error, /File not found/);
+  });
+
+  it("answers 404 on a deployment that names no book", async () => {
+    const response = await createHandler(config, deps())(get(sessionToken()));
+
+    assert.equal(response.status, 404);
+  });
+});
+
 describe("CORS", () => {
-  it("answers a preflight for the two headers the app sends", async () => {
+  it("answers a preflight for the headers the apps send", async () => {
     const response = await createHandler(config, deps())(request({ method: "OPTIONS", path: "/values" }));
 
     assert.equal(response.status, 204);
     assert.equal(response.headers["Access-Control-Allow-Origin"], "https://plot.hani.fyi");
-    assert.equal(response.headers["Access-Control-Allow-Headers"], "x-plot-session, content-type");
+    assert.equal(response.headers["Access-Control-Allow-Headers"], "x-plot-session, content-type, if-none-match");
   });
 
   it("names no origin to a page off the list", async () => {
