@@ -71,12 +71,20 @@ const prefetchCardHierarchyDialog = () => {
 };
 
 /**
- * Provides a tab's own cold-load hierarchy only while the cross-media union has not yet landed,
- * skipping `build()` once `CardHierarchyContext` is present.
+ * Provides a tab's own hierarchy whenever the cross-media union has not yet landed or does not hold
+ * `entryKey`, skipping `build()` once `CardHierarchyContext` can resolve `entryKey` directly.
  */
-export const CardColdFallback = ({ build, children }: { build: () => CardFallbackHierarchy; children: ReactNode }) => {
-  const hasUnion = useContext(CardHierarchyContext) !== undefined;
-  if (hasUnion) return children;
+export const CardColdFallback = ({
+  entryKey,
+  build,
+  children,
+}: {
+  entryKey: string;
+  build: () => CardFallbackHierarchy;
+  children: ReactNode;
+}) => {
+  const lookup = useContext(CardHierarchyContext);
+  if (lookup?.forEntry(entryKey)) return children;
   return <CardFallbackContext.Provider value={build()}>{children}</CardFallbackContext.Provider>;
 };
 

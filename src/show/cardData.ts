@@ -113,7 +113,7 @@ export const seasonRows = (season: Season, scheme: Scheme): LedgerRow[] => {
  */
 export const SHOW_UNIT: FinishedFold<Season> = {
   labels: ["Seasons", "Shows"],
-  of: (season) => `${season.name}\0${season.artwork}`,
+  of: (season) => `${season.showId}\0${season.artwork}`,
   labelOf: (season) => season.name,
   defaultFolded: true,
   scope: "series",
@@ -122,11 +122,11 @@ export const SHOW_UNIT: FinishedFold<Season> = {
 export const seasonEntryDescriptor = (season: Season, today: YearMonthDay): CardEntryDescriptor => ({
   key: seasonKey(season),
   subject: showSubject(season),
-  workKey: season.name,
+  workKey: season.showId,
   medium: "show",
   shape: "poster",
   franchise: season.franchise,
-  seriesId: showSeriesId(season.name),
+  seriesId: showSeriesId(season.showId),
   seriesTitle: season.name,
   seriesNumber: season.s,
   badge: `S${season.s}`,
@@ -188,11 +188,13 @@ export const showSeriesRows = (seasons: readonly Season[], scheme: Scheme): Ledg
 
   if (latest.episodeLength) rows.push({ label: "Episode", value: `${latest.episodeLength} min` });
 
-  rows.push({
-    label: "Franchise",
-    ...linked(FRANCHISE_KEY, latest.franchise),
-    swatch: franchiseToColour(latest, scheme) || undefined,
-  });
+  if (latest.franchise && ordered.every((s) => s.franchise === latest.franchise)) {
+    rows.push({
+      label: "Franchise",
+      ...linked(FRANCHISE_KEY, latest.franchise),
+      swatch: franchiseToColour(latest, scheme) || undefined,
+    });
+  }
 
   return rows;
 };
@@ -201,12 +203,13 @@ export const showSeriesDescriptor = (seasons: readonly Season[], today: YearMont
   const sortedSeasons = seasons.toSorted((a, b) => a.s - b.s || byDate(a.startDate, b.startDate));
   const entries = orderSeriesEntries(sortedSeasons.map((s) => seasonEntryDescriptor(s, today)));
   const latest = sortedSeasons[sortedSeasons.length - 1];
+  const sharedFranchise = sortedSeasons.every((s) => s.franchise === latest.franchise) ? latest.franchise : "";
 
   return {
-    id: showSeriesId(latest.name),
+    id: showSeriesId(latest.showId),
     medium: "show",
     shape: "poster",
-    franchise: latest.franchise,
+    franchise: sharedFranchise,
     title: latest.name,
     kindLabel: "Show",
     entriesHeading: "Seasons",
@@ -225,22 +228,25 @@ export const showSeriesDescriptor = (seasons: readonly Season[], today: YearMont
 export const showFallbackHierarchy = (
   season: Season,
   own: readonly Season[],
+  seriesOwn: readonly Season[],
   today: YearMonthDay,
   hoverCard: (s: Season) => ReactNode,
 ): CardFallbackHierarchy => {
+  const combined = [...new Set([...own, ...seriesOwn])];
   const byShow = new Map<string, Season[]>();
-  for (const s of own) byShow.setIfAbsent(s.name, []).push(s);
+  for (const s of combined) byShow.setIfAbsent(s.showId, []).push(s);
 
   const entry = seasonEntryDescriptor(season, today);
   const allSeries = [...byShow.values()]
     .filter((group) => group.length > 1)
     .map((group) => showSeriesDescriptor(group, today));
   const series = allSeries.find((s) => s.id === entry.seriesId);
+  const franchiseSeries = allSeries.filter((s) => s.franchise === season.franchise);
   const allEntries = own.map((s) => seasonEntryDescriptor(s, today));
   const totalHours = own.map((s) => s.minutes).sum() / 60;
   const franchise =
     own.length > 1
-      ? buildSameMediumFranchise(season.franchise, allEntries, allSeries, SHOW_EPOCH, totalHours)
+      ? buildSameMediumFranchise(season.franchise, allEntries, franchiseSeries, SHOW_EPOCH, totalHours)
       : undefined;
 
   return {

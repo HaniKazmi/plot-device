@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCardHierarchy } from "../../src/app/cardHierarchyData";
 import { toOmniItems } from "../../src/app/library";
-import { resolveInitialZoom, stepCardZoom } from "../../src/common/cardHierarchy";
+import { franchiseRoster, orderedCardEntries, resolveInitialZoom, stepCardZoom } from "../../src/common/cardHierarchy";
 import { YearMonthDay } from "../../src/common/date";
 import { bookItemKey } from "../../src/book/statsData";
 import { seasonKey } from "../../src/show/cardData";
@@ -196,5 +196,60 @@ describe("buildCardHierarchy", () => {
     expect(step2.entryKey).toBe(seasonKey(shows[2]));
 
     expect(firstWatch.franchise!.rows("light").map((r) => r.label)).not.toContain("Longest game");
+  });
+
+  it("does not leak cross-franchise series into another franchise, deduplicates colliding keys, and keeps same-title shows apart", () => {
+    const games = [
+      videoGame({ name: "FF7", franchise: "Final Fantasy", series: "Final Fantasy", startDate: day(2020, 1, 1) }),
+      videoGame({ name: "FF8", franchise: "Final Fantasy", series: "Final Fantasy", startDate: day(2020, 2, 1) }),
+      // Crossover entry pointing at the Final Fantasy series while belonging to Kingdom Hearts (3 entries total in KH).
+      videoGame({
+        name: "KH: Melody",
+        franchise: "Kingdom Hearts",
+        series: "Final Fantasy",
+        startDate: day(2021, 1, 1),
+      }),
+      videoGame({ name: "Kingdom Hearts", franchise: "Kingdom Hearts", startDate: day(2019, 1, 1) }),
+      videoGame({ name: "Kingdom Hearts II", franchise: "Kingdom Hearts", startDate: day(2019, 6, 1) }),
+    ];
+    const duplicateMovies = [
+      movie({ name: "Dune", franchise: "Dune", startDate: day(2021, 10, 22) }),
+      movie({ name: "Dune", franchise: "Dune", startDate: day(2021, 10, 22) }),
+    ];
+    const sameTitleShows = [
+      ...showSeasons(
+        { name: "Avatar", showId: "Avatar", franchise: "Avatar" },
+        { s: 1, startDate: day(2020, 5, 1), endDate: day(2020, 5, 10) },
+        { s: 2, startDate: day(2020, 5, 11), endDate: day(2020, 5, 20) },
+      ),
+      ...showSeasons(
+        { name: "Avatar", showId: "Avatar#2", franchise: "Avatar" },
+        { s: 1, startDate: day(2024, 2, 22), endDate: day(2024, 3, 1) },
+        { s: 2, startDate: day(2026, 3, 1), endDate: day(2026, 3, 15) },
+      ),
+    ];
+
+    const lib = library({ game: games, movie: duplicateMovies, show: sameTitleShows });
+    const hierarchy = buildCardHierarchy(lib, toOmniItems(lib), TODAY);
+
+    const kh = hierarchy.forFranchise("Kingdom Hearts")!;
+    expect(kh.series).toEqual([]);
+    expect(kh.singleSeriesOnly).toBe(false);
+    expect(franchiseRoster(kh, "all").every((item) => item.kind === "standalone")).toBe(true);
+    expect(orderedCardEntries(kh, undefined, kh.entries[0]).map((e) => e.title)).toEqual([
+      "Kingdom Hearts",
+      "Kingdom Hearts II",
+      "KH: Melody",
+    ]);
+
+    const dune = hierarchy.forFranchise("Dune")!;
+    expect(dune.entries).toHaveLength(1);
+
+    const avatar = hierarchy.forFranchise("Avatar")!;
+    expect(avatar.series.map((s) => [s.id, s.entries.length])).toEqual([
+      ["show:Avatar", 2],
+      ["show:Avatar#2", 2],
+    ]);
+    expect(avatar.singleSeriesOnly).toBe(false);
   });
 });

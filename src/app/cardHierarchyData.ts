@@ -115,9 +115,9 @@ export const buildCardHierarchy = (library: Library, items: OmniItem[], today: Y
 
   const seriesById = new Map<string, CardSeriesDescriptor>();
 
-  const showsByName = new Map<string, Season[]>();
-  for (const season of library.show) showsByName.setIfAbsent(season.name, []).push(season);
-  for (const seasons of showsByName.values()) {
+  const showsById = new Map<string, Season[]>();
+  for (const season of library.show) showsById.setIfAbsent(season.showId, []).push(season);
+  for (const seasons of showsById.values()) {
     if (seasons.length > 1) {
       const descriptor = showSeriesDescriptor(seasons, today);
       seriesById.set(descriptor.id, descriptor);
@@ -174,9 +174,14 @@ export const buildCardHierarchy = (library: Library, items: OmniItem[], today: Y
 
   const franchisesByName = new Map<string, CardFranchiseDescriptor>();
   for (const [franchise, group] of byFranchise.entries()) {
+    const seenKeys = new Set<string>();
     const entries = group
       .map((item) => entriesByKey.get(item.key))
-      .filter((entry): entry is CardEntryDescriptor => entry !== undefined)
+      .filter((entry): entry is CardEntryDescriptor => {
+        if (!entry || seenKeys.has(entry.key)) return false;
+        seenKeys.add(entry.key);
+        return true;
+      })
       .toSorted((a, b) => byDate(a.start, b.start));
     if (entries.length === 0) continue;
 
@@ -185,13 +190,16 @@ export const buildCardHierarchy = (library: Library, items: OmniItem[], today: Y
     for (const entry of entries) {
       if (!entry.seriesId || seenSeries.has(entry.seriesId)) continue;
       const parent = seriesById.get(entry.seriesId);
-      if (parent) {
+      if (parent && parent.franchise === franchise) {
         seenSeries.add(parent.id);
         seriesList.push(parent);
       }
     }
 
-    const singleSeriesOnly = seriesList.length === 1 && seriesList[0].entries.length === entries.length;
+    const singleSeriesOnly =
+      seriesList.length === 1 &&
+      entries.every((entry) => entry.seriesId === seriesList[0].id) &&
+      seriesList[0].entries.length === entries.length;
     const earliestEpoch = entries.reduce((min, entry) => (entry.epoch < min ? entry.epoch : min), entries[0].epoch);
     const hours = measureOf(group, "Hours");
     const works = worksIn(group);

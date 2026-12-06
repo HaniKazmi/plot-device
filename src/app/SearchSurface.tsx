@@ -445,7 +445,7 @@ export const SearchSurface = ({
     setPicked({
       kind: "item",
       item: entry.item,
-      scope: entry.item.medium === "show" ? "series" : undefined,
+      scope: moduleOf(entry.item).workScope,
       at: pathname,
     });
   };

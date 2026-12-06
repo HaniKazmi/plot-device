@@ -1145,8 +1145,8 @@ one.
 
 ### Franchise page — `omnibus/FranchisePage.tsx`
 
-Every franchise has a page at `#/omnibus/franchise/<name>`, reached from the search box's franchise hits
-and from the franchise's name wherever the app states it:
+Every franchise has a page at `#/omnibus/franchise/<name>`, reached from the `Full page ↗` link in an
+expanded card's bar (while franchise names and search hits open the franchise's card in place):
 how much of it there is, when it ran, who made it, and every work of it on shelves. It is the
 Omnibus's own sections drawn over one franchise's rows — the union filtered on the raw franchise
 column, as the Top franchises wall groups — so a figure here and the same figure on the Omnibus cannot be
@@ -1671,9 +1671,10 @@ the way out is one key pressed twice rather than two keys to learn. Escape is re
 `onClose` reason rather than off the key handler, whose ordering against the `Modal`'s internal
 listener is not ours to fix; a backdrop press means close whatever the box is held to.
 
-A franchise hit goes to the franchise's own page (§ Franchise page) rather than opening a layer: a
-page has an address, the back button leaves it, and it is where every other mention of a franchise
-leads. A work hit mounts the item's own card with
+Both franchise hits and work hits open the item's unified card (`CardHierarchyView.tsx`) in place — at
+`"franchise"` scope for a franchise hit and `moduleOf(item).workScope` (`"series"` for shows, `"entry"`
+otherwise) for a work hit, with `Full page ↗` in the card's bar leading on to the franchise's own page
+(§ Franchise page) — mounting the card with
 `openOnMount`, in a host the reader never sees and fixed at a pixel rather than `display: none` so
 the thumbnail loads and samples the colour the dialog is themed from, and unmounts it on
 `onDetailClosed`; `OmniCardMediaImage` dispatches by medium, so a hit reached through search shows
@@ -2253,9 +2254,10 @@ implements (`game/`, `show/`, `movie/`, `book/`, `app/` over the union): the ada
 `Finished`, `StatList` and the timeline tooltips render domain artwork and detail panels without
 knowing the model. Several props are shaped by cost or surface:
 
-- `detailComponent` is a thunk (`() => ReactNode`): `Finished` renders a card per item uncapped, that
-  tree mounting only for the card opened. `TimelineData.tooltip` is a thunk likewise (§7, object
-  lifetimes).
+- `entryKey`, `franchiseName`, `initialScope` and `fallbackProvider` drive the lazy-loaded
+  `CardHierarchyView` dialog: `Finished` renders a card per item uncapped, mounting the `Dialog` and
+  resolving fallback hierarchy only for the card opened. `TimelineData.tooltip` is a thunk likewise
+  (§7, object lifetimes).
 - `extractColour` is an opt-in, a theme derived from artwork costing a canvas read per image.
 - `colour` is the card's theme colour; `chromeColour` sets the collapsed card's ground, panel and
   chip alone, leaving `colour` to the expanded card — the Now band painting four cards in their tabs'
@@ -2962,10 +2964,10 @@ with an error to say so:
   a phone-only style rule takes wherever the value itself has to change and not only be hidden.
   Written inline it bails with `BuildHIR::lowerExpression … Expected Identifier, got CallExpression
 key in ObjectExpression`; pulled out to a plain function taking the varying pieces as arguments —
-  `sheetBarSx`, `dialogCardSx`, among others — the literal itself sits at module scope and the
+  `zoomCardSx`, `zoomBarSx`, `heroStageSx`, among others — the literal itself sits at module scope and the
   component stays compiled.
 
-The baseline is **333 compiled, 0 bailed**, so any bailout is a regression; the `MethodCall` kind
+The baseline is **334 compiled, 0 bailed**, so any bailout is a regression; the `MethodCall` kind
 responds to moving the computation into a plain module. Re-check by passing a `logger` to
 `reactCompilerPreset` (see [AGENTS.md](./AGENTS.md)). The compiler costs about 4% of bundle size
 (~15KB gzipped) in cache slots, a trade `npm run analyze` keeps honest.

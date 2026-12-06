@@ -22,6 +22,8 @@ import {
 export interface Season {
   /** The show's title. */
   name: string;
+  /** Unique per show-header row in the sheet, disambiguating remakes or reboots that share a title. */
+  showId: string;
   s: number;
   e: number;
   subtitle?: string;
@@ -164,10 +166,10 @@ export const daysWatching = (season: Season, today: YearMonthDay) =>
   daysSince(season.startDate, season.endDate ?? today);
 
 /**
- * The strip key carries the show's name, season number, and start date so neither two shows' first
- * seasons nor a rewatched season of the same show collide.
+ * The strip key carries the show's id, season number, and start date so two shows with the same
+ * title, their first seasons, and a rewatched season of the same show never collide.
  */
-export const spanKey = (season: Season) => `${season.name}-S${season.s}-${season.startDate}`;
+export const spanKey = (season: Season) => `${season.showId}-S${season.s}-${season.startDate}`;
 
 /**
  * The same tuple under the medium's name, identifying a season among the union of the four libraries.
@@ -178,7 +180,7 @@ export const seasonKey = (season: Season) => `show-${spanKey(season)}`;
  * What a season's card looks for on a franchise strip: every season of the same show shares a
  * subject so the strip rings the whole show and highlights this season harder as its focus.
  */
-export const showSubject = (season: Season) => `show-${season.name}`;
+export const showSubject = (season: Season) => `show-${season.showId}`;
 
 /**
  * A season in a franchise strip's vocabulary.

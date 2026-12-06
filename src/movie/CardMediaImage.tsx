@@ -15,7 +15,10 @@ const MovieColdFallback = ({ movie, children }: { movie: Movie; children: ReactN
   const own = useFranchiseMovies(movie);
   const seriesOwn = useSeriesMovies(movie);
   return (
-    <CardColdFallback build={() => movieFallbackHierarchy(movie, own, seriesOwn, (m) => <MovieHoverCard item={m} />)}>
+    <CardColdFallback
+      entryKey={movieItemKey(movie)}
+      build={() => movieFallbackHierarchy(movie, own, seriesOwn, (m) => <MovieHoverCard item={m} />)}
+    >
       {children}
     </CardColdFallback>
   );

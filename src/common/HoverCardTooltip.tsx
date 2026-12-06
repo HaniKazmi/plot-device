@@ -97,6 +97,11 @@ interface HoverCardProps {
    */
   transparent?: boolean;
   /**
+   * Whether pressing the anchor itself should put the hover card away immediately (for example, a
+   * bead on an expanded card's franchise strip switching that card to the hovered entry in place).
+   */
+  dismissOnPress?: boolean;
+  /**
    * Whether the reader is pointing with a finger, where a chart has already asked.
    *
    * The answer is one media query for a whole chart, and a chart is hundreds of marks — the full
@@ -255,7 +260,7 @@ const popperSx = (hidden: boolean, transparent: boolean) =>
  * flag is held here rather than left to MUI so a card that has opened a dialog of its own can keep
  * the popper mounted under it (`HoverCardHold`).
  */
-const HoverCardPopper = ({ colour, title, placement, transparent, children }: HoverCardProps) => {
+const HoverCardPopper = ({ colour, title, placement, transparent, dismissOnPress, children }: HoverCardProps) => {
   const popper = useRef<PopperInstance | null>(null);
   const [hovered, setHovered] = useState(false);
   /**
@@ -347,13 +352,12 @@ const HoverCardPopper = ({ colour, title, placement, transparent, children }: Ho
         },
       }}
     >
-      {transparent || children.props.onClick !== undefined
-        ? // A card that ignores the pointer — or whose anchor handles a click of its own, such as a
-          // franchise strip bead switching entries in place — uses that press as the card's way out. A layer opened from the mark covers the chart and swallows the
-          // pointer, so the mark never gets the leave event that would close it — left standing, the
-          // card floats over the layer and is still there when the layer is dismissed, with the
-          // pointer long since somewhere else. Only the pressed mark's own card can be open at that
-          // moment, so it is the only one that has to be told.
+      {transparent || dismissOnPress
+        ? // Two anchors use their own press as the card's way out: a `transparent` timeline mark
+          // whose press opens a dialog over the chart (swallowing the pointer so no leave event
+          // arrives), and a `dismissOnPress` franchise-strip bead inside an expanded card whose
+          // press switches that card to the hovered entry in place (so the 500px preview should
+          // not stay parked over the card now showing it).
           cloneElement(children, {
             onClick: (event: MouseEvent<HTMLElement>) => {
               setPressed(true);

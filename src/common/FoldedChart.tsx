@@ -81,7 +81,7 @@ interface FoldProps {
    * A thunk because both are derived from the chart's own data — a second pivot of the barchart,
    * the sunburst's first ring — and from `sm` up nothing reads them. Called past the width check
    * and once for the pair, so a card that needs the same pivot for both does not build it twice.
-   * `Card`'s `detailComponent` defers a subtree the same way.
+   * `TimelineData.tooltip` defers a subtree the same way.
    */
   fold: () => Fold;
   children: ReactNode;

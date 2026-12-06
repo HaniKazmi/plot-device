@@ -28,6 +28,18 @@ describe("flattening the sheet into seasons", () => {
     expect(seasons.map((s) => s.name)).toEqual(["Severance", "Andor"]);
   });
 
+  it("assigns distinct showIds when two show headers share the same Title, keeping remakes separate", () => {
+    const seasons = jsonConverter([
+      showRow({ Title: "Avatar: The Last Airbender", Style: "Stylised", Network: "Nickelodeon" }),
+      seasonRow({ Season: "1", "Start Date": "2020-05-01", "End Date": "2020-05-10" }),
+      showRow({ Title: "Avatar: The Last Airbender", Style: "Realistic", Network: "Netflix" }),
+      seasonRow({ Season: "1", "Start Date": "2024-02-22", "End Date": "2024-03-01" }),
+    ]);
+
+    expect(seasons.map((s) => s.name)).toEqual(["Avatar: The Last Airbender", "Avatar: The Last Airbender"]);
+    expect(seasons.map((s) => s.showId)).toEqual(["Avatar: The Last Airbender", "Avatar: The Last Airbender#2"]);
+  });
+
   it("carries the show-level columns through as the sheet holds them", () => {
     const [season] = jsonConverter([showRow(), seasonRow()]);
 
@@ -322,7 +334,7 @@ describe("bad rows", () => {
 
 describe("the cache config", () => {
   it("keys the cache on the domain and a version, so a shape change can bump it", () => {
-    expect(showDataConfig.storageKey).toBe("show-data-cache-v9");
+    expect(showDataConfig.storageKey).toBe("show-data-cache-v10");
     expect(showDataConfig.converter).toBe(jsonConverter);
   });
 });

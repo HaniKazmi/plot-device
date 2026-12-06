@@ -12,8 +12,7 @@ import { asWork, seasonEntry, seasonKey, type Measure, type Season } from "./typ
 const seasonItems = (seasons: Season[]): OmniItem[] =>
   seasons.map((season): OmniItem => ({
     medium: "show",
-    // The show's name and the season number, which is what the tab keys a season by: every
-    // season of a show carries its show's name and only the number separates them.
+    // The show's id, season number and start date (`seasonKey`), separating seasons, remakes and rewatches.
     key: seasonKey(season),
     name: season.name,
     closeDate: season.endDate,
@@ -44,9 +43,9 @@ export const showModule: MediumModule<Season, Measure> = {
   artwork: (season) => season.artwork || undefined,
   // A strip of six cards all reading the same show name says nothing about what was watched.
   title: (season) => `${season.name} S${season.s}`,
-  // The show's name: every season of one show collapses to one card on walls that show one picture
-  // per work (Omnibus gallery, search, top franchises).
-  work: (season) => season.name,
+  // The show's header id: every season of one show collapses to one card on walls that show one
+  // picture per work (Omnibus gallery, search, top franchises), while remakes stay distinct.
+  work: (season) => season.showId,
   // Steps a season's custom artwork aside for the show's own poster where one card fronts the show.
   asWork,
   workScope: "series",
