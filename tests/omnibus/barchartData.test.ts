@@ -7,16 +7,11 @@ import { certificateToColour, genreToColour, styleToColour } from "../../src/uti
 import { book } from "../fixtures/books";
 import { library } from "../fixtures/library";
 import { movie } from "../fixtures/movies";
-import { season, show } from "../fixtures/shows";
+import { season } from "../fixtures/shows";
 import { videoGame } from "../fixtures/gameRows";
 
-const showWith = (start: number, end: number, minutes: number) => {
-  const parent = show({ startDate: YearMonthDay.get(start, 3, 1) });
-  parent.s = [
-    season(parent, { startDate: YearMonthDay.get(start, 3, 1), endDate: YearMonthDay.get(end, 6, 1), minutes }),
-  ];
-  return parent;
-};
+const showWith = (start: number, end: number, minutes: number) =>
+  season({ startDate: YearMonthDay.get(start, 3, 1), endDate: YearMonthDay.get(end, 6, 1), minutes });
 
 describe("omniBarchartRows", () => {
   it("names each series by its medium and colours it by the tab's one vocabulary", () => {

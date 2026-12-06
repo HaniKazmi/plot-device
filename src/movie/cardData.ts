@@ -1,14 +1,37 @@
-import type { LedgerRow, PanelSubtitlePart } from "../common/Card";
+import type { CardStat, LedgerRow, PanelSubtitlePart } from "../common/Card";
+import {
+  buildSameMediumFranchise,
+  hasDistinctArt,
+  orderSeriesEntries,
+  seriesIdentifier,
+  type CardEntryDescriptor,
+  type CardFallbackHierarchy,
+  type CardSeriesDescriptor,
+} from "../common/cardHierarchy";
 import { FRANCHISE_KEY } from "../common/filterSchema";
+import { byDate } from "../common/finishedData";
 import { ledgerParts, linked } from "../common/ledgerRow";
 import { seriesRow } from "../common/series";
-import type { FranchiseEntry } from "../common/franchiseUnion";
-import type { MediumSpan } from "../common/medium";
 import type { ReactNode } from "react";
-import { formatDate } from "../common/date";
-import { certificateToColour, franchiseToColour, genreToColour, mediumFills, type Scheme } from "../utils/types";
-import { movieItemKey } from "./statsData";
-import { venueToColour, type Movie } from "./types";
+import { formatDate, formatDateRange } from "../common/date";
+import { certificateToColour, franchiseToColour, genreToColour, type Scheme } from "../utils/types";
+import "../utils/arrayUtils";
+import "../utils/mapUtils";
+import { format } from "../utils/mathUtils";
+import {
+  MOVIE_EPOCH,
+  movieEntry,
+  movieItemKey,
+  movieSpan,
+  scoreBand,
+  scoreBandToColour,
+  venueToColour,
+  type Movie,
+} from "./types";
+
+export { movieEntry, movieSpan };
+
+export const movieSeriesId = (series: string) => seriesIdentifier("movie", series);
 
 /**
  * How a film is named wherever it is promoted: where it was watched, who directed it, then the
@@ -77,26 +100,139 @@ export const movieRows = (movie: Movie, scheme: Scheme): LedgerRow[] => {
   return rows;
 };
 
-/**
- * When a film ran, for any scale that places it: a point — `start === end` — which every strip
- * floors to its own minimum band width and draws as a dot. Being watched is the whole of a film,
- * so its watch date is both ends of it and there is nothing for the span to run to.
- */
-export const movieSpan = (movie: Movie): MediumSpan => ({
-  start: movie.startDate,
-  end: movie.startDate,
-});
+export const movieStats = (movie: Movie, scheme: Scheme): CardStat[] => [
+  ...(movie.score !== undefined
+    ? [{ label: "Score", value: `${movie.score}/10`, colour: scoreBandToColour(scoreBand(movie.score), scheme) }]
+    : []),
+  { label: "Minutes", value: movie.minutes },
+  { label: "Seen in", value: movie.venue },
+];
 
-/**
- * A film in a franchise strip's vocabulary. One mapper for the tab's own index and the union.
- */
-export const movieEntry = (movie: Movie, hoverCard: () => ReactNode): FranchiseEntry => ({
+export const movieEntryDescriptor = (movie: Movie): CardEntryDescriptor => ({
   key: movieItemKey(movie),
   subject: movieItemKey(movie),
-  franchise: movie.franchise,
+  workKey: `${movie.name}-${movie.releaseDate}`,
   medium: "movie",
-  fill: mediumFills.movie,
-  label: movie.name,
+  shape: "banner",
+  franchise: movie.franchise,
+  seriesId: movie.series ? movieSeriesId(movie.series) : undefined,
+  seriesTitle: movie.series || undefined,
+  seriesNumber: movie.seriesNumber,
+  badge: movie.seriesNumber !== undefined ? `#${movie.seriesNumber}` : undefined,
+  title: movie.name,
+  rowTitle: movie.name,
+  rowSubtitle: [movie.venue, formatDate(movie.startDate)].filter(Boolean).join(" · "),
+  primaryFigure: movie.score !== undefined ? `${movie.score}/10` : `${format(movie.minutes)} min`,
+  secondaryFigure: movie.score !== undefined ? `${format(movie.minutes)} min` : undefined,
+  artwork: movie.artwork,
+  workArtwork: movie.artwork,
   ...movieSpan(movie),
-  hoverCard,
+  epoch: MOVIE_EPOCH,
+  stats: (scheme) => movieStats(movie, scheme),
+  rows: (scheme) => movieRows(movie, scheme),
 });
+
+export const movieSeriesStats = (movies: readonly Movie[], scheme: Scheme): CardStat[] => {
+  const scored = movies.filter((m): m is Movie & { score: number } => m.score !== undefined);
+  const avgScore =
+    scored.length > 0 ? Math.round((scored.map((m) => m.score).sum() / scored.length) * 10) / 10 : undefined;
+  const totalMinutes = movies.map((m) => m.minutes).sum();
+  const hours = Math.round((totalMinutes / 60) * 10) / 10;
+
+  return [
+    ...(avgScore !== undefined
+      ? [
+          {
+            label: "Avg Score",
+            value: `${avgScore}/10`,
+            colour: scoreBandToColour(scoreBand(Math.round(avgScore)), scheme),
+          },
+        ]
+      : []),
+    { label: movies.length === 1 ? "Film" : "Films", value: movies.length },
+    ...(hours ? [{ label: "Hours", value: hours }] : [{ label: "Minutes", value: totalMinutes }]),
+  ];
+};
+
+export const movieSeriesRows = (movies: readonly Movie[], scheme: Scheme): LedgerRow[] => {
+  const ordered = movies.toSorted((a, b) => byDate(a.startDate, b.startDate));
+  const latest = ordered[ordered.length - 1];
+  const firstStart = ordered[0].startDate;
+  const lastEnd = ordered[ordered.length - 1].startDate;
+  const directors = [...new Set(ordered.map((m) => m.director).filter(Boolean))];
+
+  const rows: LedgerRow[] = [
+    { label: "Watched", value: formatDateRange(firstStart, lastEnd) },
+    { label: "By", ...ledgerParts(directors.map((text) => ({ text, category: "director" }))) },
+    {
+      label: "Genre",
+      ...linked("genre", latest.genre),
+      swatch: genreToColour(latest.genre, scheme),
+    },
+  ];
+  if (latest.franchise && ordered.every((m) => m.franchise === latest.franchise)) {
+    rows.push({
+      label: "Franchise",
+      ...linked(FRANCHISE_KEY, latest.franchise),
+      swatch: franchiseToColour(latest, scheme) || undefined,
+    });
+  }
+  return rows;
+};
+
+export const movieSeriesDescriptor = (seriesName: string, movies: readonly Movie[]): CardSeriesDescriptor => {
+  const entries = orderSeriesEntries(movies.map(movieEntryDescriptor));
+  const leadArtwork = entries.find((e) => e.artwork)?.artwork ?? "";
+  const sharedFranchise = movies.every((m) => m.franchise === movies[0].franchise) ? movies[0].franchise : "";
+
+  return {
+    id: movieSeriesId(seriesName),
+    medium: "movie",
+    shape: "banner",
+    franchise: sharedFranchise,
+    title: seriesName,
+    kindLabel: "Series",
+    entriesHeading: "Series entries",
+    unitLabel: `${entries.length} ${entries.length === 1 ? "film" : "films"}`,
+    artwork: leadArtwork,
+    distinctArt: hasDistinctArt(entries),
+    entries,
+    subjectKeys: new Set(entries.map((e) => e.key)),
+    epoch: MOVIE_EPOCH,
+    stats: (scheme) => movieSeriesStats(movies, scheme),
+    rows: (scheme) => movieSeriesRows(movies, scheme),
+  };
+};
+
+export const movieFallbackHierarchy = (
+  movie: Movie,
+  own: readonly Movie[],
+  seriesOwn: readonly Movie[],
+  hoverCard: (m: Movie) => ReactNode,
+): CardFallbackHierarchy => {
+  const combined = [...new Set([...own, ...seriesOwn])];
+  const bySeries = new Map<string, Movie[]>();
+  for (const m of combined) {
+    if (m.series) bySeries.setIfAbsent(m.series, []).push(m);
+  }
+
+  const entry = movieEntryDescriptor(movie);
+  const allSeries = [...bySeries.entries()]
+    .filter(([, group]) => group.length > 1)
+    .map(([name, group]) => movieSeriesDescriptor(name, group));
+  const series = entry.seriesId ? allSeries.find((s) => s.id === entry.seriesId) : undefined;
+  const franchiseSeries = allSeries.filter((s) => s.franchise === movie.franchise);
+  const allEntries = own.map(movieEntryDescriptor);
+  const totalHours = own.map((m) => m.minutes).sum() / 60;
+  const franchise =
+    own.length > 1
+      ? buildSameMediumFranchise(movie.franchise, allEntries, franchiseSeries, MOVIE_EPOCH, totalHours)
+      : undefined;
+
+  return {
+    entry,
+    series,
+    franchise,
+    stripEntries: own.length > 1 ? own.map((m) => movieEntry(m, () => hoverCard(m))) : undefined,
+  };
+};

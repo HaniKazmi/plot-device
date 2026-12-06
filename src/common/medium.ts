@@ -1,5 +1,6 @@
 import type { FunctionComponent, ReactNode } from "react";
 import type { CardMediaImageProps, PanelStat, PanelSubtitlePart } from "./Card";
+import type { CardZoomScope } from "./cardHierarchy";
 import type { YearMonthDay, YearNumber } from "./date";
 import type { PageStore } from "./filterReducer";
 import type { PageSchema } from "./filterSchema";
@@ -11,12 +12,7 @@ import type { Certificate, Medium, Scheme, Style } from "../utils/types";
  * One thing watched, played or read, in the vocabulary the four media share.
  *
  * `source` keeps the record it was built from, so a card adapter renders the domain's own artwork
- * and detail panel rather than a second, poorer copy of it. That a `Season` source carries a
- * `show` back-reference is safe only because **the composing tab writes no cache of its own**: it
- * reads the four domains' caches through their own configs, and the `show` key is dropped and
- * revived by the pair that travels with the Shows config. An `OmniItem` may itself never carry a
- * field named `show`, and needs no replacer/reviver rules, for exactly that reason — the day this
- * tab caches anything, both facts stop holding.
+ * and detail panel rather than a second, poorer copy of it.
  *
  * The shape is declared here rather than in the composing folder because each domain's own
  * `module.ts` builds its arm of the union, and a tracked domain may not import another or the
@@ -142,7 +138,7 @@ export const spanUntil = (
 });
 
 /** The props a card takes once its list has chosen the item, which is all a dispatcher forwards. */
-type CardProps<S> = Omit<CardMediaImageProps, "image" | "alt" | "detailComponent"> & { item: S };
+type CardProps<S> = Omit<CardMediaImageProps, "image" | "alt"> & { item: S };
 
 /**
  * A medium's components, behind the chunk that draws them.
@@ -169,7 +165,7 @@ type CardProps<S> = Omit<CardMediaImageProps, "image" | "alt" | "detailComponent
  */
 export interface MediumLazy<S> {
   CardMediaImage(props: CardProps<S>): ReturnType<FunctionComponent>;
-  HoverCard(props: { item: S }): ReturnType<FunctionComponent>;
+  HoverCard(props: { item: S; initialScope?: CardZoomScope }): ReturnType<FunctionComponent>;
   /**
    * What this medium was last on, by its own tab's election — the game in progress, the season
    * holding the last episode watched, the film watched most recently, the book in hand — and
@@ -193,15 +189,14 @@ export interface MediumLazy<S> {
  * The two Now band answers as one pair, typed on the medium's own record.
  *
  * `MediumLazy` erases the record at the registry, so there the election and the panel are never
- * checked against each other; a domain states its pair through this shape first, where `S` is
- * concrete and a panel reading a season off a show's election fails to compile. Property-typed
- * for that reason, where `MediumLazy`'s members are methods: a property is checked in full, and
- * bivariance is only wanted at the erased lookup. `T` is the row the library holds and `S` what
- * is elected from it, the same record for three media and a season out of a show for the fourth.
+ * checked against each other; a domain states its pair through this shape first, where `T` is
+ * concrete and a panel reading the wrong record fails to compile. Property-typed for that reason,
+ * where `MediumLazy`'s members are methods: a property is checked in full, and bivariance is only
+ * wanted at the erased lookup.
  */
-export interface NowModule<T, S = T> {
-  elect: (rows: T[]) => S | undefined;
-  nowPanel: (item: S, scheme: Scheme) => NowPanel;
+export interface NowModule<T> {
+  elect: (rows: T[]) => T | undefined;
+  nowPanel: (item: T, scheme: Scheme) => NowPanel;
 }
 
 /**
@@ -279,15 +274,13 @@ export interface PageModule<T = unknown, M extends string = string> {
  * A medium's tab is a page, so the six answers a page gives come in from `PageModule` above and are
  * not restated here.
  *
- * `T` is what the sheet converts to and the tab filters; `S` is what one row of the union is
- * *about*, which is the same record everywhere but Shows — the Shows sheet converts to `Show` and
- * the union counts in seasons, a season being the thing actually watched.
+ * `T` is the granular record the sheet converts to, the tab filters, and the union holds in `source`.
  *
- * As with `MediumLazy`, every member taking a `T` or an `S` is a method: the lookup hands each
- * module the medium's own records and TypeScript relates the two only through `medium`, so the
- * record's erased element type would reject all four modules if these were properties.
+ * As with `MediumLazy`, every member taking a `T` is a method: the lookup hands each module the
+ * medium's own records and TypeScript relates the two only through `medium`, so the record's erased
+ * element type would reject all four modules if these were properties.
  */
-export interface MediumModule<T, S = T, M extends string = string> extends PageModule<T, M> {
+export interface MediumModule<T, M extends string = string> extends PageModule<T, M> {
   medium: Medium;
   data: DataConfig<T>;
   /**
@@ -299,25 +292,30 @@ export interface MediumModule<T, S = T, M extends string = string> extends PageM
   /** This medium's arm of the union, in the unit the medium is actually logged in. */
   toOmniItems(items: T[]): OmniItem[];
   /** The entry a card's franchise strip draws, so the union and a tab's own index agree. */
-  entry(item: S, today: YearMonthDay, hoverCard: () => ReactNode): FranchiseEntry;
-  span(item: S, today: YearMonthDay): MediumSpan;
+  entry(item: T, today: YearMonthDay, hoverCard: () => ReactNode): FranchiseEntry;
+  span(item: T, today: YearMonthDay): MediumSpan;
   /** The artwork, absent where the sheet holds none — which keeps the item off a wall of pictures. */
-  artwork(item: S): string | undefined;
+  artwork(item: T): string | undefined;
   /** What the item is called on a card, where that is more than the name the union carries. */
-  title(item: S): string;
+  title(item: T): string;
   /**
    * The work an item belongs to, which is what a shelf lists one picture of: a show is one banner
    * however many seasons it ran. Opaque, being a `Map` key and nothing else.
    */
-  work(item: S): unknown;
+  work(item: T): unknown;
   /**
    * The item as it fronts its whole work, where a surface draws one picture per work: a season
    * carrying a picture of its own steps it aside for its show's, since the card stands for every
    * season of the show and not the one that happened to be picked to front it.
    */
-  asWork(item: S): S;
+  asWork(item: T): T;
+  /**
+   * Zoom scope to open when a surface draws one card per collapsed `work` (`"series"` for shows,
+   * whose `work` folds multiple seasons into the show).
+   */
+  workScope?: CardZoomScope;
   /** What a hit can be found by besides its name: the people and places a reader remembers it by. */
-  secondaryText(item: S): string[];
+  secondaryText(item: T): string[];
   /** The line a hit is told by, in this medium's own words, over hours already summed. */
-  facts(item: S, hours: number): string;
+  facts(item: T, hours: number): string;
 }

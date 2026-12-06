@@ -9,8 +9,7 @@ import Finished from "../common/Finished";
 import Timeline from "./Timeline";
 import CardMediaImage from "./CardMediaImage";
 import type { FilterState } from "./filterUtils";
-import { FranchiseContext, gameFranchise } from "./franchiseContext";
-import { franchiseIndex } from "../common/franchiseIndex";
+import { buildGameSiblingIndex, FranchiseContext } from "./franchiseContext";
 import { memo, useDeferredValue } from "react";
 import { Stack } from "@mui/material";
 import { ChartPair, Section } from "../common/SectionRail";
@@ -22,7 +21,7 @@ import {
   genreShelf,
   wallPopulation,
   type FinishedExtraSort,
-  type FinishedUnit,
+  type FinishedFold,
 } from "../common/finishedData";
 
 /** What the wall's card borders speak, and the key beneath its header names. */
@@ -33,9 +32,10 @@ const VG_BORDER = { key: "company", valueOf: (game: VideoGame) => game.company }
  * The franchise column rather than the series one, which is what the tab's own strips and filters
  * group a game by; a standalone game names itself there and stays a card of its own.
  */
-const GAME_UNIT: FinishedUnit<VideoGame> = {
+const GAME_UNIT: FinishedFold<VideoGame> = {
   labels: ["Games", "Franchises"],
   of: franchiseGroup,
+  scope: "franchise",
 };
 
 /**
@@ -59,7 +59,7 @@ const SuspenseBlock = ({
   unfilteredData: VideoGame[];
   filterState: FilterState;
 }) => (
-  <FranchiseContext.Provider value={franchiseIndex(unfilteredData, gameFranchise)}>
+  <FranchiseContext.Provider value={buildGameSiblingIndex(unfilteredData)}>
     <Graphs
       data={filteredData}
       upTo={upToData}

@@ -305,6 +305,7 @@ const MostPlayedCategory = ({
       controls={controls}
       title="Most Played"
       option={category}
+      cardScope={category === "series" ? "series" : category === "franchise" ? "franchise" : undefined}
       groups={groupGamesBy(data, category, measure)}
       labelComponent={(group) => [[group.name, stated(group.count, measure)]]}
       colourOf={(top) => groupToColour(category, top, scheme)}

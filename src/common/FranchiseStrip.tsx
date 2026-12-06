@@ -1,5 +1,6 @@
 import { Box, Stack, Typography } from "@mui/material";
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
+import { HoverSelectEntryContext, StripSelectContext } from "./cardHierarchy";
 import { MEDIA, franchiseToColour, mediumToColour, mediumUnit, pick, type Medium } from "../utils/types";
 import { useArtworkPalette, type artworkPalette } from "./artworkPalette";
 
@@ -117,6 +118,8 @@ export const FranchiseStrip = (props: {
    * for a strip about the whole franchise and no one entry in it, which singles nothing out.
    */
   subject?: string;
+  /** Explicit set of entry keys that form the subject (e.g. a multi-book or multi-game series). */
+  subjectKeys?: ReadonlySet<string>;
   /**
    * The one entry the card is about, by its key, where the subject is wider than it — a show's
    * card is about its latest season, or the one it was opened from. Absent, the subject is the
@@ -134,7 +137,7 @@ export const FranchiseStrip = (props: {
    */
   series?: InSeries;
 }) => {
-  const { entries, subject, franchise, epoch, today } = props;
+  const { entries, subject, subjectKeys, franchise, epoch, today } = props;
   const hero = props.variant === "hero";
   const place = stripPlace(hero, props.series, franchise);
   const palette = useArtworkPalette();
@@ -142,13 +145,18 @@ export const FranchiseStrip = (props: {
   const mode = hero ? "order" : chosen;
 
   const ordered = entries.sortByKey("start", true);
+  const matchesSubject = (entry: FranchiseEntry) =>
+    subjectKeys ? subjectKeys.has(entry.key) : subject !== undefined && entry.subject === subject;
   // Whether the subject has anything to stand apart from: a show that is the whole of its
   // franchise has no sibling on the strip, and ringing every one of its seasons says nothing.
-  const contextual = ordered.some((entry) => entry.subject !== subject);
+  const contextual = ordered.some((entry) => !matchesSubject(entry));
   const markOf = (entry: FranchiseEntry): Mark => {
-    if (subject === undefined) return "plain";
-    if (entry.key === props.focus || (props.focus === undefined && entry.subject === subject)) return "focus";
-    if (entry.subject !== subject) return "none";
+    if (subject === undefined && subjectKeys === undefined) return "plain";
+    if (entry.key === props.focus) return "focus";
+    if (props.focus === undefined && subjectKeys === undefined && matchesSubject(entry)) {
+      return contextual ? "focus" : "plain";
+    }
+    if (!matchesSubject(entry)) return "none";
     return contextual ? "subject" : "plain";
   };
   const window = stripWindow(ordered);
@@ -410,6 +418,8 @@ const BEAD_SX = {
   userSelect: "none",
 } as const;
 
+const CLICKABLE_SX = { cursor: "pointer" } as const;
+
 const Bead = ({
   entry,
   mark,
@@ -429,6 +439,7 @@ const Bead = ({
 }) => {
   const scheme = useScheme();
   const palette = useArtworkPalette();
+  const selectEntry = useContext(StripSelectContext);
   const colour = pick(entry.fill, scheme);
 
   return (
@@ -450,12 +461,17 @@ const Bead = ({
       )}
       <HoverCardTooltip
         colour={colour}
-        title={<LazyTooltip render={entry.hoverCard} />}
+        title={
+          <HoverSelectEntryContext.Provider value={selectEntry ? entry.key : undefined}>
+            <LazyTooltip render={entry.hoverCard} />
+          </HoverSelectEntryContext.Provider>
+        }
         name={entry.label}
         placement="top"
       >
         <Box
-          sx={[BEAD_SX, TOUCH_TARGET_SX, mark === "none" && SIBLING_SX]}
+          onClick={selectEntry ? () => selectEntry(entry.key) : undefined}
+          sx={[BEAD_SX, TOUCH_TARGET_SX, mark === "none" && SIBLING_SX, selectEntry !== undefined && CLICKABLE_SX]}
           style={{ width: size, height: size, backgroundColor: colour, boxShadow: ring(mark, palette) }}
         />
       </HoverCardTooltip>
@@ -642,6 +658,7 @@ const SCALE_LABEL_SX = {
 const StripMark = ({ band, mark }: { band: StripBand<FranchiseEntry>; mark: Mark }) => {
   const scheme = useScheme();
   const palette = useArtworkPalette();
+  const selectEntry = useContext(StripSelectContext);
   const colour = pick(band.fill, scheme);
   const point = band.start === band.end;
   const laneTop = band.lane * LANE_PITCH;
@@ -652,18 +669,24 @@ const StripMark = ({ band, mark }: { band: StripBand<FranchiseEntry>; mark: Mark
     <>
       <HoverCardTooltip
         colour={colour}
-        title={<LazyTooltip render={band.hoverCard} />}
+        title={
+          <HoverSelectEntryContext.Provider value={selectEntry ? band.key : undefined}>
+            <LazyTooltip render={band.hoverCard} />
+          </HoverSelectEntryContext.Provider>
+        }
         name={band.label}
         placement="top"
       >
         {point ? (
           <Box
-            sx={[MARK_SX, POINT_SX, mark === "none" && SIBLING_SX]}
+            onClick={selectEntry ? () => selectEntry(band.key) : undefined}
+            sx={[MARK_SX, POINT_SX, mark === "none" && SIBLING_SX, selectEntry !== undefined && CLICKABLE_SX]}
             style={{ left: `${centre}%`, top: laneTop + (LANE_PITCH - POINT) / 2, backgroundColor: colour, boxShadow }}
           />
         ) : (
           <Box
-            sx={[MARK_SX, SPAN_SX, mark === "none" && SIBLING_SX]}
+            onClick={selectEntry ? () => selectEntry(band.key) : undefined}
+            sx={[MARK_SX, SPAN_SX, mark === "none" && SIBLING_SX, selectEntry !== undefined && CLICKABLE_SX]}
             style={{
               left: `${band.startPercent}%`,
               width: `${band.widthPercent}%`,

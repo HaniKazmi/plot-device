@@ -1,11 +1,12 @@
 import { Link } from "@mui/material";
 import { useContext, type MouseEvent, type ReactNode } from "react";
+import { CardFranchiseSelectContext } from "./cardHierarchy";
 import { FRANCHISE_KEY } from "./filterSchema";
 import { FranchisePageContext } from "./franchiseUnion";
 import { openValue } from "./valueLayer";
 
 /**
- * Names that lead somewhere: a franchise to its own page, any other value of a filter category to
+ * Names that lead somewhere: a franchise to its card, any other value of a filter category to
  * the layer of everything carrying it. Both wear one look — underlined faintly at rest rather than
  * only under a pointer, since a finger has no hover to find it by, and in the ink around it, so a
  * name on an artwork's ground keeps the card's own tones — and both stop their press there: a name
@@ -23,28 +24,30 @@ const BUTTON_LINK_SX = { ...LINK_SX, font: "inherit", textAlign: "inherit", vert
 const LINK_PROPS = { color: "inherit", underline: "always" } as const;
 
 /**
- * A franchise named so that it leads to the franchise's own page, wherever it has one
- * (`FranchisePageContext`), and plain words where it has none.
+ * A franchise named so that it opens its card — zooming an already-open card for that franchise in
+ * place, rendering plain words when already at its top scope, and opening the card layer otherwise.
  */
 export const FranchiseLink = ({ franchise, children }: { franchise: string; children?: ReactNode }) => {
+  const inCard = useContext(CardFranchiseSelectContext);
   const pages = useContext(FranchisePageContext);
-  const href = pages.href(franchise);
   const words = children ?? franchise;
-  if (!href) return words;
+  const status = franchise ? (inCard?.status(franchise) ?? "outside") : "current";
+  if (status === "current" || (status === "outside" && !pages.href(franchise))) return words;
 
   return (
     <Link
-      href={href}
+      component="button"
+      type="button"
       {...LINK_PROPS}
-      onClick={(event) => {
+      onClick={(event: MouseEvent) => {
         event.stopPropagation();
-        // A modified or middle press is the browser's, opening the franchise in a tab of its own
-        // and leaving this page where the reader had it.
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        pages.open(franchise);
+        if (status === "zoom" && inCard) {
+          inCard.select(franchise);
+          return;
+        }
+        openValue(FRANCHISE_KEY, franchise);
       }}
-      sx={LINK_SX}
+      sx={BUTTON_LINK_SX}
     >
       {words}
     </Link>

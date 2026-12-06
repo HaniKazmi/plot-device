@@ -1,4 +1,7 @@
+import type { ReactNode } from "react";
 import type { YearMonthDay } from "../common/date";
+import type { FranchiseEntry } from "../common/franchiseUnion";
+import { spanUntil } from "../common/medium";
 import type { InSeries } from "../common/series";
 import {
   certificateToColour,
@@ -6,6 +9,7 @@ import {
   formatToColour,
   franchiseToColour,
   genreToColour,
+  mediumFills,
   releaseDecade,
   scoreBand,
   scoreBandToColour,
@@ -127,3 +131,28 @@ export const groupToColour = (group: BookGroup, book: Book, scheme: Scheme): Col
 
 /** An hours estimate as it is printed: one decimal, the sheet's own figure carrying five. */
 export const roundHours = (hours: number) => Math.round(hours * 10) / 10;
+
+/**
+ * What tells one book's card from another's in a list. The title alone collides on a reread,
+ * which the sheet records as a second row, and the start date is what separates those.
+ */
+export const bookKey = (book: Book) => `${book.name}-${book.startDate}`;
+
+/**
+ * The same pair under the medium's name, identifying a book among the union of the four libraries.
+ */
+export const bookItemKey = (book: Book) => `book-${bookKey(book)}`;
+
+/**
+ * A book in a franchise strip's vocabulary. One mapper for the tab's own index and the union.
+ */
+export const bookEntry = (book: Book, today: YearMonthDay, hoverCard: () => ReactNode): FranchiseEntry => ({
+  key: bookItemKey(book),
+  subject: bookItemKey(book),
+  franchise: book.franchise,
+  medium: "book",
+  fill: mediumFills.book,
+  label: book.name,
+  ...spanUntil(book, today),
+  hoverCard,
+});

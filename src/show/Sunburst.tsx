@@ -1,34 +1,28 @@
 import { useState } from "react";
 import { printedHours } from "../utils/mathUtils";
-import type { KeysMatching } from "../utils/types";
-import { groupToColour, type Measure, type Show } from "./types";
+import { groupToColour, type Measure, type Season } from "./types";
 import Sunburst, { SunBurstControls } from "../common/Sunburst";
 import { useScheme } from "../common/useScheme";
 
-// `show` is named beside the string keys for being the parent rather than a field.
-type OptionKeys = KeysMatching<Show, string | Show["startDate"]> | "show";
+type OptionKeys = "name" | "status" | "startDate" | "style" | "genre" | "network" | "certificate" | "franchise";
 
-const ShowSunburst = ({ data, measure }: { data: Show[]; measure: Measure }) => {
-  const [controlStates, setControlStates] = useState<OptionKeys[]>(["status", "startDate", "show"]);
+const ShowSunburst = ({ data, measure }: { data: Season[]; measure: Measure }) => {
+  const [controlStates, setControlStates] = useState<OptionKeys[]>(["status", "startDate", "name"]);
 
   const scheme = useScheme();
 
   return (
     <Sunburst
       title={`Where the ${measure.toLowerCase()} went`}
-      // The shows behind the rings rather than the seasons the chart is fed, which is the unit
-      // the tab's other sections count in.
-      data={data.flatMap((show) => show.s)}
+      data={data}
       groups={controlStates}
       options={{
         keyToVal: (season, key) => {
           switch (key) {
             case "startDate":
               return season.startDate.yearString();
-            case "show":
-              return season.show.name;
             default:
-              return String(season.show[key as keyof Show]);
+              return String(season[key]);
           }
         },
         // Exact hours per season, so the wheel's geometry is the sum; the figure is floored where it
@@ -36,33 +30,21 @@ const ShowSunburst = ({ data, measure }: { data: Show[]; measure: Measure }) => 
         // hour, where a floor would state 0 for a wedge the chart draws.
         getCount: ({ minutes, e }) => (measure === "Hours" ? minutes / 60 : measure === "Seasons" ? 1 : e),
         displayValue: measure === "Hours" ? printedHours : undefined,
-        getColor: ({ show }, firstGroup) => groupToColour(firstGroup, show, scheme) || undefined,
-        getLeafName: ({ show, s }) => `${show.name} - S${s}`,
+        getColor: (season, firstGroup) => groupToColour(firstGroup, season, scheme) || undefined,
+        getLeafName: ({ name, s }) => `${name} - S${s}`,
       }}
       controls={
         <SunBurstControls
           options={options}
           controlStates={controlStates}
           setControlStates={setControlStates}
-          // The key names the parent record; what the ring actually groups on is its name, and
-          // "Show" beside "Name" in one row reads as two rings offering the same thing.
-          labels={{ show: "Show name" }}
+          labels={{ name: "Show" }}
         />
       }
     />
   );
 };
 
-const options: OptionKeys[] = [
-  "name",
-  "status",
-  "startDate",
-  "show",
-  "style",
-  "genre",
-  "network",
-  "certificate",
-  "franchise",
-];
+const options: OptionKeys[] = ["name", "status", "startDate", "style", "genre", "network", "certificate", "franchise"];
 
 export default ShowSunburst;

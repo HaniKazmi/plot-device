@@ -4,7 +4,6 @@ import { franchiseIndex } from "../common/franchiseIndex";
 import type { YearMonthDay } from "../common/date";
 import { mediumToLabel, type Medium } from "../utils/types";
 import { eachMedium, moduleOf, omniWork } from "./media";
-import type { Season } from "../show/types";
 import { countByMedium, type OmniItem } from "../common/medium";
 import type { PageAction } from "../common/filterReducer";
 import { omniHours, type Library } from "./library";
@@ -36,6 +35,8 @@ export interface FranchiseSearchEntry extends Searchable {
    * show to one card, so a franchise of three seasons and a film states three and not four.
    */
   works: number;
+  /** Representative union item used to mount the franchise's Unified Card. */
+  item: OmniItem;
 }
 
 /**
@@ -85,9 +86,7 @@ export interface AttributeEntry extends Searchable {
    * How many of each tab's own rows hold the value, by tab id, in the order the tabs are walked.
    *
    * By tab and not by medium, because a page is what a narrowing acts on and the composing tab is
-   * a page with filters like any other. It is also why the figures are not one scale: the Shows
-   * tab counts shows where the composing tab counts the seasons its own union flattens them to,
-   * which is exactly the population each press leaves behind.
+   * a page with filters like any other, holding the union across all four libraries.
    */
   counts: Record<string, number>;
   values: Record<string, string[]>;
@@ -153,10 +152,8 @@ export interface SearchIndex {
   /**
    * Per tab, how many of that tab's own rows each franchise its own picker offers holds.
    *
-   * Two answers a franchise hit needs and the ranked entry cannot give. The counts are the tab's
-   * rows and not the union's items, where a show is one row and the seasons the union flattens it
-   * to are several; and the keys are that tab's own picker's set — so a chip is drawn exactly where
-   * the page it lands on offers the value, and the filter it sets is one that page can clear.
+   * Keyed by that tab's own picker set, so a chip is drawn exactly where the page it lands on
+   * offers the value, and the filter it sets is one that page can clear.
    */
   franchiseRows: Record<string, Map<string, number>>;
 }
@@ -226,6 +223,7 @@ const indexOver = (items: OmniItem[], library: Library): SearchIndex => {
         counts: countByMedium([...byWork.values()]),
         span: [Math.min(...years), Math.max(...years)],
         works: byWork.size,
+        item: omniWork(representative(members)),
       };
     },
   );
@@ -241,7 +239,7 @@ const indexOver = (items: OmniItem[], library: Library): SearchIndex => {
       key: `item:${item.key}`,
       medium: item.medium,
       name: item.name,
-      secondary: secondaryText(item),
+      secondary: secondaryText(members),
       size: members.sum("hours"),
       item,
       facts: factsOf(item, members),
@@ -269,11 +267,10 @@ const indexOver = (items: OmniItem[], library: Library): SearchIndex => {
  * another page narrowed to it — without the column's self-naming rows reaching any of them. Each
  * medium's own value is the franchise itself, that column holding one notation.
  *
- * Its counts are `franchiseRows`, each tab's own rows, and not the ranked entry's, which are the
- * union's: a chip is worded in the tab's own noun, so a show has to count once and not once a
- * season. A tab absent from that map contributes nothing, which is what keeps a hit off a page
- * whose picker does not offer the value — with none of them offering it the entry has no counts at
- * all, `attributePlacements` yields nothing, and the franchise keeps its view and no narrowings.
+ * Its counts are `franchiseRows`, each tab's own rows, and a tab absent from that map contributes
+ * nothing, which is what keeps a hit off a page whose picker does not offer the value — with none
+ * of them offering it the entry has no counts at all, `attributePlacements` yields nothing, and the
+ * franchise keeps its view and no narrowings.
  */
 const franchiseAttribute = (entry: FranchiseSearchEntry, rows: SearchIndex["franchiseRows"]): AttributeEntry => {
   const counts: Record<string, number> = {};
@@ -497,11 +494,10 @@ export const attributeAction = (entry: PlacedAttribute, held: readonly string[])
 /**
  * The rows an attribute holds, across the four libraries, in the union's own unit.
  *
- * Filtered on each medium's own records and then flattened, rather than over the union: a filter
- * category reads the record the *tab* holds, which for Shows is a show and not the season the
- * union counts in — a season carries no genre of its own. Narrowing first and flattening after is
- * also what makes the shelf exactly what the filter would keep, so a shelf cannot show more than
- * the narrowing beside it leaves on the page.
+ * Filtered on each medium's own records and then mapped to `OmniItem`, rather than over the union:
+ * each filter category reads the record its *tab* holds (including medium-specific fields such as
+ * platform or developer that the union does not carry), and narrowing through the tab's own
+ * predicate guarantees the shelf holds exactly what the narrowing beside it leaves on the page.
  *
  * Held to the cells the entry *sets* on that medium, through the very predicate that tab's own
  * picker would filter by, so the shelf and the narrowing beside it cannot answer with different
@@ -521,22 +517,20 @@ const attributeItems = (library: Library, entry: AttributeEntry): OmniItem[] =>
   }).flat();
 
 /**
- * The member that stands for a work: a show's latest season, otherwise its only row's first.
- *
- * The medium is named outright, as the cast on the line below already does: the sort reads a
- * season's number off the source, so this branch knows what it is holding either way.
+ * The member that stands for a work: the highest-numbered entry where the work spans a numbered
+ * run (a show's latest season), otherwise the first row.
  */
 const representative = (members: OmniItem[]): OmniItem =>
-  members[0].medium === "show"
-    ? members.toSorted((a, b) => (b.source as Season).s - (a.source as Season).s)[0]
-    : members[0];
+  members.reduce((best, item) => ((item.seriesNumber ?? -Infinity) > (best.seriesNumber ?? -Infinity) ? item : best));
 
 /**
- * What a hit can be found by besides its name, asked of the item's own module: the people and
- * places a reader remembers a work by when the title escapes them. Blank cells are dropped, since
- * a blank matches nothing but would still be scanned.
+ * What a hit can be found by besides its name, asked of each member's module: the people, places
+ * and season subtitles a reader remembers a work by when the title escapes them. Blank cells and
+ * duplicates across a show's seasons are dropped.
  */
-const secondaryText = (item: OmniItem): string[] => moduleOf(item).secondaryText(item.source);
+const secondaryText = (members: OmniItem[]): string[] => [
+  ...new Set(members.flatMap((member) => moduleOf(member).secondaryText(member.source)).filter(Boolean)),
+];
 
 /**
  * The line a hit is told by: the facts its hover card leads with, in each medium's own words.
@@ -686,6 +680,10 @@ export const findAttribute = (index: SearchIndex, category: string, value: strin
   }
   return byCell;
 };
+
+/** The franchise entry for a franchise named elsewhere in the app (`openValue`). */
+export const findFranchise = (index: SearchIndex, franchise: string): FranchiseSearchEntry | undefined =>
+  index.franchises.find((entry) => entry.franchise === franchise);
 
 /** The works an attribute holds, for the shelf its own row opens over every library recording it. */
 export const attributeWorks = (library: Library, entry: AttributeEntry, today: YearMonthDay): ShelfItem[] =>

@@ -1,10 +1,9 @@
 import { credits, spanUntil, type MediumModule, type OmniItem } from "../common/medium";
-import { bookEntry } from "./cardData";
+import { earliestYear as earliestYearOf } from "../common/statsData";
 import { bookDataConfig } from "./converter";
 import { bookFilters } from "./filters";
 import { pageState } from "./filterUtils";
-import { bookItemKey, earliestYear } from "./statsData";
-import type { Book, Measure } from "./types";
+import { bookEntry, bookItemKey, type Book, type Measure } from "./types";
 
 /** A book as one row of the union. */
 const bookItems = (books: Book[]): OmniItem[] =>
@@ -29,7 +28,7 @@ const bookItems = (books: Book[]): OmniItem[] =>
     source: book,
   }));
 
-export const bookModule: MediumModule<Book, Book, Measure> = {
+export const bookModule: MediumModule<Book, Measure> = {
   medium: "book",
   tabId: "books",
   noun: "books",
@@ -52,7 +51,7 @@ export const bookModule: MediumModule<Book, Book, Measure> = {
   secondaryText: (book) => [book.author, book.series],
   facts: (book) => [book.author, book.status, book.pages ? `${book.pages} pages` : ""].filter(Boolean).join(" · "),
   measures: ["Books", "Pages", "Hours"],
-  earliestYear,
+  earliestYear: (books) => earliestYearOf(books, (book) => book.startDate.year),
   filters: bookFilters,
   pageState,
 };

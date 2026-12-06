@@ -6,14 +6,10 @@ import { certificateBand, GENRE_NAMES, genreToColour, neutralFill, releaseDecade
 import { book } from "../fixtures/books";
 import { library } from "../fixtures/library";
 import { movie } from "../fixtures/movies";
-import { season, show } from "../fixtures/shows";
+import { season } from "../fixtures/shows";
 import { videoGame } from "../fixtures/gameRows";
 
-const showWith = (genre: string, minutes: number) => {
-  const parent = show({ genre });
-  parent.s = [season(parent, { endDate: YearMonthDay.get(2022, 6, 1), minutes })];
-  return parent;
-};
+const showWith = (genre: string, minutes: number) => season({ genre, endDate: YearMonthDay.get(2022, 6, 1), minutes });
 
 describe("genreBridge", () => {
   it("names each row by its genre, which is what the card looks its colour up by", () => {

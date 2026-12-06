@@ -1,4 +1,5 @@
 import { type TypedCardMediaImage } from "../common/Card";
+import type { CardZoomScope } from "../common/cardHierarchy";
 import { MEDIA_LAZY } from "./mediaLazy";
 import { type OmniItem } from "../common/medium";
 import { mediumToShape } from "./types";
@@ -38,10 +39,15 @@ const OmniCardMediaImage: TypedCardMediaImage<OmniItem> = ({ item, ...props }) =
  * show's card out of the proportions its own tab draws it at. Dispatching to the module leaves
  * nothing here that can disagree.
  */
-export const OmniHoverCard = ({ item }: { item: OmniItem }) => {
+export const OmniHoverCard = ({ item, initialScope }: { item: OmniItem; initialScope?: CardZoomScope }) => {
   const { HoverCard } = MEDIA_LAZY[item.medium];
 
-  return <HoverCard item={item.source} />;
+  return (
+    <HoverCard
+      item={item.source}
+      initialScope={initialScope}
+    />
+  );
 };
 
 export default OmniCardMediaImage;

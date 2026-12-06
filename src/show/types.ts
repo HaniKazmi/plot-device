@@ -1,10 +1,14 @@
-import { YearMonthDay } from "../common/date";
+import type { ReactNode } from "react";
+import { daysSince, YearMonthDay } from "../common/date";
+import type { FranchiseEntry } from "../common/franchiseUnion";
+import { spanUntil } from "../common/medium";
 import {
   KeysMatching,
   certificateToColour,
   fill,
   franchiseToColour,
   genreToColour,
+  mediumFills,
   pick,
   statusToColour,
   styleToColour,
@@ -15,12 +19,40 @@ import {
   type Style,
 } from "../utils/types";
 
-export interface Show {
+export interface Season {
+  /** The show's title. */
   name: string;
-  status: Status;
+  s: number;
+  e: number;
+  subtitle?: string;
   startDate: YearMonthDay;
-  // A show still running has no end, which is the one absence the sheet means rather than owes.
+  // A season still being watched has no end, which is the one absence the sheet means rather than owes.
   endDate?: YearMonthDay;
+  /** Absent where the sheet has no runtime for the season yet, in which case `minutes` is 0. */
+  episodeLength?: number;
+  minutes: number;
+  /**
+   * When an episode of this season was last watched: its own end date once it has finished, and
+   * the sheet's `Seasons / Last Watched` cell while it is still running — the two the sheet never
+   * holds together. Absent where the season is in progress and the cell is blank, which is every
+   * season before the convention.
+   */
+  lastWatchedDate?: YearMonthDay;
+  /**
+   * The picture this season is drawn with: its own `Artwork` cell where the sheet gives it one,
+   * else its show's poster. Blank on most seasons, which are drawn as their show: the cell is for
+   * a season that stands apart from the rest of its row — Science Adventure's three separate
+   * anime, Power Rangers' six series, an anthology's chapters. Empty where neither carries a
+   * picture.
+   */
+  artwork: string;
+  /**
+   * The show's own poster, kept beside `artwork` so a surface fronting the whole show (Omnibus
+   * gallery, search, series timeline) can step back to the show's picture when this season carries
+   * one of its own.
+   */
+  showArtwork: string;
+  status: Status;
   /** How the show looks, in the vocabulary Games and Movies share (`STYLES`). */
   style: Style;
   genre: string;
@@ -34,47 +66,24 @@ export interface Show {
   certificate: Certificate;
   /** A show with no wider franchise carries its own name here, which 229 of 308 shows do. */
   franchise: string;
-  s: Season[];
-  e: number;
-  minutes: number;
-  artwork: string;
-}
-
-export interface Season {
-  s: number;
-  e: number;
-  subtitle?: string;
-  startDate: YearMonthDay;
-  endDate?: YearMonthDay;
-  /** Absent where the sheet has no runtime for the season yet, in which case `minutes` is 0. */
-  episodeLength?: number;
-  minutes: number;
-  /**
-   * When an episode of this season was last watched: its own end date once it has finished, and
-   * the sheet's `Seasons / Last Watched` cell while it is still running — the two the sheet never
-   * holds together. Absent where the season is in progress and the cell is blank, which is every
-   * season before the convention.
-   */
-  lastWatchedDate?: YearMonthDay;
-  /**
-   * The season's own picture, overriding its show's. Blank on most seasons, which are drawn as
-   * their show: the cell is for a season that stands apart from the rest of its row — Science
-   * Adventure's three separate anime, Power Rangers' six series, an anthology's chapters.
-   */
-  artwork?: string;
-  show: Show;
+  /** Rolled-up totals across every watched season of this show. */
+  showSeasons: number;
+  showEpisodes: number;
+  showMinutes: number;
 }
 
 export type Status = "Watching" | "Up To Date" | "Ended" | "Cancelled" | "Abandoned";
 
-export type ShowStringKeys = KeysMatching<Show, string>;
+export type SeasonStringKeys = KeysMatching<Season, string>;
 
-export type Measure = "Shows" | "Seasons" | "Episodes" | "Hours";
+export type Measure = "Seasons" | "Episodes" | "Hours";
 
-export const isShow = (arg: Show | Season): arg is Show => "name" in arg;
-
-/** The picture a season is drawn with: its own where the sheet gives it one, else its show's. */
-export const seasonArtwork = (season: Season) => season.artwork ?? season.show.artwork;
+/**
+ * A season as it fronts its whole show, where a surface draws one picture per show: a season
+ * carrying a picture of its own steps it aside for the show's poster.
+ */
+export const asWork = (season: Season): Season =>
+  season.artwork !== season.showArtwork ? { ...season, artwork: season.showArtwork } : season;
 
 /**
  * The broadcasters and streamers with a colour, as fills built the way `game/types.ts` builds its
@@ -120,27 +129,67 @@ export const networkToColour = ({ network }: { network: string }, scheme: Scheme
   return colour ? pick(colour, scheme) : ("" as Colour);
 };
 
-export const groupToColour = (group: keyof Show | "none" | "show", show: Show, scheme: Scheme) => {
+export const groupToColour = (group: keyof Season | "none", season: Season, scheme: Scheme) => {
   switch (group) {
     case "status":
-      return statusToColour(show, scheme);
+      return statusToColour(season, scheme);
     case "certificate":
       // The same map the games tab paints its PEGI with, so a swatch means one thing across the app.
-      return certificateToColour(show.certificate, scheme);
+      return certificateToColour(season.certificate, scheme);
     case "genre":
       // The vocabulary Movies shares, so one hue means one genre on both tabs.
-      return genreToColour(show.genre, scheme);
+      return genreToColour(season.genre, scheme);
     case "network":
-      return networkToColour(show, scheme);
+      return networkToColour(season, scheme);
     case "style":
       // The vocabulary Games and Movies share, so the rose means anime on every tab.
-      return styleToColour(show.style, scheme);
+      return styleToColour(season.style, scheme);
     case "franchise":
       // The table `utils/types.ts` shares with Games and Movies, so Star Trek is one colour whether
       // it is drawn here or on the Omnibus. 229 of 308 shows carry their own name in this column
       // and take the empty answer, which hands the choice to Highcharts.
-      return franchiseToColour(show, scheme);
+      return franchiseToColour(season, scheme);
     default:
       return "" as Colour;
   }
 };
+
+/** Minutes as whole hours — the one floor every hours figure on this tab shares. */
+export const seasonHours = (minutes: number) => Math.floor(minutes / 60);
+
+/**
+ * How long a season has been, or was, in hand — measured to its own end once it has one.
+ */
+export const daysWatching = (season: Season, today: YearMonthDay) =>
+  daysSince(season.startDate, season.endDate ?? today);
+
+/**
+ * The strip key carries the show's name, season number, and start date so neither two shows' first
+ * seasons nor a rewatched season of the same show collide.
+ */
+export const spanKey = (season: Season) => `${season.name}-S${season.s}-${season.startDate}`;
+
+/**
+ * The same tuple under the medium's name, identifying a season among the union of the four libraries.
+ */
+export const seasonKey = (season: Season) => `show-${spanKey(season)}`;
+
+/**
+ * What a season's card looks for on a franchise strip: every season of the same show shares a
+ * subject so the strip rings the whole show and highlights this season harder as its focus.
+ */
+export const showSubject = (season: Season) => `show-${season.name}`;
+
+/**
+ * A season in a franchise strip's vocabulary.
+ */
+export const seasonEntry = (season: Season, today: YearMonthDay, hoverCard: () => ReactNode): FranchiseEntry => ({
+  key: seasonKey(season),
+  subject: showSubject(season),
+  franchise: season.franchise,
+  medium: "show",
+  fill: mediumFills.show,
+  label: `${season.name} S${season.s}`,
+  ...spanUntil(season, today),
+  hoverCard,
+});

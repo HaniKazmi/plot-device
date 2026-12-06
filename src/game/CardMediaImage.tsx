@@ -1,47 +1,24 @@
-import {
-  CardPanel,
-  type PanelStat,
-  CardMediaImage,
-  CardDetailBody,
-  TypedCardMediaImage,
-  type CardStat,
-} from "../common/Card";
+import type { ReactNode } from "react";
+import { CardColdFallback, CardMediaImage, CardPanel, TypedCardMediaImage, type PanelStat } from "../common/Card";
+import type { CardZoomScope } from "../common/cardHierarchy";
 import { VideoGame } from "./types";
-import { statusToColour, type Scheme } from "../utils/types";
 import { useScheme } from "../common/useScheme";
 import { CURRENT_PLAINDATE, YearMonthDay, formatDateRange } from "../common/date";
 import { hoverCardArtworkSx } from "../common/cardArrangement";
 import { FranchiseStrip, type StripVariant } from "../common/FranchiseStrip";
 import type { FranchiseEntry } from "../common/franchiseUnion";
-import { gameEntry, gameKey, gameRows, gameSubtitle } from "./cardData";
-import { useGameStripSource } from "./franchiseContext";
+import { gameEntry, gameFallbackHierarchy, gameKey, gameSubtitle, VG_EPOCH } from "./cardData";
+import { useFranchiseGames, useGameStripSource, useSeriesGames } from "./franchiseContext";
 
-/**
- * The figures the card leads with. Each is conditional on the sheet holding it: an in-progress
- * game may have no hours logged and has no end to count days to.
- *
- * Zero is unrecorded rather than a measurement in both, which is why the test is truthiness: a
- * tile reading zero hours says the game was played for none, where saying nothing says the truth.
- */
-const gameStats = (game: VideoGame, scheme: Scheme): CardStat[] => {
-  const stats: CardStat[] = [];
-
-  if (game.hours) stats.push({ label: "Hours", value: game.hours });
-  if (game.numDays) stats.push({ label: "Days To Beat", value: game.numDays });
-  stats.push({ label: "Status", value: game.status, colour: statusToColour(game, scheme) });
-
-  return stats;
-};
-
-const GameCardDetail = ({ item }: { item: VideoGame }) => {
-  const scheme = useScheme();
-
+const GameColdFallback = ({ game, children }: { game: VideoGame; children: ReactNode }) => {
+  const own = useFranchiseGames(game);
+  const seriesOwn = useSeriesGames(game);
   return (
-    <CardDetailBody
-      strip={<GameFranchiseStrip game={item} />}
-      stats={gameStats(item, scheme)}
-      rows={gameRows(item, scheme)}
-    />
+    <CardColdFallback
+      build={() => gameFallbackHierarchy(game, own, seriesOwn, CURRENT_PLAINDATE, (g) => <GameHoverCard item={g} />)}
+    >
+      {children}
+    </CardColdFallback>
   );
 };
 
@@ -49,12 +26,12 @@ const GameCardMediaImage: TypedCardMediaImage<VideoGame> = ({ item, ...props }) 
   <CardMediaImage
     alt={item.name}
     image={item.artwork}
-    detailComponent={() => <GameCardDetail item={item} />}
+    entryKey={gameKey(item)}
+    franchiseName={item.franchise}
+    fallbackProvider={(children) => <GameColdFallback game={item}>{children}</GameColdFallback>}
     {...props}
   />
 );
-
-const VG_EPOCH = YearMonthDay.get(2004, 1, 1);
 
 /**
  * The tab's own franchise in the strip's vocabulary, for the moment before the other three
@@ -110,12 +87,13 @@ const gameHoverStats = ({ hours, numDays }: VideoGame): PanelStat[] => {
  * a game and a second assembly of it is a second thing to keep in step — one that can come to carry
  * different figures or a different arrangement from this one.
  */
-export const GameHoverCard = ({ item }: { item: VideoGame }) => {
+export const GameHoverCard = ({ item, initialScope }: { item: VideoGame; initialScope?: CardZoomScope }) => {
   const scheme = useScheme();
 
   return (
     <GameCardMediaImage
       item={item}
+      initialScope={initialScope}
       extractColour
       sx={hoverCardArtworkSx("banner")}
       footerComponent={

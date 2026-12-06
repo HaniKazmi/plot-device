@@ -1,11 +1,11 @@
-import { formatDate, type YearMonthDay } from "../common/date";
-import { byDate } from "../common/finishedData";
+import { latestOf, type YearMonthDay } from "../common/date";
 import { franchiseIndex } from "../common/franchiseIndex";
 import { spansMedia, type CreditRole, type OmniItem } from "../common/medium";
 import type { TopGroup } from "../common/statsData";
-import { galleryStripOrder, galleryValue, galleryWorks, worksIn, type ShelfItem } from "../app/galleryData";
+import { byStart, franchiseSummaryRows, franchiseYears, startOf } from "../app/cardHierarchyData";
+import { galleryStripOrder, galleryValue, workOf, worksIn, type ShelfItem } from "../app/galleryData";
 import { measureOf } from "../app/library";
-import { moduleOf } from "../app/media";
+import { omniArtwork } from "../app/media";
 import type { Measure } from "../app/types";
 import { mediumToLabel, MEDIA, type Medium } from "../utils/types";
 import { lineOf } from "./timelineData";
@@ -13,18 +13,11 @@ import "../utils/arrayUtils";
 import "../utils/mapUtils";
 import { topFranchises } from "./topFranchisesData";
 
+export { franchiseYears };
+
 /** Every row of the union one franchise column names. */
 export const franchiseItems = (items: OmniItem[], franchise: string): OmniItem[] =>
   items.filter((item) => item.franchise === franchise);
-
-/** The day an item was first met, the span its own module answers, as the timeline and the strips read it. */
-const startOf = (item: OmniItem, today: YearMonthDay): YearMonthDay => moduleOf(item).span(item.source, today).start;
-
-/** Oldest first by when each was begun, every start read once rather than once per comparison. */
-const byStart = <T extends OmniItem>(items: readonly T[], today: YearMonthDay): T[] => {
-  const starts = new Map(items.map((item) => [item, startOf(item, today)]));
-  return items.toSorted((a, b) => byDate(starts.get(a), starts.get(b)));
-};
 
 /**
  * Where a franchise stands among every franchise in the library by hours — a standalone work being
@@ -49,13 +42,6 @@ export const franchiseTally = (items: readonly OmniItem[]): { franchises: number
   };
 };
 
-/** How many calendar years a franchise spans, first meeting to last, both ends counted. */
-export const franchiseYears = (items: OmniItem[], today: YearMonthDay): number => {
-  const starts = items.map((item) => startOf(item, today).year);
-  const ends = items.map((item) => (item.closeDate ?? today).year);
-  return Math.max(...ends) - Math.min(...starts) + 1;
-};
-
 /** One line of the dossier. */
 export interface DossierRow {
   label: string;
@@ -68,30 +54,12 @@ export interface DossierRow {
  * shares, that one word, where a ranked card would be a single full bar.
  */
 export const dossierRows = (items: OmniItem[], lines: FranchiseShelf[], today: YearMonthDay): DossierRow[] => {
-  const [first] = byStart(items, today);
-  const open = items.filter((item) => !item.closeDate);
-  const closed = items.filter((item) => item.closeDate);
-  const latest = closed.length
-    ? closed.reduce((best, item) => (byDate(item.closeDate, best.closeDate) > 0 ? item : best))
-    : undefined;
-  const rows: DossierRow[] = [{ label: "First", value: `${first.name}, ${formatDate(startOf(first, today))}` }];
-  if (open.length) rows.push({ label: "In progress", value: [...new Set(open.map((item) => item.name))].join(", ") });
-  if (latest) rows.push({ label: "Latest", value: `${latest.name}, ${formatDate(latest.closeDate!)}` });
-
   const biggest = lines.toSorted((a, b) => b.items.length - a.items.length)[0];
-  if (biggest) rows.push({ label: "Biggest series", value: `${biggest.name}, ${biggest.items.length}` });
-
-  const scored = items.filter((item) => item.score !== undefined);
-  if (scored.length) {
-    const best = scored.reduce((top, item) => (item.score! >= top.score! ? item : top));
-    rows.push({ label: "Best rated", value: `${best.name}, ${best.score}/10` });
-  }
-  const games = items.filter((item) => item.medium === "game");
-  if (games.length > 1) {
-    const longest = games.reduce((top, item) => (item.hours > top.hours ? item : top));
-    const hours = Math.floor(longest.hours);
-    rows.push({ label: "Longest game", value: `${longest.name}, ${hours} ${hours === 1 ? "hour" : "hours"}` });
-  }
+  const rows: DossierRow[] = franchiseSummaryRows(
+    items,
+    biggest && { name: biggest.name, label: String(biggest.items.length) },
+    today,
+  );
 
   const media = new Set(items.map((item) => item.medium));
   if (media.size === 1) rows.push({ label: "Media", value: `${mediumToLabel([...media][0])} only` });
@@ -178,18 +146,43 @@ export const SHELVINGS = ["series", "medium", "year"] as const;
 export type Shelving = (typeof SHELVINGS)[number];
 
 /**
- * The franchise's works, one card each, with a show's seasons kept apart: a show is a line of
- * seasons the way a film series is a line of films, and collapsed to one card it would have no
- * shelf of its own to stand on.
+ * The franchise's entries, collapsing repeated meetings of the exact same entry (movie rewatches,
+ * book rereads) while keeping distinct numbered entries of one work apart (a show's seasons) so a
+ * show forms a series shelf just as a book series or film series does.
  */
-const libraryWorks = (items: OmniItem[], today: YearMonthDay): ShelfItem[] => [
-  ...galleryWorks(
-    items.filter((item) => item.medium !== "show"),
-    "franchise",
-    today,
-  ),
-  ...items.filter((item) => item.medium === "show").map((item) => ({ ...item, metDate: item.closeDate ?? today })),
-];
+const libraryEntries = (items: OmniItem[], today: YearMonthDay): ShelfItem[] => {
+  const byEntry = new Map<unknown, Map<number | undefined, OmniItem[]>>();
+  for (const item of items) {
+    byEntry
+      .setIfAbsent(workOf(item), new Map<number | undefined, OmniItem[]>())
+      .setIfAbsent(item.seriesNumber, [])
+      .push(item);
+  }
+
+  return [...byEntry.values()].flatMap((numbered) =>
+    [...numbered.values()].map((entries) => {
+      const top = entries.reduce((best, item) => (item.hours > best.hours ? item : best));
+      return {
+        ...top,
+        hours: entries.sum("hours"),
+        metDate: latestOf(entries, (entry) => entry.closeDate ?? today),
+        closeDate: entries.some((entry) => !entry.closeDate)
+          ? undefined
+          : latestOf(entries, (entry) => entry.closeDate!),
+      };
+    }),
+  );
+};
+
+/**
+ * Grouping key for folding entries of the same work that share the exact same poster (e.g. seasons
+ * of one show wearing the show's poster) on Medium and Year shelves, while keeping custom-artwork
+ * seasons separate.
+ */
+export const posterGroup = (item: OmniItem): string | undefined => {
+  const art = omniArtwork(item);
+  return art ? `${item.medium}\0${item.name}\0${art}` : undefined;
+};
 
 /**
  * Every series of two or more works among a set already in the order they were begun (`byStart`),
@@ -217,11 +210,11 @@ const linesOf = (works: ShelfItem[]): FranchiseShelf[] => {
 
 /** Every series of two or more works in a franchise, in the order the reader met them. */
 export const franchiseLines = (items: OmniItem[], today: YearMonthDay): FranchiseShelf[] =>
-  linesOf(byStart(libraryWorks(items, today), today));
+  linesOf(byStart(libraryEntries(items, today), today));
 
-/** The franchise's library cut into shelves, each shelf's works in the order they were met. */
+/** The franchise's library cut into shelves, each shelf's entries in the order they were met. */
 export const franchiseShelves = (items: OmniItem[], shelving: Shelving, today: YearMonthDay): FranchiseShelf[] => {
-  const works = byStart(libraryWorks(items, today), today);
+  const works = byStart(libraryEntries(items, today), today);
   switch (shelving) {
     case "series": {
       const lines = linesOf(works);

@@ -1,6 +1,7 @@
 import { Box, type SxProps, type Theme } from "@mui/material";
 import type { OmniItem } from "../common/medium";
 import { shapeToRatio, type ArtworkShape } from "../common/cardArrangement";
+import type { CardZoomScope } from "../common/cardHierarchy";
 import OmniCardMediaImage from "../app/CardMediaImage";
 import { mediumToShape, type Medium } from "../app/types";
 
@@ -37,6 +38,7 @@ export const PictureCell = (props: {
   medium: Medium;
   shape?: ArtworkShape;
   item: OmniItem | undefined;
+  initialScope?: CardZoomScope;
   onOpen?: () => void;
   openLabel?: string;
   sx?: SxProps<Theme>;
@@ -55,6 +57,7 @@ export const PictureCell = (props: {
     {props.item ? (
       <OmniCardMediaImage
         item={props.item}
+        initialScope={props.initialScope}
         lazy
         cardSx={CARD_FILL_SX}
         sx={PICTURE_SX}

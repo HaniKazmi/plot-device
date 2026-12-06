@@ -11,7 +11,7 @@ import {
   VerifiedUser,
   Whatshot,
 } from "@mui/icons-material";
-import { groupToColour, type Measure, type Season, type Show, type Status } from "./types";
+import { groupToColour, type Measure, type Season, type Status } from "./types";
 import {
   StatCard,
   StatList,
@@ -27,7 +27,7 @@ import { GroupedStatList } from "../common/GroupedStatList";
 import { Hero } from "../common/Hero";
 import ShowCardMediaImage, { ShowFranchiseStrip } from "./CardMediaImage";
 import { useShowStripSource } from "./franchiseContext";
-import { showSubtitle } from "./cardData";
+import { seasonKey, showSubtitle } from "./cardData";
 import { STYLES, statusToColour, styleToColour, type Scheme } from "../utils/types";
 import { useScheme } from "../common/useScheme";
 import { Stack } from "@mui/material";
@@ -46,12 +46,12 @@ import {
   minutesPerEpisode,
   perShowAverages,
   recentlyWatched,
-  showsInYear,
+  seasonsInYear,
+  seasonFigures,
   showTopOptions,
-  showFigures,
   statsCardLabelGroup,
-  statsCardLabelShow,
   statsCardLabelRecentlyWatched,
+  statsCardLabelSeason,
   statsCardLabelWatching,
   yearlyAverages,
   type ShowTopOption,
@@ -71,9 +71,9 @@ const Stats = ({
   yearType,
   yearTo,
 }: {
-  data: Show[];
+  data: Season[];
   /** The rows up to the scope's year whatever its reading, for the cards titled that way. */
-  upTo: Show[];
+  upTo: Season[];
   hasNow: boolean;
   hero?: Season;
   watching: Season[];
@@ -105,7 +105,7 @@ const Stats = ({
             yearTo={yearTo}
             yearType={yearType}
             allTime={allTimeTotals(upTo)}
-            inYear={showsInYear(data, yearTo)}
+            inYear={seasonsInYear(data, yearTo)}
           />
           <StatSummary
             icon={<ShowChart />}
@@ -160,7 +160,7 @@ const Now = ({ hero, watching }: { hero?: Season; watching: Season[] }) => (
 /** The season holding the last episode watched. */
 const ShowHero = ({ season }: { season: Season }) => {
   const scheme = useScheme();
-  const hasStrip = useShowStripSource(season.show) !== undefined;
+  const hasStrip = useShowStripSource(season) !== undefined;
 
   return (
     <Hero
@@ -174,14 +174,13 @@ const ShowHero = ({ season }: { season: Season }) => {
       }
       // The season with the show, as the Omnibus's Now card names it: nothing else on the hero says
       // which season it is on, and the episode count stands among the figures.
-      title={`${season.show.name} S${season.s}`}
-      subtitle={showSubtitle(season.show, scheme)}
+      title={`${season.name} S${season.s}`}
+      subtitle={showSubtitle(season, scheme)}
       stats={showHeroStats(season, CURRENT_PLAINDATE)}
       // Only where there is a strip, so the panel lays its lower edge out for what it holds.
       strip={
         hasStrip && (
           <ShowFranchiseStrip
-            show={season.show}
             season={season}
             variant="hero"
           />
@@ -192,11 +191,11 @@ const ShowHero = ({ season }: { season: Season }) => {
 };
 
 /** The one band saying what the library is made of, dense enough to scan past. */
-const Vitals = ({ data, measure }: { data: Show[]; measure: Measure }) => {
+const Vitals = ({ data, measure }: { data: Season[]; measure: Measure }) => {
   const scheme = useScheme();
 
   const statusList: Status[] = ["Watching", "Up To Date", "Ended", "Cancelled", "Abandoned"];
-  const measureFunc = (shows: Show[]) => measureOf(shows, measure);
+  const measureFunc = (seasons: Season[]) => measureOf(seasons, measure);
 
   return (
     <VitalsCard>
@@ -206,7 +205,7 @@ const Vitals = ({ data, measure }: { data: Show[]; measure: Measure }) => {
         data={data}
         measureFunc={measureFunc}
         group={statusList}
-        groupOf={(show) => show.status}
+        groupOf={(season) => season.status}
         groupToColour={(ele: Status) => statusToColour({ status: ele }, scheme)}
         measureLabel={measure}
       />
@@ -217,7 +216,7 @@ const Vitals = ({ data, measure }: { data: Show[]; measure: Measure }) => {
         measureFunc={measureFunc}
         // The shared vocabulary in its own order, which is also what the filter's chips offer.
         group={STYLES}
-        groupOf={(show) => show.style}
+        groupOf={(season) => season.style}
         groupToColour={(style: string) => styleToColour(style, scheme)}
         measureLabel={measure}
       />
@@ -225,7 +224,7 @@ const Vitals = ({ data, measure }: { data: Show[]; measure: Measure }) => {
   );
 };
 
-const ShowAverage = ({ data }: { data: Show[] }) => {
+const ShowAverage = ({ data }: { data: Season[] }) => {
   const { seasons, episodes, hours } = perShowAverages(data);
   return (
     <StatCard
@@ -241,7 +240,7 @@ const ShowAverage = ({ data }: { data: Show[] }) => {
   );
 };
 
-const TopCategories = ({ data, measure }: { data: Show[]; measure: Measure }) => {
+const TopCategories = ({ data, measure }: { data: Season[]; measure: Measure }) => {
   const scheme = useScheme();
 
   return (
@@ -250,7 +249,7 @@ const TopCategories = ({ data, measure }: { data: Show[]; measure: Measure }) =>
       options={showTopOptions}
       icons={optionIcons}
       groups={(option) => groupShowsBy(data, option, measure)}
-      colourOf={(option, top: Show) => groupToColour(option, top, scheme)}
+      colourOf={(option, top: Season) => (option === "show" ? "" : groupToColour(option, top, scheme))}
       measureLabel={measure}
       categories={categoryKeys(showFilters)}
     />
@@ -261,12 +260,13 @@ const optionIcons: Record<ShowTopOption, ReactNode> = {
   genre: <Category />,
   network: <Tv />,
   franchise: <Stars />,
+  show: <LiveTv />,
   style: <Brush />,
   status: <TaskAlt />,
   certificate: <VerifiedUser />,
 };
 
-const RecentlyWatched = ({ data }: { data: Show[] }) => {
+const RecentlyWatched = ({ data }: { data: Season[] }) => {
   const scheme = useScheme();
 
   const recent = recentlyWatched(data);
@@ -275,20 +275,31 @@ const RecentlyWatched = ({ data }: { data: Show[] }) => {
       icon={<History />}
       title="Recently Watched"
       content={recent}
-      chipComponent={({ show }) => showStatusChip(show, scheme)}
+      chipComponent={(season) => showStatusChip(season, scheme)}
       labelComponent={statsCardLabelRecentlyWatched}
     />
   );
 };
 
-const mostWatchedOptions = ["name", ...showTopOptions] as const;
+const mostWatchedOptions = [
+  "show",
+  "season",
+  "genre",
+  "network",
+  "franchise",
+  "style",
+  "status",
+  "certificate",
+] as const;
 
-const MostWatched = ({ data, measure }: { data: Show[]; measure: Measure }) => {
-  const [option, controls] = useSelectBox(mostWatchedOptions, "name", "By");
+const MostWatched = ({ data, measure }: { data: Season[]; measure: Measure }) => {
+  // Opens grouped by Show so a long-running show's individual seasons do not crowd the strip;
+  // "Season" ranks individual seasons by hours alongside the category groupings.
+  const [option, controls] = useSelectBox(mostWatchedOptions, "show", "By");
 
-  if (option === "name") {
+  if (option === "season") {
     return (
-      <MostWatchedShows
+      <MostWatchedSeasons
         data={data}
         controls={controls}
       />
@@ -304,18 +315,18 @@ const MostWatched = ({ data, measure }: { data: Show[]; measure: Measure }) => {
   );
 };
 
-const MostWatchedShows = ({ data, controls }: { data: Show[]; controls: ReactNode }) => {
-  const most = data.filter((show) => show.minutes).sortByKey("minutes");
+const MostWatchedSeasons = ({ data, controls }: { data: Season[]; controls: ReactNode }) => {
+  const scheme = useScheme();
+  const most = data.filter((season) => season.minutes).sortByKey("minutes");
   return (
-    <ShowsStatList
+    <ShowStatList
       controls={controls}
       icon={<Whatshot />}
       title="Most Watched"
       content={most}
-      labelComponent={statsCardLabelShow}
-      // A strip card has room for one row, and on this list it is the figures rather than the
-      // seasons: the hours are what the list is ranked by.
-      captionOf={showFigures}
+      chipComponent={(season) => showStatusChip(season, scheme)}
+      labelComponent={statsCardLabelSeason}
+      captionOf={seasonFigures}
     />
   );
 };
@@ -326,7 +337,7 @@ const MostWatchedCategory = ({
   category,
   controls,
 }: {
-  data: Show[];
+  data: Season[];
   measure: Measure;
   category: ShowTopOption;
   controls: ReactNode;
@@ -339,14 +350,15 @@ const MostWatchedCategory = ({
       controls={controls}
       title="Most Watched"
       option={category}
+      cardScope={category === "show" ? "series" : category === "franchise" ? "franchise" : undefined}
       groups={groupShowsBy(data, category, measure)}
       labelComponent={(group) => statsCardLabelGroup(group.name, stated(group.count, measure))}
-      colourOf={(top) => groupToColour(category, top, scheme)}
+      colourOf={(top) => (category === "show" ? undefined : groupToColour(category, top, scheme))}
       MediaComponent={ShowCardMediaImage}
-      dialogSort={(shows) => shows.toSorted((a, b) => b.minutes - a.minutes)}
-      nameOf={(show) => show.name}
-      dialogLabelComponent={statsCardLabelShow}
-      dialogChipComponent={(show) => showStatusChip(show, scheme)}
+      dialogSort={(seasons) => seasons.toSorted((a, b) => b.minutes - a.minutes)}
+      nameOf={seasonKey}
+      dialogLabelComponent={statsCardLabelSeason}
+      dialogChipComponent={(season) => showStatusChip(season, scheme)}
       {...showStatListSharedProps}
     />
   );
@@ -364,7 +376,7 @@ const CurrentlyWatching = ({ watching }: { watching: Season[] }) => {
       // its status in. It reads "still going" on almost every card here, and that is the point of
       // drawing it: a season the sheet has left open under a status saying the show is done with
       // is a row nothing else on the page marks.
-      chipComponent={(season) => ({ label: `S${season.s}E${season.e}`, colour: statusToColour(season.show, scheme) })}
+      chipComponent={(season) => ({ label: `S${season.s}E${season.e}`, colour: statusToColour(season, scheme) })}
       wrap={false}
       width={[12, 12, 12]}
       pictureWidth={[6, 4, 3, 2]}
@@ -374,13 +386,16 @@ const CurrentlyWatching = ({ watching }: { watching: Season[] }) => {
 };
 
 /** The corner badge naming a show's status, in the colour that vocabulary wears everywhere on the tab. */
-const showStatusChip = (show: Show, scheme: Scheme) => ({ label: show.status, colour: statusToColour(show, scheme) });
+const showStatusChip = (season: Season, scheme: Scheme) => ({
+  label: season.status,
+  colour: statusToColour(season, scheme),
+});
 
 // Reserved so lazily-loaded artwork holds its height: a dialog of cards reserving nothing all
 // sits inside the viewport at once and fetches every image immediately. The strip holds the
 // shape firmly rather than yielding to each file, which `common/Stats.tsx` explains at the site
 // that decides it.
-const showStatListSharedProps: Pick<StatListBaseProps<Show>, "shape" | "width"> & GridListLayout = {
+const showStatListSharedProps: Pick<StatListBaseProps<Season>, "shape" | "width"> & GridListLayout = {
   shape: "poster",
   // Two lists to the band at `md`, as every tab stands its Recently and Most lists, with two posters
   // to a row inside one at `md` and three from `lg`: three at 900px are 133px each, where a card's
@@ -397,24 +412,7 @@ const ShowStatList = (
   return (
     <StatList
       MediaComponent={ShowCardMediaImage}
-      nameComponent={(entry) => entry.show.name + entry.s}
-      {...showStatListSharedProps}
-      {...props}
-    />
-  );
-};
-
-/** The Show-typed sibling of `ShowStatList`, for the lists whose rows are whole shows. */
-const ShowsStatList = (
-  props: Omit<StatListBaseProps<Show>, "MediaComponent" | "nameComponent" | "chipComponent" | "width">,
-) => {
-  const scheme = useScheme();
-
-  return (
-    <StatList
-      MediaComponent={ShowCardMediaImage}
-      nameComponent={(entry) => entry.name}
-      chipComponent={(show) => showStatusChip(show, scheme)}
+      nameComponent={seasonKey}
       {...showStatListSharedProps}
       {...props}
     />

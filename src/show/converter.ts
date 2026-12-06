@@ -1,13 +1,8 @@
 import { dataCacheKey, type DataConfig } from "../common/useData.ts";
 import { readCertificate, readFullDate, readGenre, readStyle, sheetError, sheetRow } from "../common/sheetError.ts";
 import { splitCell } from "../utils/stringUtils";
-import { type Season, type Show, type Status } from "./types";
+import { type Season, type Status } from "./types";
 import "../utils/arrayUtils";
-
-// Season.show is a back-reference to its parent, so it has to be dropped before serialising
-// — otherwise JSON.stringify recurses forever — and re-attached after parsing.
-export const dropSeasonParents = (key: string, value: unknown) => (key === "show" ? undefined : value);
-export const reviveSeasonParents = (shows: Show[]) => shows.forEach((show) => show.s.forEach((s) => (s.show = show)));
 
 /**
  * An `Artwork` cell as a picture, or `undefined` for none. A link naming no object — the bucket's
@@ -20,17 +15,32 @@ const readArtwork = (cell: string | undefined) => {
   return url && !url.endsWith("/") ? url : undefined;
 };
 
-const describeSeason = (row: Record<string, string>, show: Partial<Show>, index: number) =>
-  `Row ${sheetRow(index)}, season ${row.Season || "?"} of "${show.name ?? "?"}"`;
+interface ShowHeader {
+  name: string;
+  status: Status;
+  style: Season["style"];
+  genre: string;
+  otherGenres: string[];
+  network: string;
+  certificate: Season["certificate"];
+  franchise: string;
+  artwork: string;
+  seasons: Season[];
+}
 
-export const jsonConverter = (json: Record<string, string>[]) => {
-  const showData: Show[] = [];
-  json.reduce((show, row, index) => {
+const describeSeason = (row: Record<string, string>, show: ShowHeader | undefined, index: number) =>
+  `Row ${sheetRow(index)}, season ${row.Season || "?"} of "${show?.name ?? "?"}"`;
+
+export const jsonConverter = (json: Record<string, string>[]): Season[] => {
+  const groups: ShowHeader[] = [];
+  let current: ShowHeader | undefined;
+
+  json.forEach((row, index) => {
     // An absent key is `undefined`, which is `!== ""` — so a truncated row would read as a show
     // row and swallow the seasons below it. `Title` is column A, which is why that cannot happen:
     // the API ends a row at its last filled cell, never before its first.
     if (row.Title !== "") {
-      show = {
+      current = {
         name: row.Title,
         status: row.Status as Status,
         // Only a show row carries a style; a season inherits its show's.
@@ -43,93 +53,109 @@ export const jsonConverter = (json: Record<string, string>[]) => {
         certificate: readCertificate(row.Certificate, `Row ${sheetRow(index)}, "${row.Title}", Certificate`),
         franchise: row.Franchise,
         artwork: readArtwork(row.Artwork) ?? "",
-        s: [],
+        seasons: [],
       };
-      showData.push(show as Show);
-    } else {
-      const where = describeSeason(row, show, index);
-
-      if (!show.s) {
-        sheetError(where, "this is a season row, but no show has been declared above it");
-      }
-
-      const startDate = readFullDate(row["Start Date"], `${where}, Start Date`);
-      const endDate = row["End Date"] ? readFullDate(row["End Date"], `${where}, End Date`) : undefined;
-
-      // Rejected rather than counted as zero: a NaN would propagate through the show's episode
-      // total and every statistic derived from it, and a zero lies in every sum.
-      const e = parseInt(row.Episodes);
-      if (Number.isNaN(e)) sheetError(`${where}, Episodes`, `"${row.Episodes}" is not a number`);
-
-      const length = parseInt(row["Episode Length (min)"]);
-      // A blank cell and an unreadable one are one case: no runtime, so `undefined` on the model
-      // rather than the `NaN` a garbled cell parses to, which the type does not admit.
-      // An open season the sheet has no length for yet is the common case, so it is not reported:
-      // its episodes count for 0 minutes until the cell is filled.
-      const episodeLength = Number.isNaN(length) ? undefined : length;
-
-      // One column carries two facts by row kind: the season count on a show row, and on a
-      // season row the date an episode was last watched. Only the season half is read here, the
-      // show half being what `show.s.length` already answers.
-      //
-      // A finished season is dated by its own end — the day the finale was watched — so the field
-      // answers "when was this season last watched" whatever state the season is in, and the hero
-      // needs no second rule for a season that has closed. The end date taking precedence is also
-      // what keeps a cell the sheet left behind on a finished row, which nobody clears, from
-      // electing an old watch as the current one.
-      const watched = row["Seasons / Last Watched"];
-      const lastWatchedDate =
-        endDate ?? (watched ? readFullDate(watched, `${where}, Seasons / Last Watched`) : undefined);
-
-      const season: Season = {
-        s: parseFloat(row.Season),
-        e,
-        // The column is blank for most seasons and padded on a few, so it is normalised here
-        // rather than at each reader — and `undefined` is what the type has always claimed.
-        subtitle: row.Subtitle.trim() || undefined,
-        startDate,
-        endDate,
-        episodeLength,
-        minutes: episodeLength ? episodeLength * e : 0,
-        lastWatchedDate,
-        // The sheet's last column, so a season row without a picture usually ends before it and
-        // carries no key at all. Blank is the common case and means the show's picture.
-        artwork: readArtwork(row.Artwork),
-        show: show as Show,
-      };
-
-      show.s!.push(season);
-      if (endDate && startDate > endDate) sheetError(where, `starts ${startDate} but ends ${endDate}`);
+      groups.push(current);
+      return;
     }
 
-    return show;
-  }, {} as Partial<Show>);
+    const where = describeSeason(row, current, index);
+    if (!current) {
+      return sheetError(where, "this is a season row, but no show has been declared above it");
+    }
+    const show = current;
 
-  showData.forEach((show) => {
-    if (show.s.length === 0) {
+    const startDate = readFullDate(row["Start Date"], `${where}, Start Date`);
+    const endDate = row["End Date"] ? readFullDate(row["End Date"], `${where}, End Date`) : undefined;
+
+    // Rejected rather than counted as zero: a NaN would propagate through the show's episode
+    // total and every statistic derived from it, and a zero lies in every sum.
+    const e = parseInt(row.Episodes);
+    if (Number.isNaN(e)) sheetError(`${where}, Episodes`, `"${row.Episodes}" is not a number`);
+
+    const length = parseInt(row["Episode Length (min)"]);
+    // A blank cell and an unreadable one are one case: no runtime, so `undefined` on the model
+    // rather than the `NaN` a garbled cell parses to, which the type does not admit.
+    // An open season the sheet has no length for yet is the common case, so it is not reported:
+    // its episodes count for 0 minutes until the cell is filled.
+    const episodeLength = Number.isNaN(length) ? undefined : length;
+
+    // One column carries two facts by row kind: the season count on a show row, and on a
+    // season row the date an episode was last watched. Only the season half is read here.
+    //
+    // A finished season is dated by its own end — the day the finale was watched — so the field
+    // answers "when was this season last watched" whatever state the season is in, and the hero
+    // needs no second rule for a season that has closed. The end date taking precedence is also
+    // what keeps a cell the sheet left behind on a finished row, which nobody clears, from
+    // electing an old watch as the current one.
+    const watched = row["Seasons / Last Watched"];
+    const lastWatchedDate =
+      endDate ?? (watched ? readFullDate(watched, `${where}, Seasons / Last Watched`) : undefined);
+
+    const season: Season = {
+      name: show.name,
+      s: parseFloat(row.Season),
+      e,
+      // The column is blank for most seasons and padded on a few, so it is normalised here
+      // rather than at each reader — and `undefined` is what the type has always claimed.
+      subtitle: row.Subtitle.trim() || undefined,
+      startDate,
+      endDate,
+      episodeLength,
+      minutes: episodeLength ? episodeLength * e : 0,
+      lastWatchedDate,
+      // The sheet's last column, so a season row without a picture usually ends before it and
+      // carries no key at all. Blank is the common case and means the show's picture.
+      artwork: readArtwork(row.Artwork) ?? show.artwork,
+      showArtwork: show.artwork,
+      status: show.status,
+      style: show.style,
+      genre: show.genre,
+      otherGenres: show.otherGenres,
+      network: show.network,
+      certificate: show.certificate,
+      franchise: show.franchise,
+      showSeasons: 0,
+      showEpisodes: 0,
+      showMinutes: 0,
+    };
+
+    show.seasons.push(season);
+    if (endDate && startDate > endDate) sheetError(where, `starts ${startDate} but ends ${endDate}`);
+  });
+
+  const seasons: Season[] = [];
+  for (const show of groups) {
+    if (show.seasons.length === 0) {
       sheetError(`Show "${show.name}"`, "has no seasons, so there is nothing to summarise");
     }
 
-    show.startDate = show.s[0].startDate;
-    show.endDate = show.s.at(-1)?.endDate;
-    show.e = show.s.sum("e");
-    show.minutes = show.s.sum("minutes");
-    if (show.endDate && show.startDate > show.endDate) {
-      sheetError(`Show "${show.name}"`, `starts ${show.startDate} but ends ${show.endDate}`);
+    const showStart = show.seasons[0].startDate;
+    const showEnd = show.seasons.at(-1)?.endDate;
+    if (showEnd && showStart > showEnd) {
+      sheetError(`Show "${show.name}"`, `starts ${showStart} but ends ${showEnd}`);
     }
-  });
 
-  return showData;
+    const showSeasons = show.seasons.length;
+    const showEpisodes = show.seasons.sum("e");
+    const showMinutes = show.seasons.sum("minutes");
+
+    for (const season of show.seasons) {
+      season.showSeasons = showSeasons;
+      season.showEpisodes = showEpisodes;
+      season.showMinutes = showMinutes;
+      seasons.push(season);
+    }
+  }
+
+  return seasons;
 };
 
 /**
  * Bump the version on any change to the model's shape, or a returning visitor's cache lacks the
- * field. The replacer/reviver pair travels with it: a cache written without the parent pointers is
- * only readable by the reviver that puts them back.
+ * field.
  */
-export const showDataConfig: DataConfig<Show> = {
-  storageKey: dataCacheKey("show", 8),
+export const showDataConfig: DataConfig<Season> = {
+  storageKey: dataCacheKey("show", 9),
   converter: jsonConverter,
-  reviver: reviveSeasonParents,
-  replacer: dropSeasonParents,
 };

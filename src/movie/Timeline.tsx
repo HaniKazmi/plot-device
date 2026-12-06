@@ -5,6 +5,7 @@ import { TimelineSection, type TimelineLayout } from "../common/TimelineSection"
 import { groupMarks, type PicturePress, type TimelineData } from "../common/timelineLayout";
 import { stated } from "../common/population";
 import type { YearNumber } from "../common/date";
+import type { CardZoomScope } from "../common/cardHierarchy";
 import { pictureAtHeight } from "../common/cardArrangement";
 import type { YearType } from "../common/filterReducer";
 import { groupToColour, type Movie } from "./types";
@@ -33,9 +34,10 @@ const MARKS: readonly SegmentOption<Mark>[] = [
   { value: "franchise", label: "Franchises" },
 ];
 
-const pictureOf = (movie: Movie) => (height: number, press: PicturePress) => (
+const pictureOf = (movie: Movie, initialScope?: CardZoomScope) => (height: number, press: PicturePress) => (
   <MovieCardMediaImage
     item={movie}
+    initialScope={initialScope}
     landscape
     lazy
     sx={pictureAtHeight("banner", height)}
@@ -56,15 +58,21 @@ const MovieTimeline = ({ data, yearType, yearTo }: { data: Movie[]; yearType: Ye
     (movie, key) => movieGroupValue(movie, key),
   );
   const [mark, setMark] = useState<Mark>("film");
+  const initialScope: CardZoomScope | undefined = mark === "franchise" ? "franchise" : undefined;
 
   const markOf = (movie: Movie): TimelineData => ({
     key: movieItemKey(movie),
     name: movie.name,
-    tooltip: () => <MovieHoverCard item={movie} />,
+    tooltip: () => (
+      <MovieHoverCard
+        item={movie}
+        initialScope={initialScope}
+      />
+    ),
     colour: colour.fill(movie),
     start: movie.startDate,
     end: movie.startDate,
-    picture: pictureOf(movie),
+    picture: pictureOf(movie, initialScope),
   });
   // The franchise column and not the series one, which the sheet leaves blank on every film. A film
   // standing alone names itself there and stays a mark of its own; a franchise opens where its

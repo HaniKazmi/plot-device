@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { firstSheetError, useLibrary } from "../app/library";
 import { SheetErrorSnackbar } from "../common/SheetErrorSnackbar";
 import { useFilterReducer } from "./filterUtils";
-import { upToSlice } from "../common/filterReducer";
+import { fieldSlice, upToSlice } from "../common/filterReducer";
 
 /**
  * The one `import()` of the charts, at module scope: the React Compiler cannot lower an import
@@ -37,8 +37,8 @@ const usePrefetchGraphs = () =>
  * The one tab with no sheet of its own.
  *
  * It reads the four libraries the shell already holds, so every row reaches it through exactly the
- * converter, cache key and reviver its home tab uses — there is no fifth copy of any of that to
- * keep in step, and no cache written from here.
+ * converter and cache key its home tab uses — there is no fifth copy of any of that to keep in
+ * step, and no cache written from here.
  *
  * Nothing renders until all four have arrived. A page comparing four media against each other
  * with one of them missing is not a partial answer but a wrong one: the totals band would report
@@ -68,6 +68,7 @@ const Omnibus = () => {
             library={library}
             filteredData={filteredData}
             upToData={upToSlice(data, filteredData, filterState)}
+            fieldData={fieldSlice(data, filteredData, filterState)}
             filterState={filterState}
           />
         </Suspense>

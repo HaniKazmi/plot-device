@@ -5,6 +5,7 @@ import { SegmentedControl, type SegmentOption } from "../common/SelectionCompone
 import { useColourBy } from "../common/useColourBy";
 import { groupMarks, type PicturePress, type TimelineData } from "../common/timelineLayout";
 import { CURRENT_PLAINDATE, type YearNumber } from "../common/date";
+import type { CardZoomScope } from "../common/cardHierarchy";
 import { pictureAtHeight } from "../common/cardArrangement";
 import type { YearType } from "../common/filterReducer";
 import { stated } from "../common/population";
@@ -44,9 +45,10 @@ const BARS: readonly SegmentOption<Bar>[] = [
   { value: "franchise", label: "Franchises" },
 ];
 
-const pictureOf = (game: VideoGame) => (height: number, press: PicturePress) => (
+const pictureOf = (game: VideoGame, initialScope?: CardZoomScope) => (height: number, press: PicturePress) => (
   <GameCardMediaImage
     item={game}
+    initialScope={initialScope}
     landscape
     lazy
     sx={pictureAtHeight("banner", height)}
@@ -62,18 +64,24 @@ const GameTimeline = ({ data, yearType, yearTo }: { data: VideoGame[]; yearType:
     (game, key) => gameGroupValue(game, key),
   );
   const [bar, setBar] = useState<Bar>("game");
+  const initialScope: CardZoomScope | undefined = bar === "franchise" ? "franchise" : undefined;
 
   const markOf = (game: VideoGame): TimelineData => ({
     // The strip's own identity for a game, which already carries the platform and the start date
     // because a replay and a cross-platform second copy both repeat the title exactly.
     key: spanKey(game),
     name: game.name,
-    tooltip: () => <GameHoverCard item={game} />,
+    tooltip: () => (
+      <GameHoverCard
+        item={game}
+        initialScope={initialScope}
+      />
+    ),
     colour: colour.fill(game),
     start: game.startDate,
     end: game.endDate ?? CURRENT_PLAINDATE,
     open: !game.endDate,
-    picture: pictureOf(game),
+    picture: pictureOf(game, initialScope),
   });
   // Under Franchises a series is one bar from its first start to its last finish, coloured by the
   // game that opened it and opening the card of the one met last; a game in no franchise stays a

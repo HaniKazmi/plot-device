@@ -30,7 +30,7 @@ const sheetFor = (tabId: string): SheetTab => {
   return tab as SheetTab;
 };
 
-const useSheet = <T,>(module: MediumModule<T, unknown>) => useData(module.data, sheetFor(module.tabId));
+const useSheet = <T,>(module: MediumModule<T>) => useData(module.data, sheetFor(module.tabId));
 
 /**
  * The four sheets, fetched once above every tab.

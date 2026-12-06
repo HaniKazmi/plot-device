@@ -11,35 +11,22 @@ import { measureOf as showMeasureOf } from "../../src/show/statsData";
 import { book } from "../fixtures/books";
 import { library } from "../fixtures/library";
 import { movie } from "../fixtures/movies";
-import { season, show } from "../fixtures/shows";
+import { season, showSeasons } from "../fixtures/shows";
 import { videoGame } from "../fixtures/gameRows";
 import { now as bookNow } from "../../src/book/now";
 import { now as movieNow } from "../../src/movie/now";
 import { now as showNow } from "../../src/show/now";
 import { now as gameNow } from "../../src/game/now";
 
-/**
- * A show holding the seasons described, with the totals rolled up into the parent the way the
- * converter does — a show's own `minutes` is the sum of its seasons', and a fixture that let the
- * two disagree would make any comparison against the Shows tab's own figures meaningless.
- */
-const showWith = (seasons: { start: number; end?: number; minutes?: number }[], overrides = {}) => {
-  const parent = show({ startDate: YearMonthDay.get(seasons[0].start, 3, 1), ...overrides });
-  // Numbered from the position rather than from `parent.s.length`, which is still the empty array
-  // while this map runs — a show whose seasons all called themselves S1 would hide exactly the
-  // collision the card keys have to survive.
-  parent.s = seasons.map(({ start, end, minutes }, index) =>
-    season(parent, {
-      s: index + 1,
+const showWith = (seasons: { start: number; end?: number; minutes?: number }[], overrides = {}) =>
+  showSeasons(
+    overrides,
+    ...seasons.map(({ start, end, minutes }) => ({
       startDate: YearMonthDay.get(start, 3, 1),
       endDate: end ? YearMonthDay.get(end, 6, 1) : undefined,
       minutes: minutes ?? 405,
-    }),
+    })),
   );
-  parent.e = parent.s.reduce((total, season) => total + season.e, 0);
-  parent.minutes = parent.s.reduce((total, season) => total + season.minutes, 0);
-  return parent;
-};
 
 describe("year attribution", () => {
   it("counts a game to the year it was finished, not the year it was started", () => {
@@ -73,7 +60,7 @@ describe("year attribution", () => {
   });
 
   it("counts a season the same way — the year it ended, or the year it started while it runs", () => {
-    const items = toOmniItems(library({ show: [showWith([{ start: 2021, end: 2022 }, { start: 2024 }])] }));
+    const items = toOmniItems(library({ show: showWith([{ start: 2021, end: 2022 }, { start: 2024 }]) }));
 
     expect(items.map((item) => item.year)).toEqual([2022, 2024]);
     expect(items[1].closeDate).toBeUndefined();
@@ -112,12 +99,10 @@ describe("hours normalisation", () => {
     // The point of the shared unit: a medium's total here and on its own tab are the same figure,
     // so a reader moving between them is not quietly shown two answers.
     const movies = [movie({ minutes: 116 }), movie({ minutes: 97 }), movie({ minutes: 143 })];
-    const shows = [
-      showWith([
-        { start: 2021, minutes: 484 },
-        { start: 2022, minutes: 350 },
-      ]),
-    ];
+    const shows = showWith([
+      { start: 2021, minutes: 484 },
+      { start: 2022, minutes: 350 },
+    ]);
     const items = toOmniItems(library({ movie: movies, show: shows }));
 
     expect(omniHours(items.filter((item) => item.medium === "movie"))).toBe(movieMeasureOf(movies, "Hours"));
@@ -133,7 +118,7 @@ describe("hours normalisation", () => {
 
 describe("flattening", () => {
   it("contributes a season per season, each carrying its show's own facts", () => {
-    const parent = showWith([{ start: 2021, end: 2022 }, { start: 2024 }], {
+    const seasons = showWith([{ start: 2021, end: 2022 }, { start: 2024 }], {
       name: "Severance",
       genre: "Sci-Fi",
       otherGenres: ["Drama"],
@@ -141,7 +126,7 @@ describe("flattening", () => {
       certificate: "15",
       style: "Realistic",
     });
-    const items = toOmniItems(library({ show: [parent] }));
+    const items = toOmniItems(library({ show: seasons }));
 
     expect(items).toHaveLength(2);
     // The show's name, not the season's: which season it is stays on the source record, where a
@@ -152,7 +137,7 @@ describe("flattening", () => {
     expect(items[0].franchise).toBe("Severance");
     expect(items[0].certificate).toBe("15");
     expect(items[0].style).toBe("Realistic");
-    expect(items[0].source).toBe(parent.s[0]);
+    expect(items[0].source).toBe(seasons[0]);
   });
 
   it("gives a game no secondary genres, because the sheet records themes rather than genres", () => {
@@ -216,10 +201,10 @@ describe("union totals", () => {
 
 describe("what a browse surface reads off an item", () => {
   it("draws a season as its show, which is where the sheets keep the artwork", () => {
-    const parent = showWith([{ start: 2021, end: 2022 }]);
-    const [item] = toOmniItems(library({ show: [parent] }));
+    const seasons = showWith([{ start: 2021, end: 2022 }]);
+    const [item] = toOmniItems(library({ show: seasons }));
 
-    expect(omniArtwork(item)).toBe(parent.artwork);
+    expect(omniArtwork(item)).toBe(seasons[0].artwork);
   });
 
   it("has no artwork for a game the sheet never gave one, which is what keeps it off a wall", () => {
@@ -229,7 +214,7 @@ describe("what a browse surface reads off an item", () => {
   });
 
   it("names a season by its number, so a strip of one show's seasons is not six identical labels", () => {
-    const items = toOmniItems(library({ show: [showWith([{ start: 2021, end: 2022 }, { start: 2023 }])] }));
+    const items = toOmniItems(library({ show: showWith([{ start: 2021, end: 2022 }, { start: 2023 }]) }));
 
     expect(items.map(omniTitle)).toEqual(["Severance S1", "Severance S2"]);
   });
@@ -237,7 +222,7 @@ describe("what a browse surface reads off an item", () => {
   it("gives every item of one show a key of its own", () => {
     // Every season carries its show's name, so a key built from the name alone repeats — and React
     // renders one card of the pair in place of the other, or drops it.
-    const items = toOmniItems(library({ show: [showWith([{ start: 2021, end: 2022 }, { start: 2023 }])] }));
+    const items = toOmniItems(library({ show: showWith([{ start: 2021, end: 2022 }, { start: 2023 }]) }));
 
     expect(new Set(items.map((item) => item.key)).size).toBe(items.length);
   });
@@ -347,7 +332,7 @@ describe("electing what each medium is on now", () => {
   });
 
   it("says every medium is in flight only where all four answer", () => {
-    const four = library({ game: [playing], show: [show()], movie: [latest], book: [book()] });
+    const four = library({ game: [playing], show: [season()], movie: [latest], book: [book()] });
 
     expect(allInFlight(electNow(firstRow, four, all))).toBe(true);
     expect(allInFlight(electNow(firstRow, four, { ...all, book: false }))).toBe(false);
@@ -443,17 +428,12 @@ describe("each medium's Now pair", () => {
   });
 
   it("names the season holding the last episode watched, whatever its show's status", () => {
-    // The finale is the later of the two, so the card names a show that is over — the election
-    // this pair exists to check, and one a status filter in front of it would fail.
-    const ended = show({ name: "Black Bird", status: "Ended" });
-    ended.s.push(season(ended, { endDate: YearMonthDay.get(2026, 7, 9) }));
-
-    const watching = show({ name: "Severance" });
-    watching.s.push(season(watching, { s: 2, lastWatchedDate: YearMonthDay.get(2026, 3, 4) }));
+    const ended = season({ name: "Black Bird", status: "Ended", endDate: YearMonthDay.get(2026, 7, 9) });
+    const watching = season({ name: "Severance", s: 2, lastWatchedDate: YearMonthDay.get(2026, 3, 4) });
 
     const item = showNow.elect([ended, watching]);
 
-    expect(item).toBe(ended.s[0]);
+    expect(item).toBe(ended);
     expect(showNow.nowPanel(item!, "light").title).toBe("Black Bird S1");
   });
 

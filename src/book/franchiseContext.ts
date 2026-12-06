@@ -13,16 +13,15 @@ import type { Book } from "./types";
  */
 export const bookFranchise = (book: Book) => book.franchise;
 
-const { FranchiseContext, useFranchiseItems } = createFranchiseContext<Book>();
+const {
+  FranchiseContext,
+  buildSiblingIndex: buildBookSiblingIndex,
+  useFranchiseItems: useFranchiseBooks,
+  useSeriesItems: useSeriesBooks,
+} = createFranchiseContext<Book>(bookFranchise, (book) => book.series);
 
 /** Franchise siblings for the card strip, provided by the tab that already holds the data. */
-export { FranchiseContext };
-
-/**
- * The books sharing this book's franchise, itself included, or the book alone — the answer for a
- * standalone book and for a card rendered with no index above it.
- */
-export const useFranchiseBooks = (book: Book) => useFranchiseItems(book, bookFranchise);
+export { FranchiseContext, buildBookSiblingIndex, useFranchiseBooks, useSeriesBooks };
 
 /**
  * Where every card strip's scale opens: the January of the earliest start in the library.

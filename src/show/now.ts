@@ -3,16 +3,15 @@ import type { NowModule, NowPanel } from "../common/medium";
 import type { Scheme } from "../utils/types";
 import { showSubtitle } from "./cardData";
 import { heroSeason, showHeroStats } from "./statsData";
-import type { Season, Show } from "./types";
+import type { Season } from "./types";
 
 const nowPanel = (season: Season, scheme: Scheme): NowPanel => ({
   // `heroSeason` elects on that date, so the season carries one.
   kicker: formatDate(season.lastWatchedDate!),
   date: formatDate(season.lastWatchedDate!),
-  // The episode in hand, which the row has no title to carry: the poster names the show and cannot
-  // say which season, let alone how far into it.
-  title: `${season.show.name} S${season.s}`,
-  subtitle: showSubtitle(season.show, scheme),
+  // The season with the show: the poster names the show and cannot say which season.
+  title: `${season.name} S${season.s}`,
+  subtitle: showSubtitle(season, scheme),
   // The rate tile stays on the Shows tab's own hero; beside a poster this card's text column holds
   // two figures comfortably and three crowd it.
   stats: showHeroStats(season, CURRENT_PLAINDATE, { pace: false }),
@@ -30,4 +29,4 @@ const nowPanel = (season: Season, scheme: Scheme): NowPanel => ({
  * to almost any library — the band's "nothing to name, no card" is a rule Movies already answers
  * the same way, a film being finished the day it is started.
  */
-export const now: NowModule<Show, Season> = { elect: heroSeason, nowPanel };
+export const now: NowModule<Season> = { elect: heroSeason, nowPanel };

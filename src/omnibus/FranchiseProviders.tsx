@@ -1,14 +1,13 @@
 import type { ReactNode } from "react";
-import { franchiseIndex } from "../common/franchiseIndex";
 import {
   bookEpoch,
-  bookFranchise,
   BookEpochProvider,
+  buildBookSiblingIndex,
   FranchiseContext as BookFranchiseContext,
 } from "../book/franchiseContext";
-import { FranchiseContext as MovieFranchiseContext, movieFranchise } from "../movie/franchiseContext";
-import { FranchiseContext as ShowFranchiseContext, showFranchise } from "../show/franchiseContext";
-import { FranchiseContext as GameFranchiseContext, gameFranchise } from "../game/franchiseContext";
+import { buildMovieSiblingIndex, FranchiseContext as MovieFranchiseContext } from "../movie/franchiseContext";
+import { buildShowSiblingIndex, FranchiseContext as ShowFranchiseContext } from "../show/franchiseContext";
+import { buildGameSiblingIndex, FranchiseContext as GameFranchiseContext } from "../game/franchiseContext";
 import type { Library } from "../app/library";
 
 /**
@@ -22,10 +21,10 @@ import type { Library } from "../app/library";
  * opens on its own tab.
  */
 const FranchiseProviders = ({ library, children }: { library: Library; children: ReactNode }) => (
-  <GameFranchiseContext.Provider value={franchiseIndex(library.game, gameFranchise)}>
-    <ShowFranchiseContext.Provider value={franchiseIndex(library.show, showFranchise)}>
-      <MovieFranchiseContext.Provider value={franchiseIndex(library.movie, movieFranchise)}>
-        <BookFranchiseContext.Provider value={franchiseIndex(library.book, bookFranchise)}>
+  <GameFranchiseContext.Provider value={buildGameSiblingIndex(library.game)}>
+    <ShowFranchiseContext.Provider value={buildShowSiblingIndex(library.show)}>
+      <MovieFranchiseContext.Provider value={buildMovieSiblingIndex(library.movie)}>
+        <BookFranchiseContext.Provider value={buildBookSiblingIndex(library.book)}>
           <BookEpochProvider value={bookEpoch(library.book)}>{children}</BookEpochProvider>
         </BookFranchiseContext.Provider>
       </MovieFranchiseContext.Provider>

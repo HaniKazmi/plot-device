@@ -16,13 +16,21 @@ import {
   type ChipProps,
   type TypographyProps,
 } from "@mui/material";
-import { Fragment, type FunctionComponent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  type FunctionComponent,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { CalendarMonthOutlined, ChevronRight } from "@mui/icons-material";
 import { cachedColour, extractColourFrom } from "../utils/colourUtils";
 import { ArtworkAccent, artworkPalette, SEAM_WIDTH, seamEdge, useArtworkPalette } from "./artworkPalette";
 import { useHoverCardHold } from "./hoverCardHold";
-import { pinnedSheetBar, SHEET_BAR_HEIGHT } from "./fullscreenSheet";
-import { SheetBar } from "./SheetBar";
 import {
   CardArrangementProvider,
   shapeToArrangement,
@@ -30,6 +38,14 @@ import {
   useCardArrangement,
   type ArtworkShape,
 } from "./cardArrangement";
+import {
+  CardFallbackContext,
+  CardHierarchyContext,
+  HoverSelectEntryContext,
+  StripSelectContext,
+  type CardFallbackHierarchy,
+  type CardZoomScope,
+} from "./cardHierarchy";
 import { useDialogMount } from "./useDialogMount";
 import { notePress, stepFrom, type CardOpens } from "./cardStep";
 import { CardAutoOpenContext, NOT_AUTO_OPEN, useCardAutoOpen } from "./cardAutoOpen";
@@ -43,6 +59,26 @@ import { ValueLink } from "./ValueLink";
 import { LEDGER_SEPARATOR, type LedgerPart } from "./ledgerRow";
 import { HERO_BESIDE, HERO_PANEL_CONTAINER, PANEL_MEDIUM } from "./heroLayout";
 import { useLineCount } from "./useLineCount";
+
+const loadCardHierarchyDialog = () => import("./CardHierarchyView");
+
+const LazyCardHierarchyDialogContent = lazy(() =>
+  loadCardHierarchyDialog().then((module) => ({ default: module.CardHierarchyDialogContent })),
+);
+
+const prefetchCardHierarchyDialog = () => {
+  void loadCardHierarchyDialog().catch(() => {});
+};
+
+/**
+ * Provides a tab's own cold-load hierarchy only while the cross-media union has not yet landed,
+ * skipping `build()` once `CardHierarchyContext` is present.
+ */
+export const CardColdFallback = ({ build, children }: { build: () => CardFallbackHierarchy; children: ReactNode }) => {
+  const hasUnion = useContext(CardHierarchyContext) !== undefined;
+  if (hasUnion) return children;
+  return <CardFallbackContext.Provider value={build()}>{children}</CardFallbackContext.Provider>;
+};
 
 export interface CardMediaImageProps {
   image?: string;
@@ -59,11 +95,6 @@ export interface CardMediaImageProps {
   chip?: Pick<ChipProps, "label" | "icon" | "onClick" | "variant"> & { colour?: Colour };
   lazy?: boolean;
   footerComponent?: ReactNode;
-  /**
-   * Built lazily: `Finished` renders a card per item with no cap, and this tree is only ever
-   * mounted for the one card whose dialog is open.
-   */
-  detailComponent?: () => ReactNode;
   /**
    * What pressing the artwork does instead of opening this item's own card.
    *
@@ -166,6 +197,14 @@ export interface CardMediaImageProps {
    * card for its dialog knows when to unmount it again.
    */
   onDetailClosed?: () => void;
+  /** Unique entry key (`OmniItem.key` / `FranchiseEntry.key`), enabling Franchise ↔ Series ↔ Entry zoom. */
+  entryKey?: string;
+  /** Raw franchise name for hierarchy lookup. */
+  franchiseName?: string;
+  /** Initial zoom scope when the expanded card opens (`"entry"` by default). */
+  initialScope?: CardZoomScope;
+  /** Same-medium cold-load fallback provider mounted only when the dialog opens. */
+  fallbackProvider?: (children: ReactNode) => ReactNode;
 }
 
 /**
@@ -186,9 +225,7 @@ export interface MediaBand<T> {
   height: number;
 }
 
-export type TypedCardMediaImage<T> = FunctionComponent<
-  Omit<CardMediaImageProps, "image" | "alt" | "detailComponent"> & { item: T }
->;
+export type TypedCardMediaImage<T> = FunctionComponent<Omit<CardMediaImageProps, "image" | "alt"> & { item: T }>;
 
 /**
  * A sampled colour together with the artwork it was sampled from.
@@ -294,7 +331,7 @@ const rowFooterSx = (height: number) =>
  * the box, where anything reaching it from a rule written for an image would leave that name in
  * the top corner.
  */
-const ArtworkStandIn = ({
+export const ArtworkStandIn = ({
   alt,
   palette,
   size,
@@ -333,32 +370,6 @@ const ArtworkStandIn = ({
 );
 
 /**
- * The four rules a sheet is made of, each built here rather than in the component that wears it.
- *
- * A width is a key computed from the theme, and an object literal with a computed key is one of
- * the shapes the React Compiler cannot lower: written inline it would bail the whole component,
- * silently, and this one is rendered once per card on a wall of a thousand. Taking the values that
- * vary — the palette, the artwork's ratio — as arguments keeps the literal itself at module scope.
- *
- * This first is the bar an expanded card wears where it fills the screen, and the room it takes
- * from the picture below it: the two together are the first screen, so the reader meets the artwork
- * with a way out of it already on show. From `sm` up the dialog is a window over the page, whose
- * picture, backdrop and Escape are the ways out, so nothing here is emitted.
- *
- * The bar is the top of the card rather than chrome laid over it, so it takes the artwork's own
- * ground and ink and the picture meets it with no rule between them — which is the whole of what
- * separates it from every other layer's, which stand on the paper.
- */
-const sheetBarSx = (palette: ReturnType<typeof artworkPalette>) => (theme: Theme) => ({
-  display: "none",
-  [theme.breakpoints.down("sm")]: {
-    ...pinnedSheetBar(theme),
-    backgroundColor: palette.ground,
-    color: palette.onGround,
-  },
-});
-
-/**
  * The dialog's paper. A sheet on a phone: the picture is the whole first screen, and a 32px inset
  * around it is a frame at the width where every pixel is the picture's. Written as a `down` block
  * rather than a pair of breakpoint values, so from `sm` up not one of these properties is emitted
@@ -368,6 +379,12 @@ const DIALOG_PAPER_SX = (theme: Theme) => ({
   backgroundColor: "unset",
   boxShadow: "unset",
   backgroundImage: "unset",
+  [theme.breakpoints.up("sm")]: {
+    margin: 2,
+    maxWidth: `calc(100vw - ${theme.spacing(4)})`,
+    overflowY: "visible",
+    verticalAlign: "top",
+  },
   [theme.breakpoints.down("sm")]: {
     margin: 0,
     width: "100%",
@@ -380,56 +397,6 @@ const DIALOG_PAPER_SX = (theme: Theme) => ({
     // edge down, and its bar belongs at the top of the screen.
     verticalAlign: "top",
   },
-});
-
-/** The expanded card itself, on the ground its artwork was sampled to. */
-const dialogCardSx = (palette: ReturnType<typeof artworkPalette>) => (theme: Theme) => ({
-  backgroundColor: palette.ground,
-  color: palette.onGround,
-  [theme.breakpoints.down("sm")]: {
-    overflow: "visible",
-    borderRadius: 0,
-    // A sheet fills the screen even where its card is shorter than one: a strip of the page
-    // showing under a card's last row reads as the sheet having failed to open rather than as an
-    // item with little to say.
-    minHeight: "100svh",
-  },
-});
-
-/**
- * The artwork at the dialog's scale, from the shape it turned out to be.
- *
- * The room is held in custom properties so the two rules below read one answer, whichever width
- * states it: the width and the height are the two halves of one `min`, and a breakpoint that moved
- * one without the other would scale the artwork against a box that is not the room it has.
- */
-const dialogImageSx = (ratio: number | undefined) => (theme: Theme) => ({
-  // `svh` and not `vh`, because a phone reports `vh` with its toolbar retracted, so an image sized
-  // to it overflows the screen it is meant to fit. `dvh` would track the toolbar instead, and
-  // resize the artwork under the reader at the moment they scroll past it to the details.
-  "--sheet-room-width": `calc(100vw - ${theme.spacing(4)})`,
-  "--sheet-room-height": `calc(100svh - ${theme.spacing(4)})`,
-  // Edge to edge on a phone, sharing the screen with the bar above it rather than pushing it off
-  // the top.
-  [theme.breakpoints.down("sm")]: {
-    "--sheet-room-width": "100vw",
-    "--sheet-room-height": `calc(100svh - ${SHEET_BAR_HEIGHT}px - env(safe-area-inset-top))`,
-  },
-  objectFit: "contain",
-  display: "block",
-  // On their own these only ever take away: an element with an automatic width is already its
-  // intrinsic width, so artwork smaller than the screen stays small. They are still the whole rule
-  // until the shape is known.
-  maxWidth: "var(--sheet-room-width)",
-  maxHeight: "var(--sheet-room-height)",
-  ...(ratio && {
-    // Filling the width and deriving the height scales the artwork up as well as down. Which of
-    // the two is the binding one is left to `min`, so it is decided against the room actually
-    // available and decided again on a rotation — where a stored answer would be the one from
-    // whichever way round the screen was when the image loaded.
-    width: `min(var(--sheet-room-width), calc(var(--sheet-room-height) * ${ratio}))`,
-    height: "auto",
-  }),
 });
 
 /**
@@ -458,7 +425,7 @@ const SideBand = ({ band }: { band: { node: ReactNode; height: number } }) => (
 );
 
 export const CardMediaImage = (props: CardMediaImageProps) => {
-  const { image, alt, chip, colour: propColour, footerComponent, detailComponent, mediaLayout, sx, cardSx } = props;
+  const { image, alt, chip, colour: propColour, footerComponent, mediaLayout, sx, cardSx } = props;
   const onOpen = props.onOpen;
   const rowSize = props.rowSize;
   const mediaBand = props.mediaBand;
@@ -500,6 +467,8 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
   const autoOpen = useCardAutoOpen();
   const detail = useDialogMount(props.openOnMount ?? (autoOpen.auto && !props.onOpen));
   const hoverHold = useHoverCardHold();
+  const hoverEntryKey = useContext(HoverSelectEntryContext);
+  const selectEntry = useContext(StripSelectContext);
   /**
    * Opening the expanded card, and holding open whatever this card was drawn inside.
    *
@@ -562,7 +531,6 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
 
   const theme = useTheme();
   const palette = artworkPalette(chrome, theme);
-  const dialogPalette = artworkPalette(colour, theme);
 
   // Read on a click as well as on load, for a card that never asked for a colour: its dialog is
   // themed from the sample, and a gallery shelf's cards ask for nothing until one is opened.
@@ -614,9 +582,16 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
       ref={pressRef}
       aria-label={props.openLabel}
       data-card-opens={(onOpen ? "layer" : "detail") satisfies CardOpens}
+      onMouseEnter={onOpen ? undefined : prefetchCardHierarchyDialog}
+      onFocus={onOpen ? undefined : prefetchCardHierarchyDialog}
       onClick={(event) => {
         notePress(event.currentTarget);
         if (onOpen) return onOpen();
+        if (hoverEntryKey && selectEntry) {
+          selectEntry(hoverEntryKey);
+          hoverHold.dismiss();
+          return;
+        }
         // The detail dialog is themed from this colour, so it is worth reading even for a card
         // that did not ask for one.
         readColour(imgRef.current);
@@ -757,68 +732,25 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
                 },
               }}
             >
-              <ArtworkAccent.Provider value={colour}>
-                <Card
-                  variant="elevation"
-                  sx={dialogCardSx(dialogPalette)}
-                >
-                  <SheetBar
-                    title={alt}
-                    grabber
-                    grabberColour={dialogPalette.muted}
-                    sx={sheetBarSx(dialogPalette)}
-                    onClose={detail.hide}
-                  />
-                  <Box
-                    onClick={detail.hide}
-                    sx={{
-                      position: "relative",
-                    }}
-                  >
-                    {missing ? (
-                      /* The same stand-in the thumbnail draws, at the dialog's scale, rather than
-                       the browser's broken-image glyph with no words at all. */
-                      <ArtworkStandIn
-                        alt={alt}
-                        palette={dialogPalette}
-                        size="dialog"
-                      />
-                    ) : (
-                      <CardMedia
-                        component="img"
-                        crossOrigin="anonymous"
-                        sx={dialogImageSx(ratio)}
-                        src={image}
-                        alt={alt}
-                        loading="lazy"
-                        onClick={detail.hide}
-                        onError={() => setFailedImage(image)}
-                      />
-                    )}
-                  </Box>
-                  <Box
-                    sx={{
-                      display: "flex",
-                      // The same line every other surface draws where it meets the artwork it was
-                      // sampled from. A gradient fading the image into the ground joins them instead,
-                      // which reads as the artwork running out rather than as one card in two parts —
-                      // and spends the bottom tenth of every image to do it. The dialog's own
-                      // palette, as every other surface in it: a seam in the thumbnail's contrast
-                      // tone on the artwork's ground can be white on light or black on dark.
-                      borderTop: dialogPalette.seam,
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        flexGrow: "1",
-                        width: "0px",
-                      }}
-                    >
-                      {detailComponent?.()}
-                    </Box>
-                  </Box>
-                </Card>
-              </ArtworkAccent.Provider>
+              {(() => {
+                const body = (
+                  <Suspense fallback={null}>
+                    <LazyCardHierarchyDialogContent
+                      image={image}
+                      alt={alt}
+                      colour={colour}
+                      ratio={ratio}
+                      failedImage={failedImage}
+                      onImageError={setFailedImage}
+                      entryKey={props.entryKey}
+                      franchiseName={props.franchiseName}
+                      initialScope={props.initialScope}
+                      onClose={detail.hide}
+                    />
+                  </Suspense>
+                );
+                return props.fallbackProvider ? props.fallbackProvider(body) : body;
+              })()}
             </Dialog>
           )}
         </Card>
@@ -1487,7 +1419,7 @@ const StatTile = ({ value, label, colour, size }: CardStat & { size?: TileSize }
  * nothing says something false where saying nothing says the truth, so the omission is the
  * caller's to make and this shell lays out whatever it is handed.
  */
-const HeroStatRow = ({ stats }: { stats: CardStat[] }) => {
+export const HeroStatRow = ({ stats }: { stats: CardStat[] }) => {
   if (stats.length === 0) return null;
 
   return (
@@ -1515,34 +1447,91 @@ export interface LedgerRow {
   parts?: readonly LedgerPart[];
 }
 
+const LedgerRowContent = ({ row }: { row: LedgerRow }) =>
+  row.parts ? (
+    <>
+      {row.parts.map((part, index) => (
+        // By position: a row's parts are a fixed list, and two may share their words.
+        <Fragment key={index}>
+          {index > 0 && LEDGER_SEPARATOR}
+          {part.category ? (
+            <ValueLink
+              category={part.category}
+              value={part.text}
+            />
+          ) : (
+            part.text
+          )}
+        </Fragment>
+      ))}
+    </>
+  ) : (
+    <>{row.value}</>
+  );
+
 /**
- * The facts about an item that are not figures, as a ledger rather than as tiles.
- *
- * A grid of equal tiles gives a game's publisher the same weight as its hours, which is the one
- * thing the reader is least likely to have opened the card for. Label and value on one line reads
- * at a glance and costs a fifth of the height, which is what leaves room for the figures above to
- * be large.
- *
- * Two columns are CSS columns rather than a grid because the rows are independent: a grid would
- * hold each pair to the tallest row on it, and a value that wraps would open a gap beside it.
- * `break-inside` is what keeps a row from being split across the column boundary.
+ * The facts about an item that are not headline stat figures, laid out as a 3-column Bento grid inside
+ * the wide unified card (`2` columns below `md`, `3` columns from `md` up) so label and value stay
+ * paired without wide empty gaps across the card.
  */
-const MetadataLedger = ({ rows }: { rows: LedgerRow[] }) => {
+export const MetadataLedger = ({ rows }: { rows: LedgerRow[] }) => {
+  const palette = useArtworkPalette();
   if (rows.length === 0) return null;
 
   return (
     <Grid size={12}>
-      <LedgerList
-        rows={rows}
-        columns={{ xs: 1, md: 2 }}
-      />
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" },
+          gap: 1,
+        }}
+      >
+        {rows.map((row) => (
+          <Box
+            key={row.label}
+            sx={{
+              minWidth: 0,
+              paddingX: 1.5,
+              paddingY: 1,
+              borderRadius: 1,
+              backgroundColor: palette.tile,
+              border: `1px solid ${palette.line}`,
+            }}
+          >
+            <Typography
+              variant="caption"
+              sx={{ display: "block", color: palette.muted, ...LABEL_SX }}
+            >
+              {row.label}
+            </Typography>
+            <Stack
+              direction="row"
+              spacing={0.75}
+              sx={{ alignItems: "center", minWidth: 0, marginTop: 0.25 }}
+            >
+              {row.swatch && (
+                <Swatch
+                  colour={row.swatch}
+                  size={INLINE_SWATCH_SIZE}
+                />
+              )}
+              <Typography
+                variant="body2"
+                sx={{ fontWeight: 500, minWidth: 0, overflowWrap: "anywhere" }}
+              >
+                <LedgerRowContent row={row} />
+              </Typography>
+            </Stack>
+          </Box>
+        ))}
+      </Box>
     </Grid>
   );
 };
 
 /**
- * The ledger's rows without the grid cell the expanded card seats them in, for a surface that lays
- * them out itself.
+ * The ledger's rows as two-column ruled lines, for surfaces such as a franchise's full page dossier.
  */
 export const LedgerList = ({ rows, columns }: { rows: LedgerRow[]; columns: { xs: number; md: number } }) => {
   const palette = useArtworkPalette();
@@ -1585,22 +1574,7 @@ export const LedgerList = ({ rows, columns }: { rows: LedgerRow[]; columns: { xs
               variant="body2"
               sx={{ textAlign: "right" }}
             >
-              {row.parts
-                ? row.parts.map((part, index) => (
-                    // By position: a row's parts are a fixed list, and two may share their words.
-                    <Fragment key={index}>
-                      {index > 0 && LEDGER_SEPARATOR}
-                      {part.category ? (
-                        <ValueLink
-                          category={part.category}
-                          value={part.text}
-                        />
-                      ) : (
-                        part.text
-                      )}
-                    </Fragment>
-                  ))
-                : row.value}
+              <LedgerRowContent row={row} />
             </Typography>
           </Stack>
         </Box>
@@ -1932,39 +1906,3 @@ export const FooterComponent = ({
     </CardContent>
   );
 };
-
-/**
- * The body of an expanded card: the item's strip, its figures, and its ledger, in that order.
- *
- * The three tiers are the card's own arrangement rather than each domain's — a tab that laid them
- * out again could lay them out differently, and the order is the whole point of the two-tier
- * treatment: a strip placing the item in time, then the figures a reader opened the card for, then
- * everything else as label-and-value lines that a grid would hold to the tallest row on it.
- *
- * A component rather than JSX inside a caller's thunk, so the scheme each domain reads is read
- * where the body is built. Reading it in the card itself would put a context subscription on every
- * card of an uncapped wall to serve the one that is open, which is the cost the thunk avoids.
- */
-export const CardDetailBody = ({
-  strip,
-  stats,
-  rows,
-}: {
-  /** The item's franchise strip, which only its domain can build; nothing for a standalone. */
-  strip: ReactNode;
-  stats: CardStat[];
-  rows: LedgerRow[];
-}) => (
-  <CardContent>
-    {/* Bare, not in a grid row: a domain's strip renders nothing for a standalone item, and a row
-        around nothing would still take the grid's spacing. The strip carries its own margin. */}
-    {strip}
-    <Grid
-      container
-      spacing={1}
-    >
-      <HeroStatRow stats={stats} />
-      <MetadataLedger rows={rows} />
-    </Grid>
-  </CardContent>
-);

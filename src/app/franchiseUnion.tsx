@@ -1,9 +1,11 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLibrary } from "./library";
+import { CardHierarchyContext } from "../common/cardHierarchy";
 import { CURRENT_PLAINDATE } from "../common/date";
 import { FranchisePageContext, FranchiseUnionContext, type FranchisePages } from "../common/franchiseUnion";
 import type { OmniItem } from "../common/medium";
+import type { buildCardHierarchy } from "./cardHierarchyData";
 import { buildFranchiseUnion } from "./franchiseUnionData";
 import { franchiseAt, franchisePath } from "./franchisePage";
 
@@ -18,6 +20,7 @@ import { franchiseAt, franchisePath } from "./franchisePage";
  * than inside the component, because the React Compiler cannot lower an import expression.
  */
 const loadHoverCard = () => import("./CardMediaImage");
+const loadCardHierarchy = () => import("./cardHierarchyData");
 const OmniHoverCard = lazy(() => loadHoverCard().then((module) => ({ default: module.OmniHoverCard })));
 
 const hoverCard = (item: OmniItem) => () => (
@@ -40,12 +43,17 @@ const hoverCard = (item: OmniItem) => () => (
  * hides.
  */
 export const FranchiseUnionProvider = ({ children }: { children: ReactNode }) => {
+  const [hierarchyBuilder, setHierarchyBuilder] = useState<typeof buildCardHierarchy | undefined>(undefined);
+
   useEffect(() => {
-    void loadHoverCard();
+    void Promise.all([loadHoverCard(), loadCardHierarchy()]).then(([, hierarchyModule]) => {
+      setHierarchyBuilder(() => hierarchyModule.buildCardHierarchy);
+    });
   }, []);
 
-  const { items } = useLibrary();
+  const { whole, items } = useLibrary();
   const union = items ? buildFranchiseUnion(items, CURRENT_PLAINDATE, hoverCard) : undefined;
+  const hierarchy = whole && items && hierarchyBuilder ? hierarchyBuilder(whole, items, CURRENT_PLAINDATE) : undefined;
   const here = franchiseAt(useLocation().pathname);
   // Through a ref, so the value every link reads keeps its identity across navigations: under a
   // hash router `navigate` is a new function at every path, and held in the value it would
@@ -67,7 +75,9 @@ export const FranchiseUnionProvider = ({ children }: { children: ReactNode }) =>
 
   return (
     <FranchiseUnionContext.Provider value={union}>
-      <FranchisePageContext.Provider value={pages}>{children}</FranchisePageContext.Provider>
+      <CardHierarchyContext.Provider value={hierarchy}>
+        <FranchisePageContext.Provider value={pages}>{children}</FranchisePageContext.Provider>
+      </CardHierarchyContext.Provider>
     </FranchiseUnionContext.Provider>
   );
 };

@@ -14,6 +14,7 @@ import { useScheme } from "../common/useScheme";
 import OmniCardMediaImage from "../app/CardMediaImage";
 import { MIXED_CARD_SIZING, workLabels } from "../app/cardData";
 import { galleryStripOrder, galleryWorks, worksIn } from "../app/galleryData";
+import { moduleOf } from "../app/media";
 import { MediumDot } from "../app/MediaCounts";
 import { mediumBand } from "../app/mediumBand";
 import type { Medium } from "../utils/types";
@@ -148,6 +149,7 @@ const FranchiseCredits = ({ items, library }: { items: OmniItem[]; library: Omni
           content={galleryStripOrder(galleryWorks(opened.everything, "franchise", CURRENT_PLAINDATE), "recent")}
           cardKey={(item) => `maker-${item.key}`}
           labelComponent={workLabels}
+          initialScopeOf={(item) => moduleOf(item).workScope}
           band={mediumBand(scheme)}
           rowSizing={MIXED_CARD_SIZING}
           MediaComponent={OmniCardMediaImage}

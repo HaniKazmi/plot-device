@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { CardZoomScope } from "../common/cardHierarchy";
 import { SegmentedControl, type SegmentOption, type YearDispatch } from "../common/SelectionComponents";
 import { useColourBy } from "../common/useColourBy";
 import { TimelineSection, type SpanDefaults, type TimelineLayout } from "../common/TimelineSection";
@@ -33,7 +34,12 @@ const GROUPINGS = {
   series: { label: "Series", noun: "series", timeline: omniSeriesTimeline },
 } as const;
 
-const hoverCard = (item: OmniItem) => () => <OmniHoverCard item={item} />;
+const hoverCard = (initialScope?: CardZoomScope) => (item: OmniItem) => () => (
+  <OmniHoverCard
+    item={item}
+    initialScope={initialScope}
+  />
+);
 
 /** A picture at a height, in the shape its own tab draws it: the card sizes itself by its medium. */
 const pictureOf = (item: OmniItem) => (height: number, press: PicturePress) => (
@@ -86,7 +92,11 @@ const OmniTimeline = (props: {
   );
   const [mark, setMark] = useState<Mark>("entry");
 
-  const drawing = { colourOf: colour.fill, hoverCard, picture: pictureOf };
+  const drawing = {
+    colourOf: colour.fill,
+    hoverCard: hoverCard(mark === "group" ? grouping : undefined),
+    picture: pictureOf,
+  };
   const marks =
     mark === "entry"
       ? omniTimeline(data, CURRENT_PLAINDATE, drawing)

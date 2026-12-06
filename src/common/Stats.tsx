@@ -24,6 +24,7 @@ import {
   type MediaBand,
   type TypedCardMediaImage,
 } from "./Card";
+import type { CardZoomScope } from "./cardHierarchy";
 import { ProportionalBar } from "./ProportionalBar";
 import { INLINE_SWATCH_SIZE, Swatch } from "./Swatch";
 import { dimSx, LABEL_SX, MUTED_FIGURE_SX } from "./typography";
@@ -401,6 +402,10 @@ export const StatsListGrid = <T,>(
     onOpen?: (t: T) => void;
     /** The accessible name of a card that opens something else — see `CardMediaImageProps`. */
     openLabelOf?: (t: T) => string;
+    /** Initial zoom scope passed to `MediaComponent` per card. */
+    initialScopeOf?: (t: T) => CardZoomScope | undefined;
+    /** Whether each card's footer carries a chevron indicating it fronts a group. */
+    chevron?: boolean;
     shape?: ArtworkShape;
     /** A band along the top of each card, and its height — see `CardMediaImageProps.mediaBand`. */
     band?: MediaBand<T>;
@@ -412,6 +417,8 @@ export const StatsListGrid = <T,>(
      * those hold follows from the width it measures.
      */
     header?: (shown: number) => ReactNode;
+    /** Rendered when the list itself is empty while the page still has data (e.g. a stepped date). */
+    empty?: ReactNode;
   } & GridLimit,
 ) => {
   const { content, flexWrap, cardKey, labelComponent, captionOf, chipComponent, shape, band, divider, MediaComponent } =
@@ -445,6 +452,8 @@ export const StatsListGrid = <T,>(
       chip={chipComponent?.(entry)}
       onOpen={onOpen && (() => onOpen(entry))}
       openLabel={openLabelOf?.(entry)}
+      initialScope={props.initialScopeOf?.(entry)}
+      chevron={props.chevron}
       cell={cell}
       shape={shape}
       band={band}
@@ -459,6 +468,8 @@ export const StatsListGrid = <T,>(
       <CardContent>
         {content.length === 0 && nothing ? (
           <NothingMatches />
+        ) : content.length === 0 && props.empty ? (
+          props.empty
         ) : "strip" in cell ? (
           // Measured for the same reason the sized row is: the strip's card count is solved from
           // the width it has, and a first frame at the stated height is not seen.
@@ -594,11 +605,17 @@ export interface StatListBaseProps<T> {
   onOpen?: (t: T) => void;
   /** See `StatsListGrid`: the accessible name of a card that opens something else. */
   openLabelOf?: (t: T) => string;
+  /** See `StatsListGrid`. */
+  initialScopeOf?: (t: T) => CardZoomScope | undefined;
+  /** See `StatsListGrid`. */
+  chevron?: boolean;
   shape?: ArtworkShape;
   /** See `StatsListGrid`: a band along the top of each card. */
   band?: MediaBand<T>;
   divider?: boolean;
   wrap?: boolean;
+  /** Rendered when this list is empty while the page still has data. */
+  empty?: ReactNode;
 }
 
 export type StatsListProps<T> = StatListBaseProps<T> & StatListLayout;
@@ -656,7 +673,11 @@ export const StatList = <T,>(props: StatsListProps<T>) => {
                 // the title: a row of its own for it is a blank line with an icon at the end.
                 compactActions={!controls}
                 action={
-                  <Stack direction="row-reverse">
+                  <Stack
+                    direction="row-reverse"
+                    spacing={1}
+                    sx={{ alignItems: "center" }}
+                  >
                     {(isDialog || !wrap || shown < content.length) && toggle}
                     {controls}
                   </Stack>
@@ -674,9 +695,12 @@ export const StatList = <T,>(props: StatsListProps<T>) => {
             chipComponent={chipComponent}
             onOpen={props.onOpen}
             openLabelOf={props.openLabelOf}
+            initialScopeOf={props.initialScopeOf}
+            chevron={props.chevron}
             shape={props.shape}
             band={props.band}
             divider={props.divider}
+            empty={props.empty}
             MediaComponent={props.MediaComponent}
             {...grid(isDialog)}
           />
@@ -801,6 +825,8 @@ const StatsListCard = <T,>({
   chip,
   onOpen,
   openLabel,
+  initialScope,
+  chevron,
   cell,
   shape,
   band,
@@ -814,6 +840,8 @@ const StatsListCard = <T,>({
   chip?: CardMediaImageProps["chip"];
   onOpen?: () => void;
   openLabel?: string;
+  initialScope?: CardZoomScope;
+  chevron?: boolean;
   cell: CardCell;
   shape?: ArtworkShape;
   band?: MediaBand<T>;
@@ -821,6 +849,7 @@ const StatsListCard = <T,>({
   MediaComponent: TypedCardMediaImage<T>;
 }) => {
   const rowSize = "rowSize" in cell ? cell.rowSize : undefined;
+  const hasChevron = chevron ?? onOpen !== undefined;
 
   // A strip fixes the height and each shape keeps its own width, so the card is built from the
   // picture out rather than seated in a cell: `Filmstrip` states the height on it, the picture
@@ -834,6 +863,7 @@ const StatsListCard = <T,>({
       <Card variant="outlined">
         <MediaComponent
           item={item}
+          initialScope={initialScope}
           onOpen={onOpen}
           openLabel={openLabel}
           mediaBand={band && { node: band.render(item), height: band.height }}
@@ -864,7 +894,7 @@ const StatsListCard = <T,>({
               captionText={captionText}
               // As on the grid's own cards: a card whose press opens a group rather than the item
               // in it says so, and a strip is where a phone reads a grouped list.
-              chevron={onOpen !== undefined}
+              chevron={hasChevron}
             />
           }
         />
@@ -881,6 +911,7 @@ const StatsListCard = <T,>({
     >
       <MediaComponent
         item={item}
+        initialScope={initialScope}
         // The card inside the border, which is what the row's size is spent on, and the footer
         // this list draws under a banner, which is what the picture's height is short by.
         rowSize={
@@ -912,7 +943,7 @@ const StatsListCard = <T,>({
             divider={divider}
             // The glyph follows the handle rather than being asked for separately, so a card that
             // opens something other than its own item cannot fail to say so.
-            chevron={onOpen !== undefined}
+            chevron={hasChevron}
           />
         }
       />

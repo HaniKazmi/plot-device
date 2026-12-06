@@ -428,7 +428,7 @@ export const selectedPredicates = <T>(selected: readonly string[], valueOf: (ite
  */
 export const schemaPredicates = <T, S>(
   schema: FilterSchema<T, S>,
-  state: Omit<S, "filter" | "filterUpTo">,
+  state: Omit<S, "filter" | "filterUpTo" | "filterFields">,
 ): Predicate<T>[] => {
   const fields = fieldsOf(state);
 

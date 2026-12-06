@@ -9,6 +9,7 @@ import {
   buildAttributeIndex,
   buildSearchIndex,
   findAttribute,
+  findFranchise,
   recentFranchises,
   searchUnion,
   type SearchGroup,
@@ -24,29 +25,25 @@ import type { OmniItem } from "../../src/common/medium";
 import { book } from "../fixtures/books";
 import { library } from "../fixtures/library";
 import { movie } from "../fixtures/movies";
-import { season, show } from "../fixtures/shows";
+import { showSeasons } from "../fixtures/shows";
 import { videoGame } from "../fixtures/gameRows";
 
 const TODAY = YearMonthDay.get(2026, 9, 1);
 
-const showWithSeasons = (count: number, overrides = {}) => {
-  const parent = show(overrides);
-  for (let i = 0; i < count; i++) {
-    parent.s.push(
-      season(parent, {
-        startDate: YearMonthDay.get(2020 + i, 1, 1),
-        endDate: YearMonthDay.get(2020 + i, 6, 1),
-        subtitle: i === 1 ? "The Cage" : undefined,
-      }),
-    );
-  }
-  return parent;
-};
+const showWithSeasons = (count: number, overrides = {}) =>
+  showSeasons(
+    overrides,
+    ...Array.from({ length: count }, (_, i) => ({
+      startDate: YearMonthDay.get(2020 + i, 1, 1),
+      endDate: YearMonthDay.get(2020 + i, 6, 1),
+      subtitle: i === 1 ? "The Cage" : undefined,
+    })),
+  );
 
 const trekLibrary = () =>
   library({
     game: [videoGame({ name: "Star Trek: Resurgence", franchise: "Star Trek", hours: 11 })],
-    show: [showWithSeasons(3, { name: "Star Trek: Strange New Worlds", franchise: "Star Trek" })],
+    show: showWithSeasons(3, { name: "Star Trek: Strange New Worlds", franchise: "Star Trek" }),
     movie: [movie({ name: "Star Trek Beyond", franchise: "Star Trek" })],
     book: [book()],
   });
@@ -77,10 +74,9 @@ describe("buildSearchIndex", () => {
   });
 
   it("shows a show's hit with the show's picture, though its latest season carries its own", () => {
-    // The hit names the show, so the latest season's own poster would picture one season of it.
-    const parent = show({ name: "Fargo", franchise: "Fargo", artwork: "fargo.jpg" });
-    parent.s = [season(parent), season(parent, { artwork: "fargo-s2.jpg" })];
-    const fargo = library({ show: [parent] });
+    const fargo = library({
+      show: showSeasons({ name: "Fargo", franchise: "Fargo", artwork: "fargo.jpg" }, {}, { artwork: "fargo-s2.jpg" }),
+    });
     const [entry] = buildSearchIndex(toOmniItems(fargo), fargo).items;
 
     expect(omniArtwork(entry.item)).toBe("fargo.jpg");
@@ -129,9 +125,9 @@ describe("buildSearchIndex", () => {
     const { items } = trekIndex();
     const secondary = Object.fromEntries(items.map((entry) => [entry.medium, entry.secondary]));
 
-    expect(secondary.game).toEqual(["Nintendo EPD", "Nintendo Switch", ""]);
-    expect(secondary.show).toEqual(["Apple TV+", "", "The Cage", ""]);
-    expect(secondary.movie).toEqual(["Denis Villeneuve", ""]);
+    expect(secondary.game).toEqual(["Nintendo EPD", "Nintendo Switch"]);
+    expect(secondary.show).toEqual(["Apple TV+", "The Cage"]);
+    expect(secondary.movie).toEqual(["Denis Villeneuve"]);
     expect(secondary.book).toEqual(["Alastair Reynolds", "Revelation Space"]);
   });
 });
@@ -210,26 +206,30 @@ describe("findAttribute", () => {
   });
 });
 
+describe("findFranchise", () => {
+  it("resolves a named franchise with a representative item for opening its Unified Card", () => {
+    const entry = findFranchise(trekIndex(), "Star Trek")!;
+
+    expect(entry.franchise).toBe("Star Trek");
+    expect(entry.item.franchise).toBe("Star Trek");
+    expect(findFranchise(trekIndex(), "Unknown Franchise")).toBeUndefined();
+  });
+});
+
 describe("buildAttributeIndex", () => {
   it("counts a category's values in each tab's own rows, naming every tab that holds one", () => {
     const entries = buildAttributeIndex(pages(trekLibrary()));
     const sciFi = entries.find((entry) => entry.category === "genre" && entry.value === "Sci-Fi")!;
 
-    // The show, the film and the book are Sci-Fi; the game is Adventure. Each tab counts its own
-    // rows: one show on Shows, against the three seasons the composing tab's union flattens it to.
-    expect(sciFi.counts).toEqual({ shows: 1, movies: 1, books: 1, omnibus: 5 });
-    // The tabs a hit can be taken to are read off those counts, so they are the tabs holding a row
-    // of it and not every tab whose schema has a genre: Games would otherwise offer a page filtered
-    // to nothing. They come in the order the walk takes the tabs, the composing one last.
+    // Three seasons on Shows, one film on Movies, one book on Books — adding up to the five on Omnibus.
+    expect(sciFi.counts).toEqual({ shows: 3, movies: 1, books: 1, omnibus: 5 });
     expect(Object.keys(sciFi.counts)).toEqual(["shows", "movies", "books", "omnibus"]);
   });
 
   it("leaves the composing tab's pass out of the figure a shelf is worded by", () => {
     const sciFi = buildAttributeIndex(pages(trekLibrary())).find((entry) => entry.value === "Sci-Fi")!;
 
-    // What the layer opens is the four libraries' own rows, which is what `attributeWorks` gathers.
-    // Counted over five tabs it would state every value at twice the size it opens at.
-    expect(sciFi.size).toBe(3);
+    expect(sciFi.size).toBe(5);
   });
 
   it("offers a category only the tabs that hold it, counted on the medium that answers", () => {
@@ -302,7 +302,7 @@ describe("buildAttributeIndex over the shared style", () => {
   const animeLibrary = () =>
     library({
       game: [videoGame({ name: "Persona 5", franchise: "Persona", style: "Anime" })],
-      show: [showWithSeasons(3, { name: "Cowboy Bebop", franchise: "Cowboy Bebop", style: "Anime" })],
+      show: showWithSeasons(3, { name: "Cowboy Bebop", franchise: "Cowboy Bebop", style: "Anime" }),
       movie: [movie({ name: "Akira", franchise: "Akira", style: "Anime" })],
       book: [book()],
     });
@@ -314,9 +314,9 @@ describe("buildAttributeIndex over the shared style", () => {
     expect(anime[0].value).toBe("Anime");
     // Each tab's own rows — a show counted once, the union counting its three seasons — and the
     // composing tab beside them, which carries the style through.
-    expect(anime[0].counts).toEqual({ games: 1, shows: 1, movies: 1, omnibus: 5 });
+    expect(anime[0].counts).toEqual({ games: 1, shows: 3, movies: 1, omnibus: 5 });
     // The layer is worded by the four libraries' rows alone, never the union's second pass.
-    expect(anime[0].size).toBe(3);
+    expect(anime[0].size).toBe(5);
   });
 
   it("indexes every style the rows carry, each being something a reader looks for", () => {
@@ -361,7 +361,7 @@ describe("attributePlacements and attributeAction", () => {
 
     // One show on the Shows tab, against the three seasons the composing tab's union flattens it
     // to — plus that tab's film and book, which count once either way.
-    expect(on("shows")).toBe(1);
+    expect(on("shows")).toBe(3);
     expect(on("omnibus")).toBe(5);
   });
 
@@ -543,7 +543,7 @@ describe("searchUnion over values", () => {
     // which lists works — so the composing tab's 5 seasons are a chip and never a dot.
     const [value] = valuesOf(searchUnion(trekIndex(), "star trek"));
 
-    expect(value.placements[0].counts).toEqual({ games: 1, shows: 1, movies: 1, omnibus: 5 });
+    expect(value.placements[0].counts).toEqual({ games: 1, shows: 3, movies: 1, omnibus: 5 });
     expect(value.franchise?.counts).toEqual({ game: 1, show: 1, movie: 1 });
     expect(value.franchise?.works).toBe(3);
   });
@@ -630,7 +630,7 @@ describe("searchUnion over values", () => {
 
     // One Star Trek show on the Shows tab; five entries on the composing tab, whose union counts
     // the three seasons inside it beside the game and the film.
-    expect(on("shows")).toBe(1);
+    expect(on("shows")).toBe(3);
     expect(on("omnibus")).toBe(5);
   });
 });

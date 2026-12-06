@@ -1,26 +1,40 @@
 import { YearMonthDay, formatDate, formatDateRange } from "../common/date";
+import {
+  buildSameMediumFranchise,
+  hasDistinctArt,
+  orderSeriesEntries,
+  seriesIdentifier,
+  type CardEntryDescriptor,
+  type CardFallbackHierarchy,
+  type CardSeriesDescriptor,
+} from "../common/cardHierarchy";
 import { FRANCHISE_KEY } from "../common/filterSchema";
+import { byDate } from "../common/finishedData";
 import { LEDGER_SEPARATOR, ledgerParts, linked } from "../common/ledgerRow";
 import { seriesRow } from "../common/series";
-import type { FranchiseEntry } from "../common/franchiseUnion";
 import { spanUntil } from "../common/medium";
 import type { ReactNode } from "react";
-import type { LedgerRow, PanelSubtitlePart } from "../common/Card";
-import { franchiseToColour, genreToColour, mediumFills, type Scheme } from "../utils/types";
-import { companyToAccent, gameplayToColour, platformToColor, certificateColour, type VideoGame } from "./types";
+import type { CardStat, LedgerRow, PanelSubtitlePart } from "../common/Card";
+import { franchiseToColour, genreToColour, statusToColour, type Scheme } from "../utils/types";
+import "../utils/arrayUtils";
+import "../utils/mapUtils";
+import { format } from "../utils/mathUtils";
+import {
+  certificateColour,
+  companyToAccent,
+  gameEntry,
+  gameKey,
+  gameplayToColour,
+  platformToColor,
+  spanKey,
+  type VideoGame,
+} from "./types";
 
-/**
- * What makes one span distinct. Name and platform alone collide on a replay, which would stack two
- * bands under one key.
- */
-export const spanKey = (game: VideoGame) => `${game.name}-${game.platform}-${game.startDate}`;
+export { gameEntry, gameKey, spanKey };
 
-/**
- * The same tuple under the medium's name, which is what identifies a game among the union of the
- * four libraries: the key a franchise strip finds the card's own game by, and the one the Omnibus
- * keys the game's row on, so the two cannot come to disagree.
- */
-export const gameKey = (game: VideoGame) => `game-${spanKey(game)}`;
+export const VG_EPOCH = YearMonthDay.get(2004, 1, 1);
+
+export const gameSeriesId = (series: string) => seriesIdentifier("game", series);
 
 /**
  * How a game is named wherever it is promoted: where it was played, then the two vocabularies the
@@ -114,17 +128,160 @@ export const gameRows = (game: VideoGame, scheme: Scheme): LedgerRow[] => {
   return rows;
 };
 
-/**
- * A game in a franchise strip's vocabulary. One mapper for the tab's own index and the union, so
- * the two cannot draw the same game two ways.
- */
-export const gameEntry = (game: VideoGame, today: YearMonthDay, hoverCard: () => ReactNode): FranchiseEntry => ({
+export const gameStats = (game: VideoGame, scheme: Scheme): CardStat[] => {
+  const stats: CardStat[] = [];
+  if (game.hours) stats.push({ label: "Hours", value: game.hours });
+  if (game.numDays) stats.push({ label: "Days To Beat", value: game.numDays });
+  stats.push({ label: "Status", value: game.status, colour: statusToColour(game, scheme) });
+  return stats;
+};
+
+export const gameEntryDescriptor = (game: VideoGame, today: YearMonthDay): CardEntryDescriptor => ({
   key: gameKey(game),
   subject: gameKey(game),
-  franchise: game.franchise,
+  workKey: game,
   medium: "game",
-  fill: mediumFills.game,
-  label: game.name,
+  shape: "banner",
+  franchise: game.franchise,
+  seriesId: game.series ? gameSeriesId(game.series) : undefined,
+  seriesTitle: game.series || undefined,
+  seriesNumber: game.seriesNumber,
+  badge: game.seriesNumber !== undefined ? `#${game.seriesNumber}` : undefined,
+  title: game.name,
+  rowTitle: game.name,
+  rowSubtitle: [game.platform, formatDateRange(game.startDate, game.endDate)].filter(Boolean).join(" · "),
+  primaryFigure: game.hours ? `${format(game.hours)} hrs` : game.status,
+  secondaryFigure: game.hours ? game.status : undefined,
+  open: !game.endDate,
+  artwork: game.artwork ?? "",
+  workArtwork: game.artwork ?? "",
   ...spanUntil(game, today),
-  hoverCard,
+  epoch: VG_EPOCH,
+  stats: (scheme) => gameStats(game, scheme),
+  rows: (scheme) => gameRows(game, scheme),
 });
+
+export const gameSeriesStats = (games: readonly VideoGame[], scheme: Scheme): CardStat[] => {
+  const ordered = games.toSorted((a, b) => byDate(a.startDate, b.startDate));
+  const latest = ordered[ordered.length - 1];
+  const totalHours = Math.round(games.map((g) => g.hours ?? 0).sum() * 10) / 10;
+
+  return [
+    { label: games.length === 1 ? "Game" : "Games", value: games.length },
+    ...(totalHours ? [{ label: "Hours", value: totalHours }] : []),
+    { label: "Status", value: latest.status, colour: statusToColour(latest, scheme) },
+  ];
+};
+
+export const gameSeriesRows = (games: readonly VideoGame[], scheme: Scheme): LedgerRow[] => {
+  const ordered = games.toSorted((a, b) => byDate(a.startDate, b.startDate));
+  const latest = ordered[ordered.length - 1];
+  const firstStart = ordered[0].startDate;
+  const anyOpen = ordered.some((g) => !g.endDate);
+  const lastEnd = anyOpen
+    ? undefined
+    : ordered.reduce<YearMonthDay>((max, g) => (g.endDate && g.endDate > max ? g.endDate : max), firstStart);
+  const platforms = [...new Set(ordered.map((g) => g.platform).filter(Boolean))];
+  const publishers = [...new Set(ordered.map((g) => g.publisher).filter(Boolean))];
+
+  const rows: LedgerRow[] = [
+    { label: "Played", value: formatDateRange(firstStart, lastEnd) },
+    {
+      label: "Platform",
+      ...ledgerParts(platforms.map((text) => ({ text, category: "platform" }))),
+      swatch: platforms.length === 1 ? companyToAccent(latest) : undefined,
+    },
+  ];
+
+  if (publishers.length > 0) {
+    rows.push({
+      label: "By",
+      ...ledgerParts(publishers.map((text) => ({ text, category: "publisher" }))),
+    });
+  }
+
+  if (latest.franchise && ordered.every((g) => g.franchise === latest.franchise)) {
+    rows.push({
+      label: "Franchise",
+      ...linked(FRANCHISE_KEY, latest.franchise),
+      swatch: franchiseToColour(latest, scheme) || undefined,
+    });
+  }
+
+  rows.push(
+    {
+      label: "Gameplay",
+      ...linked("gameplay", latest.gameplay),
+      swatch: gameplayToColour(latest, scheme),
+    },
+    {
+      label: "Genre",
+      ...linked("genre", latest.genre),
+      swatch: genreToColour(latest.genre, scheme),
+    },
+  );
+
+  return rows;
+};
+
+export const gameSeriesDescriptor = (
+  seriesName: string,
+  games: readonly VideoGame[],
+  today: YearMonthDay,
+): CardSeriesDescriptor => {
+  const entries = orderSeriesEntries(games.map((g) => gameEntryDescriptor(g, today)));
+  const leadArtwork = entries.find((e) => e.artwork)?.artwork ?? "";
+  const sharedFranchise = games.every((g) => g.franchise === games[0].franchise) ? games[0].franchise : "";
+
+  return {
+    id: gameSeriesId(seriesName),
+    medium: "game",
+    shape: "banner",
+    franchise: sharedFranchise,
+    title: seriesName,
+    kindLabel: "Series",
+    entriesHeading: "Series entries",
+    unitLabel: `${entries.length} ${entries.length === 1 ? "game" : "games"}`,
+    artwork: leadArtwork,
+    distinctArt: hasDistinctArt(entries),
+    entries,
+    subjectKeys: new Set(entries.map((e) => e.key)),
+    epoch: VG_EPOCH,
+    stats: (scheme) => gameSeriesStats(games, scheme),
+    rows: (scheme) => gameSeriesRows(games, scheme),
+  };
+};
+
+export const gameFallbackHierarchy = (
+  game: VideoGame,
+  own: readonly VideoGame[],
+  seriesOwn: readonly VideoGame[],
+  today: YearMonthDay,
+  hoverCard: (g: VideoGame) => ReactNode,
+): CardFallbackHierarchy => {
+  const combined = [...new Set([...own, ...seriesOwn])];
+  const bySeries = new Map<string, VideoGame[]>();
+  for (const g of combined) {
+    if (g.series) bySeries.setIfAbsent(g.series, []).push(g);
+  }
+
+  const entry = gameEntryDescriptor(game, today);
+  const allSeries = [...bySeries.entries()]
+    .filter(([, group]) => group.length > 1)
+    .map(([name, group]) => gameSeriesDescriptor(name, group, today));
+  const series = entry.seriesId ? allSeries.find((s) => s.id === entry.seriesId) : undefined;
+  const franchiseSeries = allSeries.filter((s) => s.franchise === game.franchise);
+  const allEntries = own.map((g) => gameEntryDescriptor(g, today));
+  const totalHours = own.map((g) => g.hours ?? 0).sum();
+  const franchise =
+    own.length > 1
+      ? buildSameMediumFranchise(game.franchise, allEntries, franchiseSeries, VG_EPOCH, totalHours)
+      : undefined;
+
+  return {
+    entry,
+    series,
+    franchise,
+    stripEntries: own.length > 1 ? own.map((g) => gameEntry(g, today, () => hoverCard(g))) : undefined,
+  };
+};

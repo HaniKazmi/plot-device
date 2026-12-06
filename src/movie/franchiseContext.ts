@@ -10,16 +10,15 @@ import type { Movie } from "./types";
  */
 export const movieFranchise = (movie: Movie) => movie.franchise;
 
-const { FranchiseContext, useFranchiseItems } = createFranchiseContext<Movie>();
+const {
+  FranchiseContext,
+  buildSiblingIndex: buildMovieSiblingIndex,
+  useFranchiseItems: useFranchiseMovies,
+  useSeriesItems: useSeriesMovies,
+} = createFranchiseContext<Movie>(movieFranchise, (movie) => movie.series);
 
 /** Franchise siblings for the card strip, provided by the tab that already holds the data. */
-export { FranchiseContext };
-
-/**
- * The films sharing this film's franchise, itself included, or the film alone — the answer for a
- * standalone film and for a card rendered with no index above it.
- */
-export const useFranchiseMovies = (movie: Movie) => useFranchiseItems(movie, movieFranchise);
+export { FranchiseContext, buildMovieSiblingIndex, useFranchiseMovies, useSeriesMovies };
 
 /**
  * What this film's franchise strip draws from — the union across the four media once they are all

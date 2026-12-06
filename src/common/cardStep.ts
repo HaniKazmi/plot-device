@@ -15,6 +15,7 @@ import { inEditableField } from "./keyboard";
  * no neighbour, and the arrows do nothing there.
  */
 export const CARD_LIST = { "data-card-list": "" } as const;
+export const CARD_ZOOMABLE = { "data-card-zoomable": "" } as const;
 
 /** What a card's press opens: the item's own expanded card, or a layer standing for a group. */
 export type CardOpens = "detail" | "layer";
@@ -71,7 +72,8 @@ const neighbourCard = (card: HTMLElement | null, delta: 1 | -1): HTMLElement | u
  */
 export const stepFrom = (event: KeyboardEvent<HTMLElement>, card: HTMLElement | null, close: () => void) => {
   const delta = stepOf(event);
-  const next = delta && neighbourCard(card, delta);
+  if (!delta || event.currentTarget.querySelector("[data-card-zoomable]")) return;
+  const next = neighbourCard(card, delta);
   if (!next) return;
   event.preventDefault();
   close();

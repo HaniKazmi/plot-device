@@ -15,18 +15,14 @@ import { certificateBand, certificateToColour, genreToColour } from "../../src/u
 import { book } from "../fixtures/books";
 import { library } from "../fixtures/library";
 import { movie } from "../fixtures/movies";
-import { season, show } from "../fixtures/shows";
+import { season, showSeasons } from "../fixtures/shows";
 import { videoGame } from "../fixtures/gameRows";
 
 // What an open item is dated at, which is what the app passes. Every fixture below closes, so
 // nothing here is compared against it — a shelf's order is read off the dates the rows carry.
 const TODAY = CURRENT_PLAINDATE;
 
-const showWithSeason = (overrides = {}) => {
-  const parent = show(overrides);
-  parent.s = [season(parent, { startDate: parent.startDate, endDate: YearMonthDay.get(2022, 6, 1) })];
-  return parent;
-};
+const showWithSeason = (overrides = {}) => season({ endDate: YearMonthDay.get(2022, 6, 1), ...overrides });
 
 describe("what a shelf is", () => {
   it("groups by a field all three media record, so none of them can vanish off the wall", () => {
@@ -130,61 +126,54 @@ describe("shelving", () => {
   });
 
   it("stands a show on a shelf once, however many seasons of it there are", () => {
-    // The wall draws one picture per show, so a season each would stand the show on the strip
-    // until it crowded every other show off it.
-    const parent = show();
-    parent.s = [
-      season(parent, { endDate: YearMonthDay.get(2022, 6, 1), minutes: 600 }),
-      season(parent, { endDate: YearMonthDay.get(2023, 6, 1), minutes: 300 }),
-    ];
-    const [group] = galleryGroups(toOmniItems(library({ show: [parent] })), "genre", "Items", "size", TODAY);
+    const seasons = showSeasons(
+      {},
+      { endDate: YearMonthDay.get(2022, 6, 1), minutes: 600 },
+      { endDate: YearMonthDay.get(2023, 6, 1), minutes: 300 },
+    );
+    const [group] = galleryGroups(toOmniItems(library({ show: seasons })), "genre", "Items", "size", TODAY);
 
     expect(group.all).toHaveLength(1);
     expect(group.count).toBe(1);
   });
 
   it("fronts that card with the show's own picture, where its biggest season carries another", () => {
-    // The card stands for every season, so the one picked to front it by size is not what it shows.
-    const parent = show();
-    parent.s = [
-      season(parent, { endDate: YearMonthDay.get(2022, 6, 1), minutes: 600, artwork: "severance-s1.jpg" }),
-      season(parent, { endDate: YearMonthDay.get(2023, 6, 1), minutes: 300 }),
-    ];
-    const items = toOmniItems(library({ show: [parent] }));
+    const seasons = showSeasons(
+      {},
+      { endDate: YearMonthDay.get(2022, 6, 1), minutes: 600, artwork: "severance-s1.jpg" },
+      { endDate: YearMonthDay.get(2023, 6, 1), minutes: 300 },
+    );
+    const items = toOmniItems(library({ show: seasons }));
     const [group] = galleryGroups(items, "genre", "Items", "size", TODAY);
 
     expect(omniArtwork(group.all[0])).toBe("severance.jpg");
-    // The season itself keeps its picture everywhere it is drawn as a season.
     expect(items.map(omniArtwork)).toEqual(["severance-s1.jpg", "severance.jpg"]);
   });
 
   it("leaves off a show whose only picture is one season's own, the shelf drawing the show's", () => {
-    const parent = show({ artwork: "" });
-    parent.s = [season(parent, { endDate: YearMonthDay.get(2022, 6, 1), artwork: "severance-s1.jpg" })];
+    const s = season({ showArtwork: "", artwork: "severance-s1.jpg", endDate: YearMonthDay.get(2022, 6, 1) });
 
-    expect(galleryItems(toOmniItems(library({ show: [parent] })))).toEqual([]);
+    expect(galleryItems(toOmniItems(library({ show: [s] })))).toEqual([]);
   });
 
   it("still counts every season's hours behind that one card", () => {
-    // Items counts works and Hours counts time: collapsing the cards must not quietly drop the
-    // seasons those cards stand for.
-    const parent = show();
-    parent.s = [
-      season(parent, { endDate: YearMonthDay.get(2022, 6, 1), minutes: 600 }),
-      season(parent, { endDate: YearMonthDay.get(2023, 6, 1), minutes: 300 }),
-    ];
-    const [group] = galleryGroups(toOmniItems(library({ show: [parent] })), "genre", "Hours", "size", TODAY);
+    const seasons = showSeasons(
+      {},
+      { endDate: YearMonthDay.get(2022, 6, 1), minutes: 600 },
+      { endDate: YearMonthDay.get(2023, 6, 1), minutes: 300 },
+    );
+    const [group] = galleryGroups(toOmniItems(library({ show: seasons })), "genre", "Hours", "size", TODAY);
 
     expect(group.count).toBe(15);
   });
 
   it("stands it on each decade it was met in, since a shelf is collapsed within itself", () => {
-    const parent = show({ startDate: YearMonthDay.get(2019, 2, 18) });
-    parent.s = [
-      season(parent, { endDate: YearMonthDay.get(2019, 6, 1) }),
-      season(parent, { endDate: YearMonthDay.get(2022, 6, 1) }),
-    ];
-    const groups = galleryGroups(toOmniItems(library({ show: [parent] })), "decade", "Items", "size", TODAY);
+    const seasons = showSeasons(
+      { startDate: YearMonthDay.get(2019, 2, 18) },
+      { endDate: YearMonthDay.get(2019, 6, 1) },
+      { endDate: YearMonthDay.get(2022, 6, 1) },
+    );
+    const groups = galleryGroups(toOmniItems(library({ show: seasons })), "decade", "Items", "size", TODAY);
 
     expect(groups.map((group) => group.name).toSorted()).toEqual(["2010s", "2020s"]);
     expect(groups.every((group) => group.all.length === 1)).toBe(true);
@@ -213,21 +202,19 @@ describe("shelving", () => {
 });
 
 describe("ordering the shelves", () => {
-  const spanningShow = () => {
-    const parent = show({ name: "Spanning", genre: "Drama", startDate: YearMonthDay.get(2010, 1, 1) });
-    parent.s = [
+  const spanningShow = () =>
+    showSeasons(
+      { name: "Spanning", genre: "Drama", startDate: YearMonthDay.get(2010, 1, 1) },
       // The big season is the old one, so a work's recency and its representative differ.
-      season(parent, { endDate: YearMonthDay.get(2011, 6, 1), minutes: 6000 }),
-      season(parent, { endDate: YearMonthDay.get(2024, 6, 1), minutes: 60 }),
-    ];
-    return parent;
-  };
+      { endDate: YearMonthDay.get(2011, 6, 1), minutes: 6000 },
+      { endDate: YearMonthDay.get(2024, 6, 1), minutes: 60 },
+    );
 
   const mixed = () =>
     toOmniItems(
       library({
         game: [videoGame({ name: "Halo", genre: "Shooter", hours: 40, endDate: YearMonthDay.get(2015, 3, 2) })],
-        show: [spanningShow()],
+        show: spanningShow(),
         movie: [movie({ name: "Arrival", genre: "Sci-Fi", minutes: 120, startDate: YearMonthDay.get(2026, 2, 1) })],
       }),
     );
@@ -243,7 +230,7 @@ describe("ordering the shelves", () => {
   it("dates a work by its last entry, not by the entry that fronts it", () => {
     // The representative is the biggest member, so a show that was huge in its first season and
     // closed quietly years later would otherwise be shelved under the year it was big in.
-    const [drama] = galleryGroups(toOmniItems(library({ show: [spanningShow()] })), "genre", "Hours", "recent", TODAY);
+    const [drama] = galleryGroups(toOmniItems(library({ show: spanningShow() })), "genre", "Hours", "recent", TODAY);
 
     expect(drama.all[0].year).toBe(2011);
     expect(drama.metDate.toString()).toBe("2024-06-01");
@@ -323,7 +310,7 @@ describe("ordering the shelves", () => {
     // The recency travels beside the attribution year rather than over it: written over it, both
     // copies of a decade-spanning show would claim the later decade and empty the earlier shelf.
     for (const sort of GALLERY_SORTS) {
-      const groups = galleryGroups(toOmniItems(library({ show: [spanningShow()] })), "decade", "Items", sort, TODAY);
+      const groups = galleryGroups(toOmniItems(library({ show: spanningShow() })), "decade", "Items", sort, TODAY);
 
       expect(groups.map((group) => group.name).toSorted()).toEqual(["2010s", "2020s"]);
     }

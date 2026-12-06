@@ -8,30 +8,29 @@ import { PageRail } from "../app/PageRail";
 import { SHOW_SECTIONS, showSections } from "./sections";
 import { currentlyWatching, heroSeason } from "./statsData";
 import Timeline from "./Timeline";
-import { networkToColour, Show } from "./types";
+import { networkToColour, type Season } from "./types";
 import { showModule } from "./module";
-import { ShowShelfCardMediaImage } from "./CardMediaImage";
-import { seasonSplit, shelfKey, showShelfItem, type ShowShelfItem } from "./cardData";
+import ShowCardMediaImage from "./CardMediaImage";
+import { seasonKey, SHOW_UNIT } from "./cardData";
 import { statusToColour, type Scheme } from "../utils/types";
-import { seasonInScope, type FilterState } from "./filterUtils";
-import { FranchiseContext, showFranchise } from "./franchiseContext";
-import { franchiseIndex } from "../common/franchiseIndex";
+import type { FilterState } from "./filterUtils";
+import { buildShowSiblingIndex, FranchiseContext } from "./franchiseContext";
 import { memo, useDeferredValue } from "react";
 import { genreShelf, wallPopulation, type FinishedExtraSort } from "../common/finishedData";
 import { useScheme } from "../common/useScheme";
 
 /** What the wall's card borders speak, and the key beneath its header names. */
-const SHOW_BORDER = { key: "status", valueOf: ({ show }: ShowShelfItem) => show.status };
+const SHOW_BORDER = { key: "status", valueOf: (season: Season) => season.status };
 
 /**
  * What the library can be shelved by beyond When and Franchise. A network off the brand table
  * answers no colour, so its shelf carries no swatch rather than the neutral.
  */
-const showShelves = (scheme: Scheme): readonly FinishedExtraSort<ShowShelfItem>[] => [
+const showShelves = (scheme: Scheme): readonly FinishedExtraSort<Season>[] => [
   genreShelf(scheme),
   {
     label: "Network",
-    word: ({ show }) => show.network,
+    word: (season) => season.network,
     colour: (network) => networkToColour({ network }, scheme) || undefined,
   },
 ];
@@ -42,12 +41,12 @@ const SuspenseBlock = ({
   unfilteredData,
   filterState,
 }: {
-  filteredData: Show[];
-  upToData: Show[];
-  unfilteredData: Show[];
+  filteredData: Season[];
+  upToData: Season[];
+  unfilteredData: Season[];
   filterState: FilterState;
 }) => (
-  <FranchiseContext.Provider value={franchiseIndex(unfilteredData, showFranchise)}>
+  <FranchiseContext.Provider value={buildShowSiblingIndex(unfilteredData)}>
     <Graphs
       data={filteredData}
       upTo={upToData}
@@ -56,7 +55,7 @@ const SuspenseBlock = ({
   </FranchiseContext.Provider>
 );
 
-const Graphs = memo(({ data, upTo, filterState }: { data: Show[]; upTo: Show[]; filterState: FilterState }) => {
+const Graphs = memo(({ data, upTo, filterState }: { data: Season[]; upTo: Season[]; filterState: FilterState }) => {
   const scheme = useScheme();
 
   const deferredData = useDeferredValue(data, []);
@@ -113,14 +112,16 @@ const Graphs = memo(({ data, upTo, filterState }: { data: Show[]; upTo: Show[]; 
           count={wallPopulation(data, showModule.noun)}
           title="All Shows"
           border={SHOW_BORDER}
-          data={data.map(showShelfItem)}
-          // A season wears its show's status: the sheet records one per show.
-          colour={({ show }) => statusToColour(show, scheme)}
+          data={data}
+          colour={(season) => statusToColour(season, scheme)}
+          chipOf={(season) =>
+            season.showSeasons > 1 ? { label: `S${season.s}`, colour: statusToColour(season, scheme) } : undefined
+          }
           sorts={showShelves(scheme)}
-          keyOf={shelfKey}
-          unit={seasonSplit(seasonInScope(filterState))}
+          keyOf={seasonKey}
+          unit={SHOW_UNIT}
           shape="poster"
-          MediaComponent={ShowShelfCardMediaImage}
+          MediaComponent={ShowCardMediaImage}
         />
       </Section>
     </Stack>

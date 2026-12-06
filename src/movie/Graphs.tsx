@@ -12,15 +12,14 @@ import Timeline from "./Timeline";
 import { ChartPair, Section } from "../common/SectionRail";
 import { PageRail } from "../app/PageRail";
 import { MOVIE_SECTIONS, movieSections } from "./sections";
-import { FranchiseContext, movieFranchise } from "./franchiseContext";
-import { franchiseIndex } from "../common/franchiseIndex";
+import { buildMovieSiblingIndex, FranchiseContext } from "./franchiseContext";
 import type { FilterState } from "./filterUtils";
 import {
   franchiseGroup,
   genreShelf,
   wallPopulation,
   type FinishedExtraSort,
-  type FinishedUnit,
+  type FinishedFold,
 } from "../common/finishedData";
 import { useScheme } from "../common/useScheme";
 
@@ -43,9 +42,10 @@ const MOVIE_BORDER = { key: "genre", valueOf: (film: Movie) => film.genre };
  * franchise column and not the series one, which the sheet leaves blank on every film; a film
  * standing alone names itself there and keeps a card of its own.
  */
-const MOVIE_UNIT: FinishedUnit<Movie> = {
+const MOVIE_UNIT: FinishedFold<Movie> = {
   labels: ["Films", "Franchises"],
   of: franchiseGroup,
+  scope: "franchise",
 };
 
 const SuspenseBlock = ({
@@ -59,7 +59,7 @@ const SuspenseBlock = ({
   unfilteredData: Movie[];
   filterState: FilterState;
 }) => (
-  <FranchiseContext.Provider value={franchiseIndex(unfilteredData, movieFranchise)}>
+  <FranchiseContext.Provider value={buildMovieSiblingIndex(unfilteredData)}>
     <Graphs
       data={filteredData}
       upTo={upToData}

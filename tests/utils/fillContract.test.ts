@@ -40,7 +40,7 @@ import { groupToColour as bookGroupToColour } from "../../src/book/types";
 import Tabs from "../../src/tabs";
 import { PAPERS, contrast, liveGenres } from "../fixtures/colour";
 import { videoGame } from "../fixtures/gameRows";
-import { show } from "../fixtures/shows";
+import { season } from "../fixtures/shows";
 import { movie } from "../fixtures/movies";
 import { book } from "../fixtures/books";
 
@@ -176,7 +176,7 @@ describe("one franchise, one colour, every tab", () => {
   it.each(CROSS_MEDIA)("draws %s the same on Games, Shows, Movies and Books", (franchise) => {
     for (const scheme of SCHEMES) {
       const fromGames = gameGroupToColour("franchise", videoGame({ franchise }), scheme);
-      const fromShows = showGroupToColour("franchise", show({ franchise }), scheme);
+      const fromShows = showGroupToColour("franchise", season({ franchise }), scheme);
       const fromMovies = movieGroupToColour("franchise", movie({ franchise }), scheme);
       const fromBooks = bookGroupToColour("franchise", book({ franchise }), scheme);
 
@@ -197,7 +197,7 @@ describe("one style, one colour, every tab recording it", () => {
     for (const scheme of SCHEMES) {
       const fromGames = gameGroupToColour("style", videoGame({ style }), scheme);
 
-      expect(showGroupToColour("style", show({ style }), scheme), `${style} on ${scheme}`).toBe(fromGames);
+      expect(showGroupToColour("style", season({ style }), scheme), `${style} on ${scheme}`).toBe(fromGames);
       expect(movieGroupToColour("style", movie({ style }), scheme), `${style} on ${scheme}`).toBe(fromGames);
     }
   });

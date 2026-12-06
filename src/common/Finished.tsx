@@ -5,7 +5,7 @@ import { segments } from "./segments";
 import Grid from "@mui/material/Grid";
 import { Collections, GridView } from "@mui/icons-material";
 import { useDeferredValue, useRef, useState, type ReactNode, type RefObject } from "react";
-import { type TypedCardMediaImage } from "./Card";
+import { type CardMediaImageProps, type TypedCardMediaImage } from "./Card";
 import { INLINE_SWATCH_SIZE, Swatch } from "./Swatch";
 import { ColourKey } from "./ColourKey";
 import { colourKeyEntries } from "./colourKeyData";
@@ -28,9 +28,7 @@ import {
   finishedItems,
   finishedKey,
   FINISHED_SORTS,
-  finishedCount,
-  foldOf,
-  splitOf,
+  foldLabel,
   wordSort,
   type CloseOf,
   type FinishedBucketGroup,
@@ -40,7 +38,6 @@ import {
   type FinishedFold,
   type FinishedItem,
   type FinishedLayout,
-  type FinishedUnit,
 } from "./finishedData";
 import { withAlpha } from "../utils/colourUtils";
 import { pictureAtHeight, shapeToArrangement, tiledArtworkSx, type ArtworkShape } from "./cardArrangement";
@@ -116,21 +113,21 @@ const borderSx = (fill: string | undefined) => ({
 const WallCard = <U,>({
   card,
   colour,
+  chipOf,
   shape,
   height,
   cardSx,
   unit,
-  onOpenGroup,
   MediaComponent,
 }: {
   card: FinishedCard<U>;
   colour?: (item: U) => string;
+  chipOf?: (item: U) => CardMediaImageProps["chip"];
   shape: ArtworkShape;
   /** The shelf's picture height; left off on the wall, where the grid cell sets the width. */
   height?: number;
   cardSx?: SxProps<Theme>;
   unit?: FinishedFold<U>;
-  onOpenGroup: (card: FinishedCard<U>) => void;
   MediaComponent: TypedCardMediaImage<U>;
 }) => {
   const grouped = card.members.length > 1;
@@ -138,14 +135,14 @@ const WallCard = <U,>({
     <Card sx={{ ...cardSx, ...borderSx(colour?.(card.item)) }}>
       <MediaComponent
         item={card.item}
+        initialScope={grouped ? unit?.scope : undefined}
         landscape={shapeToArrangement(shape) === "stacked"}
         lazy
         sx={height === undefined ? tiledArtworkSx(shape) : pictureAtHeight(shape, height)}
-        chip={grouped ? { label: format(card.members.length), icon: <Collections /> } : undefined}
-        onOpen={grouped ? () => onOpenGroup(card) : undefined}
+        chip={grouped ? { label: format(card.members.length), icon: <Collections /> } : chipOf?.(card.item)}
         openLabel={
           grouped && unit
-            ? `Open ${unit.of(card.item)}, ${stated(card.members.length, unit.labels[0].toLowerCase())}`
+            ? `Open ${foldLabel(unit, card.item)}, ${stated(card.members.length, unit.labels[0].toLowerCase())}`
             : undefined
         }
       />
@@ -178,10 +175,10 @@ const FinishedGrid = <U extends FinishedItem>({
   closeOf,
   density,
   colour,
+  chipOf,
   shape,
   keyOf,
   unit,
-  onOpenGroup,
   MediaComponent,
 }: {
   isDialog: boolean;
@@ -194,10 +191,10 @@ const FinishedGrid = <U extends FinishedItem>({
   closeOf: CloseOf<U>;
   density: FinishedDensity;
   colour?: (item: U) => string;
+  chipOf?: (item: U) => CardMediaImageProps["chip"];
   shape: ArtworkShape;
   keyOf: (item: U) => string;
   unit?: FinishedFold<U>;
-  onOpenGroup: (card: FinishedCard<U>) => void;
   MediaComponent: TypedCardMediaImage<U>;
 }) => {
   // Resolved once for the wall rather than once per card: the sort is the same for all of them.
@@ -223,10 +220,10 @@ const FinishedGrid = <U extends FinishedItem>({
           <WallCard
             card={card}
             colour={colour}
+            chipOf={chipOf}
             shape={shape}
             cardSx={WALL_CARD_SX}
             unit={unit}
-            onOpenGroup={onOpenGroup}
             MediaComponent={MediaComponent}
           />
         </Grid>
@@ -316,13 +313,13 @@ const FinishedShelf = <U extends FinishedItem>({
   swatch,
   height,
   colour,
+  chipOf,
   shape,
   keyOf,
   isDialog,
   wrap,
   onOpen,
   unit,
-  onOpenGroup,
   MediaComponent,
   franchise,
 }: {
@@ -335,13 +332,13 @@ const FinishedShelf = <U extends FinishedItem>({
   /** The artwork's height; the border is added outside it. */
   height: number;
   colour?: (item: U) => string;
+  chipOf?: (item: U) => CardMediaImageProps["chip"];
   shape: ArtworkShape;
   keyOf: (item: U) => string;
   isDialog: boolean;
   /** Takes the run rather than closing over it, so the caller can pass its setter unwrapped. */
   onOpen: (group: FinishedBucketGroup<FinishedCard<U>>) => void;
   unit?: FinishedFold<U>;
-  onOpenGroup: (card: FinishedCard<U>) => void;
   MediaComponent: TypedCardMediaImage<U>;
 }) => {
   const cut = !wrap && group.items.length > SHELF_PICTURES;
@@ -351,10 +348,10 @@ const FinishedShelf = <U extends FinishedItem>({
       key={`${keyOf(card.item)}-${isDialog ? "dialog" : "card"}`}
       card={card}
       colour={colour}
+      chipOf={chipOf}
       shape={shape}
       height={height}
       unit={unit}
-      onOpenGroup={onOpenGroup}
       MediaComponent={MediaComponent}
     />
   ));
@@ -411,6 +408,7 @@ const Finished = <U extends FinishedItem>({
   border,
   data,
   colour,
+  chipOf,
   shape,
   keyOf: keyOfProp,
   sorts: sortsProp,
@@ -431,6 +429,8 @@ const Finished = <U extends FinishedItem>({
   border?: { key: string; valueOf: (item: U) => string };
   data: readonly U[];
   colour?: (item: U) => string;
+  /** Optional corner chip drawn on ungrouped cards (e.g. season badges on multi-season shows). */
+  chipOf?: (item: U) => CardMediaImageProps["chip"];
   /** The shape every artwork on this tab comes in, which every card on the wall is held to. */
   shape: ArtworkShape;
   /**
@@ -443,8 +443,8 @@ const Finished = <U extends FinishedItem>({
   sorts?: readonly FinishedExtraSort<U>[];
   /** When an item was finished, where that is not its end date; see `CloseOf`. */
   closeOf?: CloseOf<U>;
-  /** A second count the library offers, by group or by part; none, and it offers only its items. */
-  unit?: FinishedUnit<U>;
+  /** A second count the library offers, folding items into groups; none, and it offers only its items. */
+  unit?: FinishedFold<U>;
   MediaComponent: TypedCardMediaImage<U>;
 }) => {
   // Applied after the pattern: a default inside it bails the component out of the React Compiler.
@@ -465,24 +465,13 @@ const Finished = <U extends FinishedItem>({
   // The run whose cut was pressed, its whole wall drawn in a dialog of its own. Mounted only while
   // one is picked, so a run of hundreds is never built behind a closed dialog.
   const [shelf, setShelf] = useState<FinishedBucketGroup<FinishedCard<U>> | null>(null);
-  // Whether a card stands for an item or for the unit's group or part, opening on the item: the
-  // library's own noun is what the page counts in, and the unit is a reading of it.
-  const [per, setPer] = useState<"item" | "unit">("item");
+  // Whether a card stands for an item or for the unit's folded group.
+  const [per, setPer] = useState<"item" | "unit">(() => (unit?.defaultFolded ? "unit" : "item"));
   const second = per === "unit";
-  const fold = foldOf(unit);
-  // A split draws its parts in place of each item; a fold leaves the items be and groups the cards
-  // later, run by run.
-  const split = second ? splitOf(unit) : undefined;
-  // The group whose card was pressed, its members drawn in a dialog above whatever opened it.
-  const [bundle, setBundle] = useState<FinishedCard<U> | null>(null);
   const shelving = wordSort(sort, sorts);
-  const wallItems = split ? data.flatMap(split.parts) : data;
-  // Stated here rather than inside `renderContent` for the reason the key entries below are: a
-  // wall of parts is a population the rail's chip does not count.
-  const header = split ? stated(finishedCount(wallItems), split.noun) : count;
   // Derived here rather than inside `renderContent`, which is called for the card and again for
   // the dialog and on each of that dialog's own state changes: this walks the whole library.
-  const keyEntries = border ? colourKeyEntries(wallItems, border.valueOf, colour) : [];
+  const keyEntries = border ? colourKeyEntries(data, border.valueOf, colour) : [];
   // The wall is what the page's height is, so this has to be the true answer on the first render:
   // read wrong, every card would mount at one density and remount at another, asking for each
   // picture twice over. `usePhone` is that answer, stated once for the app.
@@ -502,13 +491,13 @@ const Finished = <U extends FinishedItem>({
   const [dialogDensity, setDialogDensity] = useState<FinishedDensity>("Full");
   const shownDensity = density ?? (phone ? "Compact" : "Large");
 
-  const slowData = useDeferredValue(wallItems, []);
+  const slowData = useDeferredValue(data, []);
   const recent = finishedItems(slowData, sort, sorts, closeOf);
   // Cut once for every surface that draws runs — the phone's headings, the shelves and the cut's
   // dialog — so a shelf and a heading cannot disagree about where a card stands.
   const runs = cardRuns(
     bucketGroups(recent, sort, sorts, closeOf, layout === "Shelves"),
-    second ? fold?.of : undefined,
+    second ? unit?.of : undefined,
   );
   // The desktop wall is the runs laid end to end, so a card stands where its run puts it.
   const cards = runs.flatMap((run) => run.items);
@@ -533,17 +522,17 @@ const Finished = <U extends FinishedItem>({
       <FinishedGrid
         isDialog={isDialog}
         gridRef={ref}
-        dimmed={slowData !== wallItems}
+        dimmed={slowData !== data}
         cards={items}
         sort={sort}
         sorts={sorts}
         closeOf={closeOf}
         density={isDialog ? dialogDensity : shownDensity}
         colour={colour}
+        chipOf={chipOf}
         shape={shape}
         keyOf={keyOf}
-        unit={fold}
-        onOpenGroup={setBundle}
+        unit={unit}
         MediaComponent={MediaComponent}
       />
     );
@@ -553,7 +542,7 @@ const Finished = <U extends FinishedItem>({
         <SectionHeader
           icon={<GridView />}
           title={title}
-          count={header}
+          count={count}
           action={
             <Stack
               direction="row"
@@ -607,6 +596,7 @@ const Finished = <U extends FinishedItem>({
                   swatch={shelving?.colour?.(group.label)}
                   height={SHELF_HEIGHTS[isDialog ? dialogDensity : shownDensity][phone ? "phone" : "wide"]}
                   colour={colour}
+                  chipOf={chipOf}
                   shape={shape}
                   keyOf={keyOf}
                   isDialog={isDialog}
@@ -616,8 +606,7 @@ const Finished = <U extends FinishedItem>({
                   // every other order keeps the scrolling strip and its cut.
                   wrap={sort === "When"}
                   onOpen={setShelf}
-                  unit={fold}
-                  onOpenGroup={setBundle}
+                  unit={unit}
                   MediaComponent={MediaComponent}
                   // A franchise's shelf where the cell names one: a work outside any franchise
                   // shelves under its own title, which no franchise page stands behind.
@@ -659,7 +648,7 @@ const Finished = <U extends FinishedItem>({
     );
   };
 
-  /** A run or a group opened as a whole wall of its own, over the page. */
+  /** A run opened as a whole wall of its own, over the page. */
   const wallDialog = (
     name: string,
     cards: readonly FinishedCard<U>[],
@@ -685,10 +674,10 @@ const Finished = <U extends FinishedItem>({
           closeOf={closeOf}
           density={shownDensity}
           colour={colour}
+          chipOf={chipOf}
           shape={shape}
           keyOf={keyOf}
           unit={groups}
-          onOpenGroup={setBundle}
           MediaComponent={MediaComponent}
         />
       </CardContent>
@@ -706,14 +695,7 @@ const Finished = <U extends FinishedItem>({
         sx={{ overflow: { xs: "visible", sm: "hidden" } }}
         renderContent={renderContent}
       />
-      {shelf && wallDialog(shelf.label, shelf.items, () => setShelf(null), fold)}
-      {/* After the shelf's own dialog, so a group opened from inside a shelf stands above it. */}
-      {bundle &&
-        wallDialog(
-          fold?.of(bundle.item) ?? bundle.item.name,
-          bundle.members.map((item) => ({ item, members: [item] })),
-          () => setBundle(null),
-        )}
+      {shelf && wallDialog(shelf.label, shelf.items, () => setShelf(null), unit)}
     </>
   );
 };

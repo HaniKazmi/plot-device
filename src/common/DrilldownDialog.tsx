@@ -5,6 +5,7 @@ import { SheetBar } from "./SheetBar";
 import { EXPANDED_CARDS, StatsListGrid, type CardLayout } from "./Stats";
 import type { CardMediaImageProps, MediaBand, TypedCardMediaImage } from "./Card";
 import type { ArtworkShape } from "./cardArrangement";
+import type { CardZoomScope } from "./cardHierarchy";
 
 /**
  * The fullscreen list a grouped card drills into: a bar naming the group, and the group's items as
@@ -27,6 +28,7 @@ export const DrilldownDialog = <T,>(
     cardKey: (t: T) => string;
     labelComponent: (t: T) => string[][];
     chipComponent?: (t: T) => CardMediaImageProps["chip"];
+    initialScopeOf?: (t: T) => CardZoomScope | undefined;
     shape?: ArtworkShape;
     /** See `StatsListGrid`: a band along the top of each card. */
     band?: MediaBand<T>;
@@ -55,6 +57,7 @@ export const DrilldownDialog = <T,>(
         cardKey={props.cardKey}
         labelComponent={props.labelComponent}
         chipComponent={props.chipComponent}
+        initialScopeOf={props.initialScopeOf}
         shape={props.shape}
         band={props.band}
         divider={props.divider}

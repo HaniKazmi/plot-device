@@ -9,6 +9,7 @@ const all = {
   franchises: true,
   library: true,
   finished: true,
+  onThisDay: true,
   genres: true,
 };
 const none = {
@@ -19,6 +20,7 @@ const none = {
   franchises: false,
   library: false,
   finished: false,
+  onThisDay: false,
   genres: false,
 };
 
@@ -29,6 +31,7 @@ describe("omnibusSections", () => {
       OMNIBUS_SECTIONS.vitals,
       OMNIBUS_SECTIONS.timeline,
       OMNIBUS_SECTIONS.finished,
+      OMNIBUS_SECTIONS.onThisDay,
       OMNIBUS_SECTIONS.charts,
       OMNIBUS_SECTIONS.genres,
       OMNIBUS_SECTIONS.yearbook,

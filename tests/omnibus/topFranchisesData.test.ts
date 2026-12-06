@@ -6,17 +6,12 @@ import { book } from "../fixtures/books";
 import { videoGame } from "../fixtures/gameRows";
 import { library } from "../fixtures/library";
 import { movie } from "../fixtures/movies";
-import { season, show } from "../fixtures/shows";
+import { showSeasons } from "../fixtures/shows";
 
 const day = (year: number, month: number, date: number) => YearMonthDay.get(year, month, date);
 
-const witcher = () => {
-  const series = show({ name: "The Witcher", franchise: "Witcher" });
-  series.s.push(
-    season(series, { startDate: day(2020, 1, 1), endDate: day(2020, 1, 20) }),
-    season(series, { startDate: day(2022, 1, 1), endDate: day(2022, 1, 20) }),
-  );
-  return toOmniItems(
+const witcher = () =>
+  toOmniItems(
     library({
       game: [
         videoGame({
@@ -34,14 +29,17 @@ const witcher = () => {
           endDate: day(2019, 2, 1),
         }),
       ],
-      show: [series],
+      show: showSeasons(
+        { name: "The Witcher", franchise: "Witcher" },
+        { startDate: day(2020, 1, 1), endDate: day(2020, 1, 20) },
+        { startDate: day(2022, 1, 1), endDate: day(2022, 1, 20) },
+      ),
       book: [
         book({ name: "The Last Wish", franchise: "Witcher", startDate: day(2016, 1, 1), endDate: day(2016, 2, 1) }),
       ],
       movie: [movie({ name: "Arrival", franchise: "Arrival", startDate: day(2017, 1, 14) })],
     }),
   );
-};
 
 describe("topFranchises", () => {
   it("runs biggest first in the page's measure", () => {
