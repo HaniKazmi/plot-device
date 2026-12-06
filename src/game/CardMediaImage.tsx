@@ -15,6 +15,7 @@ const GameColdFallback = ({ game, children }: { game: VideoGame; children: React
   const seriesOwn = useSeriesGames(game);
   return (
     <CardColdFallback
+      entryKey={gameKey(game)}
       build={() => gameFallbackHierarchy(game, own, seriesOwn, CURRENT_PLAINDATE, (g) => <GameHoverCard item={g} />)}
     >
       {children}

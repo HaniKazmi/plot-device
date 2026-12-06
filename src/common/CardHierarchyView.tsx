@@ -392,13 +392,35 @@ const groupRosterBlocks = (items: readonly FranchiseRosterItem[]): FranchiseRost
   return blocks;
 };
 
+const bareEntryDescriptor = (props: CardHierarchyDialogProps): CardEntryDescriptor => {
+  const key = props.entryKey ?? props.alt;
+  const art = props.image ?? "";
+  return {
+    key,
+    subject: key,
+    workKey: key,
+    medium: "movie",
+    shape: props.ratio !== undefined && props.ratio > 1 ? "banner" : "poster",
+    franchise: props.franchiseName ?? props.alt,
+    title: props.alt,
+    rowTitle: props.alt,
+    rowSubtitle: "",
+    primaryFigure: "",
+    artwork: art,
+    workArtwork: art,
+    start: CURRENT_PLAINDATE,
+    end: CURRENT_PLAINDATE,
+    epoch: CURRENT_PLAINDATE,
+    stats: () => [],
+    rows: () => [],
+  };
+};
+
 export const CardHierarchyDialogContent = (props: CardHierarchyDialogProps) => {
   const lookup = useContext(CardHierarchyContext);
   const fallback = useContext(CardFallbackContext);
   const fromUnion = props.entryKey ? lookup?.forEntry(props.entryKey) : undefined;
-  const resolved = fromUnion ?? fallback;
-
-  if (!resolved) return null;
+  const resolved = fromUnion ?? fallback ?? { entry: bareEntryDescriptor(props) };
 
   const requested = props.initialScope ?? "entry";
   const initialZoom = resolveInitialZoom(resolved.franchise, resolved.series, resolved.entry.key, requested);
@@ -542,6 +564,7 @@ const ZoomableCardBody = ({
   };
 
   const selectEntryByKey = (nextKey: string) => {
+    if (!lookup && !findInFallback(nextKey)) return;
     changeZoom({ scope: "entry", entryKey: nextKey });
   };
 
@@ -571,7 +594,7 @@ const ZoomableCardBody = ({
   const franchiseHref = fullPageFranchise ? pages.href(fullPageFranchise) : undefined;
 
   const unionEntries = useFranchiseUnion(activeEntry.franchise);
-  const stripEntries = unionEntries ?? fallbackStripEntries;
+  const stripEntries = (lookup ? unionEntries : undefined) ?? fallbackStripEntries;
 
   const activeStats =
     effectiveZoom.scope === "franchise" && activeFranchise

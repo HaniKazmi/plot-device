@@ -17,6 +17,7 @@ const readArtwork = (cell: string | undefined) => {
 
 interface ShowHeader {
   name: string;
+  showId: string;
   status: Status;
   style: Season["style"];
   genre: string;
@@ -33,6 +34,7 @@ const describeSeason = (row: Record<string, string>, show: ShowHeader | undefine
 
 export const jsonConverter = (json: Record<string, string>[]): Season[] => {
   const groups: ShowHeader[] = [];
+  const titleCounts = new Map<string, number>();
   let current: ShowHeader | undefined;
 
   json.forEach((row, index) => {
@@ -40,8 +42,11 @@ export const jsonConverter = (json: Record<string, string>[]): Season[] => {
     // row and swallow the seasons below it. `Title` is column A, which is why that cannot happen:
     // the API ends a row at its last filled cell, never before its first.
     if (row.Title !== "") {
+      const occurrence = (titleCounts.get(row.Title) ?? 0) + 1;
+      titleCounts.set(row.Title, occurrence);
       current = {
         name: row.Title,
+        showId: occurrence === 1 ? row.Title : `${row.Title}#${occurrence}`,
         status: row.Status as Status,
         // Only a show row carries a style; a season inherits its show's.
         style: readStyle(row.Style, `Row ${sheetRow(index)}, "${row.Title}", Style`),
@@ -94,6 +99,7 @@ export const jsonConverter = (json: Record<string, string>[]): Season[] => {
 
     const season: Season = {
       name: show.name,
+      showId: show.showId,
       s: parseFloat(row.Season),
       e,
       // The column is blank for most seasons and padded on a few, so it is normalised here
@@ -156,6 +162,6 @@ export const jsonConverter = (json: Record<string, string>[]): Season[] => {
  * field.
  */
 export const showDataConfig: DataConfig<Season> = {
-  storageKey: dataCacheKey("show", 9),
+  storageKey: dataCacheKey("show", 10),
   converter: jsonConverter,
 };

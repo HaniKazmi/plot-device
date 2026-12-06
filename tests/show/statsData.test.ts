@@ -151,8 +151,34 @@ describe("perShowAverages", () => {
     expect(perShowAverages(data)).toEqual({ seasons: 2, episodes: 2, hours: 0 });
   });
 
-  it("yields NaN for empty data", () => {
-    expect(perShowAverages([]).seasons).toBeNaN();
+  it("averages to 0 over no shows, so the card draws a figure and not NaN", () => {
+    expect(perShowAverages([])).toEqual({ seasons: 0, episodes: 0, hours: 0 });
+  });
+
+  it("keeps two shows with the same title separate in totals, averages and timeline spans", () => {
+    const today = YearMonthDay.get(2026, 1, 1);
+    const data = [
+      season({
+        name: "The Office",
+        showId: "The Office",
+        e: 12,
+        minutes: 360,
+        startDate: YearMonthDay.get(2021, 1, 1),
+        endDate: YearMonthDay.get(2021, 1, 10),
+      }),
+      season({
+        name: "The Office",
+        showId: "The Office#2",
+        e: 24,
+        minutes: 720,
+        startDate: YearMonthDay.get(2022, 1, 1),
+        endDate: YearMonthDay.get(2022, 2, 1),
+      }),
+    ];
+
+    expect(allTimeTotals(data).shows).toBe(2);
+    expect(perShowAverages(data)).toEqual({ seasons: 1, episodes: 18, hours: 9 });
+    expect(showSpans(data, today)).toHaveLength(2);
   });
 });
 

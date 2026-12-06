@@ -445,6 +445,7 @@ export const franchiseRoster = (
   mediumFilter: Medium | "all",
 ): FranchiseRosterItem[] => {
   const seriesById = new Map(franchise.series.map((s) => [s.id, s]));
+  const franchiseEntryKeys = new Set(franchise.entries.map((entry) => entry.key));
   const filtered =
     mediumFilter === "all" ? franchise.entries : franchise.entries.filter((entry) => entry.medium === mediumFilter);
 
@@ -456,13 +457,16 @@ export const franchiseRoster = (
     if (parent) {
       if (seenSeries.has(parent.id)) continue;
       seenSeries.add(parent.id);
-      const members =
-        mediumFilter === "all" ? parent.entries : parent.entries.filter((member) => member.medium === mediumFilter);
-      items.push({
-        kind: "series",
-        series: parent,
-        members,
-      });
+      const members = parent.entries.filter(
+        (member) => franchiseEntryKeys.has(member.key) && (mediumFilter === "all" || member.medium === mediumFilter),
+      );
+      if (members.length > 0) {
+        items.push({
+          kind: "series",
+          series: parent,
+          members,
+        });
+      }
     } else {
       items.push({ kind: "standalone", entry });
     }
@@ -482,11 +486,21 @@ export const buildSameMediumFranchise = (
   epoch: YearMonthDay,
   totalHours: number,
 ): CardFranchiseDescriptor => {
-  const ordered = entries.toSorted((a, b) => byDate(a.start, b.start));
+  const seenKeys = new Set<string>();
+  const ordered = entries
+    .filter((entry) => {
+      if (seenKeys.has(entry.key)) return false;
+      seenKeys.add(entry.key);
+      return true;
+    })
+    .toSorted((a, b) => byDate(a.start, b.start));
   const firstStart = ordered[0].start;
   const anyOpen = ordered.some((entry) => entry.open);
   const lastEnd = ordered.reduce((latest, entry) => (entry.end > latest ? entry.end : latest), ordered[0].end);
-  const singleSeriesOnly = series.length === 1 && series[0].entries.length === ordered.length;
+  const singleSeriesOnly =
+    series.length === 1 &&
+    ordered.every((entry) => entry.seriesId === series[0].id) &&
+    series[0].entries.length === ordered.length;
   const media = presentMedia(ordered);
   const roundedHours = Math.round(totalHours * 10) / 10;
 

@@ -50,8 +50,8 @@ const WELL_SX = { borderRadius: 1, padding: 1 } as const;
 const wellTones = (palette: Palette) => ({ backgroundColor: palette.tile, border: `1px solid ${palette.line}` });
 
 /**
- * The card's well alone carries a bottom margin: `CardDetailBody` stands the strip bare above the
- * stat grid rather than in a spaced row, so nothing else opens a gap to the figures beneath it.
+ * The card's well alone carries a bottom margin: `CardHierarchyView` renders the strip directly
+ * above the stat grid inside `CardContent`, so nothing else opens a gap to the figures beneath it.
  */
 const CARD_STRIP_SX = { ...WELL_SX, marginBottom: 1 } as const;
 
@@ -468,6 +468,7 @@ const Bead = ({
         }
         name={entry.label}
         placement="top"
+        dismissOnPress={selectEntry !== undefined}
       >
         <Box
           onClick={selectEntry ? () => selectEntry(entry.key) : undefined}
@@ -676,6 +677,7 @@ const StripMark = ({ band, mark }: { band: StripBand<FranchiseEntry>; mark: Mark
         }
         name={band.label}
         placement="top"
+        dismissOnPress={selectEntry !== undefined}
       >
         {point ? (
           <Box

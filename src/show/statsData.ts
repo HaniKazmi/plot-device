@@ -78,7 +78,7 @@ export const watchingProgress = (season: Season, today: YearMonthDay) => {
 
 /** All-time vitals: distinct shows alongside the tab's three measures. */
 export const allTimeTotals = (data: Season[]) => ({
-  shows: new Set(data.map((season) => season.name)).size,
+  shows: new Set(data.map((season) => season.showId)).size,
   seasons: data.length,
   episodes: data.sum("e"),
   hours: seasonHours(data.sum("minutes")),
@@ -92,7 +92,7 @@ export const allTimeTotals = (data: Season[]) => ({
 export const seasonsInYear = (data: Season[], year: YearNumber) => {
   const filtered = data.filter((season) => season.startDate.year === year);
   return {
-    shows: new Set(filtered.map((season) => season.name)).size,
+    shows: new Set(filtered.map((season) => season.showId)).size,
     seasons: filtered.length,
     episodes: filtered.sum("e"),
     hours: seasonHours(filtered.sum("minutes")),
@@ -133,9 +133,12 @@ export const yearlyAverages = (data: Season[]) => {
   };
 };
 
-/** Seasons, episodes and hours divided across every distinct show in the set. */
+/**
+ * Seasons, episodes and hours divided across every distinct show in the set. Over no shows the
+ * average is 0 rather than NaN, matching `yearlyAverages` above so an emptied page draws 0s.
+ */
 export const perShowAverages = (data: Season[]) => {
-  const shows = new Set(data.map((season) => season.name)).size;
+  const shows = new Set(data.map((season) => season.showId)).size || 1;
   return {
     seasons: Math.round(data.length / shows),
     episodes: Math.round(data.sum("e") / shows),
@@ -320,9 +323,9 @@ export interface ShowSpan {
  */
 export const showSpans = (data: Season[], today: YearMonthDay): ShowSpan[] => {
   const byShow = new Map<string, Season[]>();
-  for (const season of data) byShow.setIfAbsent(season.name, []).push(season);
+  for (const season of data) byShow.setIfAbsent(season.showId, []).push(season);
 
-  return [...byShow.entries()].map(([name, seasons]) => {
+  return [...byShow.entries()].map(([showId, seasons]) => {
     const ordered = seasons.toSorted((a, b) => a.s - b.s);
     const latest = ordered.at(-1)!;
     const start = seasons.reduce(
@@ -335,8 +338,8 @@ export const showSpans = (data: Season[], today: YearMonthDay): ShowSpan[] => {
       : seasons.reduce((last, s) => (s.endDate! > last ? s.endDate! : last), seasons[0].endDate!);
 
     return {
-      key: `${name}-${start}`,
-      name,
+      key: `${showId}-${start}`,
+      name: latest.name,
       seasons: ordered,
       latest,
       start,

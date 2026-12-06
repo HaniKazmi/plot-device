@@ -14,8 +14,10 @@ export const season = (overrides: Partial<Season> = {}): Season => {
   const minutes = overrides.minutes ?? 405;
   const showArtwork = overrides.showArtwork ?? overrides.artwork ?? "severance.jpg";
   const artwork = overrides.artwork ?? showArtwork;
+  const name = overrides.name ?? "Severance";
   const built: Season = {
-    name: "Severance",
+    name,
+    showId: overrides.showId ?? name,
     s: 1,
     e,
     startDate: YearMonthDay.get(2022, 2, 18),

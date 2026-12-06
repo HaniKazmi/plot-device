@@ -24,6 +24,7 @@ const BookColdFallback = ({ book, children }: { book: Book; children: ReactNode 
   const epoch = useBookEpoch();
   return (
     <CardColdFallback
+      entryKey={bookItemKey(book)}
       build={() =>
         bookFallbackHierarchy(book, own, seriesOwn, CURRENT_PLAINDATE, epoch, (b) => <BookHoverCard item={b} />)
       }

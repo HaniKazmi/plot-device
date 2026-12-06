@@ -15,7 +15,7 @@ const {
   buildSiblingIndex: buildShowSiblingIndex,
   useFranchiseItems: useFranchiseSeasons,
   useSeriesItems: useSeriesSeasons,
-} = createFranchiseContext<Season>(showFranchise, (season) => season.name);
+} = createFranchiseContext<Season>(showFranchise, (season) => season.showId);
 
 /** Franchise siblings for the card strip, provided by the tab that already holds the data. */
 export { FranchiseContext, buildShowSiblingIndex, useFranchiseSeasons, useSeriesSeasons };

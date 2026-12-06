@@ -16,14 +16,16 @@ import {
   showSubject,
   showSubtitle,
 } from "./cardData";
-import { useFranchiseSeasons, useShowStripSource } from "./franchiseContext";
+import { useFranchiseSeasons, useSeriesSeasons, useShowStripSource } from "./franchiseContext";
 import { seasonHours, type ShowSpan } from "./statsData";
 
 const ShowColdFallback = ({ season, children }: { season: Season; children: ReactNode }) => {
   const own = useFranchiseSeasons(season);
+  const seriesOwn = useSeriesSeasons(season);
   return (
     <CardColdFallback
-      build={() => showFallbackHierarchy(season, own, CURRENT_PLAINDATE, (s) => <ShowHoverCard item={s} />)}
+      entryKey={seasonKey(season)}
+      build={() => showFallbackHierarchy(season, own, seriesOwn, CURRENT_PLAINDATE, (s) => <ShowHoverCard item={s} />)}
     >
       {children}
     </CardColdFallback>
