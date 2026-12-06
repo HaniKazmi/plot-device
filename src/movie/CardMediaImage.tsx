@@ -1,38 +1,23 @@
-import { CardPanel, CardMediaImage, CardDetailBody, TypedCardMediaImage, type CardStat } from "../common/Card";
-import { scoreBand, scoreBandToColour, type Movie } from "./types";
-import type { Scheme } from "../utils/types";
+import type { ReactNode } from "react";
+import { CardColdFallback, CardMediaImage, CardPanel, TypedCardMediaImage } from "../common/Card";
+import type { CardZoomScope } from "../common/cardHierarchy";
+import type { Movie } from "./types";
 import { CURRENT_PLAINDATE, formatDate } from "../common/date";
 import { hoverCardArtworkSx } from "../common/cardArrangement";
 import { FranchiseStrip, type StripVariant } from "../common/FranchiseStrip";
 import type { FranchiseEntry } from "../common/franchiseUnion";
-import { movieEntry, movieRows, movieSubtitle } from "./cardData";
-import { useMovieStripSource } from "./franchiseContext";
+import { movieEntry, movieFallbackHierarchy, movieSubtitle } from "./cardData";
+import { useFranchiseMovies, useMovieStripSource, useSeriesMovies } from "./franchiseContext";
 import { MOVIE_EPOCH, movieItemKey } from "./statsData";
 import { useScheme } from "../common/useScheme";
 
-/**
- * The figures the card leads with. The score takes the coloured tile — it is the one figure with
- * a colour vocabulary, so it wears the fill Status wears on the other tabs — and is dropped
- * entirely when the film was never scored: a tile reading 0/10 says something false where saying
- * nothing says the truth.
- */
-const movieStats = (movie: Movie, scheme: Scheme): CardStat[] => [
-  ...(movie.score !== undefined
-    ? [{ label: "Score", value: `${movie.score}/10`, colour: scoreBandToColour(scoreBand(movie.score), scheme) }]
-    : []),
-  { label: "Minutes", value: movie.minutes },
-  { label: "Seen in", value: movie.venue },
-];
-
-const MovieCardDetail = ({ item }: { item: Movie }) => {
-  const scheme = useScheme();
-
+const MovieColdFallback = ({ movie, children }: { movie: Movie; children: ReactNode }) => {
+  const own = useFranchiseMovies(movie);
+  const seriesOwn = useSeriesMovies(movie);
   return (
-    <CardDetailBody
-      strip={<MovieFranchiseStrip movie={item} />}
-      stats={movieStats(item, scheme)}
-      rows={movieRows(item, scheme)}
-    />
+    <CardColdFallback build={() => movieFallbackHierarchy(movie, own, seriesOwn, (m) => <MovieHoverCard item={m} />)}>
+      {children}
+    </CardColdFallback>
   );
 };
 
@@ -40,7 +25,9 @@ const MovieCardMediaImage: TypedCardMediaImage<Movie> = ({ item, ...props }) => 
   <CardMediaImage
     alt={item.name}
     image={item.artwork}
-    detailComponent={() => <MovieCardDetail item={item} />}
+    entryKey={movieItemKey(item)}
+    franchiseName={item.franchise}
+    fallbackProvider={(children) => <MovieColdFallback movie={item}>{children}</MovieColdFallback>}
     {...props}
   />
 );
@@ -86,12 +73,13 @@ export const MovieFranchiseStrip = ({ movie, variant }: { movie: Movie; variant?
  * subtitle is the pair the tab's hero says, and the score is dropped where the film was never
  * scored rather than reading zero.
  */
-export const MovieHoverCard = ({ item }: { item: Movie }) => {
+export const MovieHoverCard = ({ item, initialScope }: { item: Movie; initialScope?: CardZoomScope }) => {
   const scheme = useScheme();
 
   return (
     <MovieCardMediaImage
       item={item}
+      initialScope={initialScope}
       extractColour
       sx={hoverCardArtworkSx("banner")}
       footerComponent={

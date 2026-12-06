@@ -1,55 +1,69 @@
 import { YearMonthDay } from "../../src/common/date";
-import type { Season, Show } from "../../src/show/types";
+import type { Season } from "../../src/show/types";
 
 /**
- * A whole `Show`, as the converter would have built it, for tests that start from the model
- * rather than from sheet rows.
- *
- * One builder rather than one per test file: every field on `Show` is required apart from the end
- * date, so a field added to the model breaks each copy of this at once, and three copies drift
- * into disagreeing about what a default show looks like.
- */
-export const show = (overrides: Partial<Show> = {}): Show => ({
-  name: "Severance",
-  status: "Watching",
-  startDate: YearMonthDay.get(2022, 2, 18),
-  style: "Realistic",
-  genre: "Sci-Fi",
-  otherGenres: ["Drama", "Thriller"],
-  network: "Apple TV+",
-  certificate: "15",
-  franchise: "Severance",
-  artwork: "severance.jpg",
-  s: [],
-  e: 9,
-  minutes: 405,
-  ...overrides,
-});
-
-/**
- * A season of `parent`, numbered after whatever the parent already holds. The back-reference is
- * set here and not overridable, since a season pointing at a different show than the list it sits
- * in is a state the converter can never produce.
+ * One `Season`, as the converter would have built it, for tests that start from the model rather
+ * than from sheet rows.
  *
  * The last watch is derived the way the converter derives it — the end date where there is one,
- * the caller's own value otherwise — for the same reason: a finished season carrying no last watch
- * is another record no sheet produces, and one every order over these fixtures files under
- * "undated" where real rows sort by date.
+ * the caller's own value otherwise — so a fixture cannot accidentally build a finished season
+ * carrying no last watch.
  */
-export const season = (parent: Show, overrides: Partial<Omit<Season, "show">> = {}): Season => ({
-  s: parent.s.length + 1,
-  e: 9,
-  startDate: parent.startDate,
-  episodeLength: 45,
-  minutes: 405,
-  ...overrides,
-  lastWatchedDate: overrides.endDate ?? overrides.lastWatchedDate,
-  show: parent,
-});
+export const season = (overrides: Partial<Season> = {}): Season => {
+  const e = overrides.e ?? 9;
+  const minutes = overrides.minutes ?? 405;
+  const showArtwork = overrides.showArtwork ?? overrides.artwork ?? "severance.jpg";
+  const artwork = overrides.artwork ?? showArtwork;
+  const built: Season = {
+    name: "Severance",
+    s: 1,
+    e,
+    startDate: YearMonthDay.get(2022, 2, 18),
+    episodeLength: 45,
+    minutes,
+    artwork,
+    showArtwork,
+    status: "Watching",
+    style: "Realistic",
+    genre: "Sci-Fi",
+    otherGenres: ["Drama", "Thriller"],
+    network: "Apple TV+",
+    certificate: "15",
+    franchise: "Severance",
+    showSeasons: overrides.showSeasons ?? 1,
+    showEpisodes: overrides.showEpisodes ?? e,
+    showMinutes: overrides.showMinutes ?? minutes,
+    ...overrides,
+  };
+  return {
+    ...built,
+    artwork: overrides.artwork ?? built.showArtwork,
+    lastWatchedDate: built.endDate ?? built.lastWatchedDate,
+  };
+};
 
-/** A show whose seasons started in the given years — the shape the year filter reads. */
-export const showWithSeasonsIn = (...years: number[]): Show => {
-  const parent = show({ startDate: YearMonthDay.get(years[0], 2, 18) });
-  parent.s = years.map((year, i) => season(parent, { startDate: YearMonthDay.get(year, 2, 18), s: i + 1 }));
-  return parent;
+/**
+ * A multi-season show as a flat `Season[]`, with `s` numbered from 1 and show totals rolled up
+ * identically to `jsonConverter`.
+ */
+export const showSeasons = (showOverrides: Partial<Season>, ...entries: Partial<Season>[]): Season[] => {
+  const showArtwork = showOverrides.showArtwork ?? showOverrides.artwork ?? "severance.jpg";
+  const built = entries.map((entry, index) =>
+    season({
+      ...showOverrides,
+      showArtwork,
+      artwork: entry.artwork ?? showArtwork,
+      s: index + 1,
+      ...entry,
+    }),
+  );
+  const totalSeasons = built.length;
+  const totalEpisodes = built.reduce((sum, s) => sum + s.e, 0);
+  const totalMinutes = built.reduce((sum, s) => sum + s.minutes, 0);
+  return built.map((s) => ({
+    ...s,
+    showSeasons: totalSeasons,
+    showEpisodes: totalEpisodes,
+    showMinutes: totalMinutes,
+  }));
 };

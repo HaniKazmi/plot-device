@@ -1,4 +1,7 @@
-import type { YearMonthDay } from "../common/date";
+import type { ReactNode } from "react";
+import { YearMonthDay } from "../common/date";
+import type { FranchiseEntry } from "../common/franchiseUnion";
+import type { MediumSpan } from "../common/medium";
 import type { InSeries } from "../common/series";
 import {
   certificateToColour,
@@ -6,6 +9,7 @@ import {
   franchiseToColour,
   genreToColour,
   fill,
+  mediumFills,
   NEUTRAL_FILL,
   pick,
   releaseDecade,
@@ -124,3 +128,37 @@ export const groupToColour = (group: MovieGroup, movie: Movie, scheme: Scheme): 
       return "" as Colour;
   }
 };
+
+/**
+ * The earliest watch date in the sheet is early 2001, so every scale that spans the whole library
+ * opens that January — the card strips, and the floor of the rail's year picker.
+ */
+export const MOVIE_EPOCH = YearMonthDay.get(2001, 1, 1);
+
+/**
+ * What identifies a film among the union of the four libraries: its title and the day it was seen,
+ * under the medium's name.
+ */
+export const movieItemKey = (movie: Movie) => `movie-${movie.name}-${movie.startDate}`;
+
+/**
+ * When a film ran, for any scale that places it: a point (`start === end`).
+ */
+export const movieSpan = (movie: Movie): MediumSpan => ({
+  start: movie.startDate,
+  end: movie.startDate,
+});
+
+/**
+ * A film in a franchise strip's vocabulary. One mapper for the tab's own index and the union.
+ */
+export const movieEntry = (movie: Movie, hoverCard: () => ReactNode): FranchiseEntry => ({
+  key: movieItemKey(movie),
+  subject: movieItemKey(movie),
+  franchise: movie.franchise,
+  medium: "movie",
+  fill: mediumFills.movie,
+  label: movie.name,
+  ...movieSpan(movie),
+  hoverCard,
+});

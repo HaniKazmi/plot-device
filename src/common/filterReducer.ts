@@ -27,6 +27,12 @@ export interface BaseFilterState<T, M extends string> {
    * so a consumer keyed on either predicate re-filters once per change and not twice.
    */
   filterUpTo: Predicate<T>;
+  /**
+   * The schema's toggle and category predicates alone, without `yearOf` applied, for surfaces
+   * (`OnThisDay`) that evaluate the active `YearScope` per event or active span year rather than by
+   * a row's single attribution year. Equal to `filter` by identity under the default all-time scope.
+   */
+  filterFields: Predicate<T>;
 }
 
 type FilterAction<S, K extends keyof S = keyof S> =
@@ -76,6 +82,17 @@ export const upToSlice = <T>(
   filtered: T[],
   state: Pick<BaseFilterState<T, string>, "filter" | "filterUpTo">,
 ): T[] => (state.filterUpTo === state.filter ? filtered : data.filter(state.filterUpTo));
+
+/**
+ * The rows left by the schema's toggle and category filters before any `yearOf` cutoff: the same
+ * array as `filtered` when the year scope adds no predicate (all-time `"upto"`), and a separate
+ * pass otherwise.
+ */
+export const fieldSlice = <T>(
+  data: T[],
+  filtered: T[],
+  state: Pick<BaseFilterState<T, string>, "filter" | "filterFields">,
+): T[] => (state.filterFields === state.filter ? filtered : data.filter(state.filterFields));
 
 /**
  * A tab's page state, held outside React so that a surface above the tab can read and set it.
@@ -133,21 +150,14 @@ export const yearPredicates = <T>(state: YearState, yearOf: (item: T) => YearNum
 };
 
 /**
- * How a tab reads the year scope, where that is not the shared rule over a record's start date: a
- * model whose year is an attribution rather than a date, or one whose page asks the scope of
- * something nested — a show's seasons rather than the show.
- */
-export type YearRule<T> = (state: YearState) => Predicate<T>[];
-
-/**
  * What the state holds that is not a filter: the unit its figures are counted in, the composed
- * predicate itself, and the year scope.
+ * predicates themselves, and the year scope.
  *
  * The scope is a control of its own, lit where it is not "all time", so counting it would put a
  * badge on the filter surface for a choice made outside it — and offer Clear as a second way to
  * undo something that already says on its own face that it is on.
  */
-const UNCOUNTED_FIELDS = new Set(["measure", "filter", "filterUpTo", "yearTo", "yearType"]);
+const UNCOUNTED_FIELDS = new Set(["measure", "filter", "filterUpTo", "filterFields", "yearTo", "yearType"]);
 
 /** Element-wise, because a multi-select builds a new array for every change including a clear. */
 const sameValue = (a: unknown, b: unknown): boolean =>
@@ -197,7 +207,6 @@ export const createFilterReducer = <T, M extends string, S extends BaseFilterSta
   schema,
   initial,
   yearOf,
-  yearRule,
 }: {
   schema: FilterSchema<T, S>;
   /**
@@ -209,18 +218,16 @@ export const createFilterReducer = <T, M extends string, S extends BaseFilterSta
    * to compile — where a fixed shape would let it start `undefined` and be read as a filter that
    * hides everything on first paint.
    */
-  initial: Omit<S, "filter" | "filterUpTo" | ToggleKey<S> | CategoryKey<S>>;
+  initial: Omit<S, "filter" | "filterUpTo" | "filterFields" | ToggleKey<S> | CategoryKey<S>>;
   /**
    * The year an item counts towards, which is the one part of the shared cutoff that varies by
    * model — a start date on three of the four sheets, an attribution on the union.
    */
   yearOf: (item: T) => YearNumber;
-  /** A whole rule in place of that reading, where a tab's scope asks something else of its model. */
-  yearRule?: YearRule<T>;
 }) => {
-  type Values = Omit<S, "filter" | "filterUpTo">;
+  type Values = Omit<S, "filter" | "filterUpTo" | "filterFields">;
 
-  const scope: YearRule<T> = yearRule ?? ((state) => yearPredicates(state, yearOf));
+  const scope = (state: YearState) => yearPredicates(state, yearOf);
 
   const initialValues = {
     ...Object.fromEntries(schema.toggles.map((toggle) => [toggle.key, true])),
@@ -245,15 +252,18 @@ export const createFilterReducer = <T, M extends string, S extends BaseFilterSta
     // lookup TypeScript defers, so it cannot see that here.
     compose([...schemaPredicates(schema, state), ...scope(state as unknown as YearState)]);
 
-  const withFilter = (state: Values): S => {
+  const withFilter = (state: Values, keptFields?: Predicate<T>): S => {
     // The schema's predicates read no year field, so they are built once and the two readings of
     // the scope are composed over them.
     const fields = schemaPredicates(schema, state);
     const year = state as unknown as YearState;
-    const filter = compose([...fields, ...scope(year)]);
+    const yearRules = scope(year);
+    const filterFields = keptFields ?? compose(fields);
+    const filter = yearRules.length === 0 ? filterFields : compose([...fields, ...yearRules]);
+    const upToRules = year.yearType === "upto" ? yearRules : scope({ ...year, yearType: "upto" });
     const filterUpTo =
-      year.yearType === "upto" ? filter : compose([...fields, ...scope({ ...year, yearType: "upto" })]);
-    return { ...state, filter, filterUpTo } as S;
+      year.yearType === "upto" ? filter : upToRules.length === 0 ? filterFields : compose([...fields, ...upToRules]);
+    return { ...state, filter, filterUpTo, filterFields } as S;
   };
 
   const initialState = withFilter(initialValues);
@@ -288,7 +298,7 @@ export const createFilterReducer = <T, M extends string, S extends BaseFilterSta
         // control with a state per reading has to answer the same object when the reader picks
         // the one already held, or every press costs a render and a re-filter of the page.
         if (state.yearTo === action.yearTo && state.yearType === action.yearType) return state;
-        return withFilter({ ...state, yearTo: action.yearTo, yearType: action.yearType });
+        return withFilter({ ...state, yearTo: action.yearTo, yearType: action.yearType }, state.filterFields);
     }
   };
 

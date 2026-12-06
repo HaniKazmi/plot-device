@@ -201,7 +201,9 @@ const HoverCardSheet = ({ colour, title, name, children }: HoverCardProps) => {
           )}
           {/* A phone gives the card the screen; a tablet held sideways would give it the whole
               width, where the card was drawn to be read at one. */}
-          <Box sx={{ maxWidth: WIDTH, marginInline: "auto", padding: 1 }}>{title}</Box>
+          <HoverCardHoldContext.Provider value={{ hold: () => {}, release: () => {}, dismiss: () => setOpen(false) }}>
+            <Box sx={{ maxWidth: WIDTH, marginInline: "auto", padding: 1 }}>{title}</Box>
+          </HoverCardHoldContext.Provider>
         </SwipeableDrawer>
       )}
     </>
@@ -307,7 +309,11 @@ const HoverCardPopper = ({ colour, title, placement, transparent, children }: Ho
       leaveDelay={transparent ? 0 : LEAVE_DELAY}
       title={
         <HoverCardHoldContext.Provider
-          value={{ hold: () => setHeld((n) => n + 1), release: () => setHeld((n) => Math.max(0, n - 1)) }}
+          value={{
+            hold: () => setHeld((n) => n + 1),
+            release: () => setHeld((n) => Math.max(0, n - 1)),
+            dismiss: () => setHovered(false),
+          }}
         >
           <div ref={observe}>{title}</div>
         </HoverCardHoldContext.Provider>
@@ -341,9 +347,9 @@ const HoverCardPopper = ({ colour, title, placement, transparent, children }: Ho
         },
       }}
     >
-      {transparent
-        ? // A card that ignores the pointer has handed the press to its mark, so that press is also
-          // the card's way out. A layer opened from the mark covers the chart and swallows the
+      {transparent || children.props.onClick !== undefined
+        ? // A card that ignores the pointer — or whose anchor handles a click of its own, such as a
+          // franchise strip bead switching entries in place — uses that press as the card's way out. A layer opened from the mark covers the chart and swallows the
           // pointer, so the mark never gets the leave event that would close it — left standing, the
           // card floats over the layer and is still there when the layer is dismissed, with the
           // pointer long since somewhere else. Only the pressed mark's own card can be open at that

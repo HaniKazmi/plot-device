@@ -4,7 +4,7 @@ import { movieModule } from "../movie/module";
 import { showModule } from "../show/module";
 import { MEDIA as MEDIA_ORDER, type Medium } from "../utils/types";
 import { gameModule } from "../game/module";
-import type { LibraryRecord, UnitRecord } from "./records";
+import type { LibraryRecord } from "./records";
 
 /**
  * The four media, as one lookup.
@@ -27,7 +27,7 @@ import type { LibraryRecord, UnitRecord } from "./records";
  * `tabs.ts` was still in its own temporal dead zone. A module carries `tabId` instead, and the one
  * component that resolves an id to a tab sits above both.
  */
-export const MEDIA: { [M in Medium]: MediumModule<LibraryRecord[M], UnitRecord[M]> } = {
+export const MEDIA: { [M in Medium]: MediumModule<LibraryRecord[M]> } = {
   game: gameModule,
   show: showModule,
   movie: movieModule,
@@ -46,9 +46,8 @@ export const MEDIA: { [M in Medium]: MediumModule<LibraryRecord[M], UnitRecord[M
  * union's rows come out in and the order a legend names the media are one statement: listed twice,
  * a fifth medium can be appended in one and inserted in the other, and nothing says which is meant.
  */
-export const eachMedium = <R>(
-  visit: <M extends Medium>(medium: M, module: MediumModule<LibraryRecord[M], UnitRecord[M]>) => R,
-): R[] => MEDIA_ORDER.map((medium) => visit(medium, MEDIA[medium]));
+export const eachMedium = <R>(visit: <M extends Medium>(medium: M, module: MediumModule<LibraryRecord[M]>) => R): R[] =>
+  MEDIA_ORDER.map((medium) => visit(medium, MEDIA[medium]));
 
 /**
  * The module an item of the union belongs to.
@@ -58,7 +57,7 @@ export const eachMedium = <R>(
  * trade `OmniItem` already makes, naming the four records there being the domain import the
  * layering forbids. Every arm is one line reading `item.source` straight back into its own domain.
  */
-export const moduleOf = (item: OmniItem): MediumModule<unknown, unknown> => MEDIA[item.medium];
+export const moduleOf = (item: OmniItem): MediumModule<unknown> => MEDIA[item.medium];
 
 /**
  * The artwork an item is shown as, which is its own tab's: a season is drawn as its show unless

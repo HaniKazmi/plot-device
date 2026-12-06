@@ -341,6 +341,7 @@ const MostReadCategory = ({
       controls={controls}
       title="Most Read"
       option={category}
+      cardScope={category === "series" ? "series" : category === "franchise" ? "franchise" : undefined}
       groups={groupBooksBy(data, category, measure)}
       // Name over figure, a cell a row, as every other list on this tab writes its cards: this band
       // stands Recently Finished's date over its pages beside it, and two footers of two lines end

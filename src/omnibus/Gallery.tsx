@@ -22,6 +22,7 @@ import { usePhone } from "../common/breakpoints";
 import type { OmniItem } from "../common/medium";
 import OmniCardMediaImage from "../app/CardMediaImage";
 import { MIXED_CARD_SIZING, workLabels } from "../app/cardData";
+import { moduleOf } from "../app/media";
 import { MEDIUM_LABEL_HEIGHT } from "../app/MediumLabel";
 import { mediumBand } from "../app/mediumBand";
 import {
@@ -157,8 +158,6 @@ const Gallery = ({ data, measure }: { data: OmniItem[]; measure: Measure }) => {
   const title = categoryTitles[category];
   const byFranchise = per === "franchise" && category !== "franchise";
   const openShelf = (group: ShelfGroup) => setDrilldown({ title: `${title} · ${group.name}`, items: group.all });
-  const openCard = (group: ShelfGroup, card: FinishedCard<ShelfItem>) =>
-    setDrilldown({ title: `${title} · ${group.name} · ${card.item.franchise}`, items: [...card.members] });
 
   // Every shelf's cards, cut once for both layouts, so a shelf and its run of the wall cannot
   // disagree about what stands on it.
@@ -194,7 +193,6 @@ const Gallery = ({ data, measure }: { data: OmniItem[]; measure: Measure }) => {
       // screen and scrolls, as every tab's library does.
       wrap={category === "when"}
       onOpen={openShelf}
-      onOpenCard={(card) => openCard(group, card)}
     />
   ));
   // The wall's pictures in one flow, each carrying the run it stands in for the marker to read. A
@@ -212,7 +210,6 @@ const Gallery = ({ data, measure }: { data: OmniItem[]; measure: Measure }) => {
           <ShelfPicture
             card={card}
             band={band}
-            onOpenCard={(opened) => openCard(group, opened)}
           />
         </Box>
       )),
@@ -292,7 +289,6 @@ const Gallery = ({ data, measure }: { data: OmniItem[]; measure: Measure }) => {
                               key={card.item.key}
                               card={card}
                               band={band}
-                              onOpenCard={(opened) => openCard(group, opened)}
                             />
                           ))}
                         </Box>
@@ -329,6 +325,7 @@ const Gallery = ({ data, measure }: { data: OmniItem[]; measure: Measure }) => {
           content={drilldown.items}
           cardKey={(item) => `${category}-${item.key}`}
           labelComponent={workLabels}
+          initialScopeOf={(item) => moduleOf(item).workScope}
           band={band}
           // One card size for a shelf's mixed shapes, as Recently Finished sizes its run.
           rowSizing={MIXED_CARD_SIZING}
@@ -341,23 +338,22 @@ const Gallery = ({ data, measure }: { data: OmniItem[]; measure: Measure }) => {
 
 /**
  * One picture, shelf or wall: the work's own card at the row's height, a franchise card opening its
- * works rather than the one whose picture fronts it and saying in its corner how many it stands for.
+ * unified franchise scope directly and saying in its corner how many works it stands for.
  */
 const ShelfPicture = ({
   card,
   band,
-  onOpenCard,
 }: {
   card: FinishedCard<ShelfItem>;
   /** Built once by the gallery, which draws a union's worth of these. */
   band: MediaBand<OmniItem>;
-  onOpenCard: (card: FinishedCard<ShelfItem>) => void;
 }) => {
   const grouped = card.members.length > 1;
 
   return (
     <OmniCardMediaImage
       item={card.item}
+      initialScope={grouped ? "franchise" : moduleOf(card.item).workScope}
       lazy
       // A band rather than a footer, so a card here names its medium the way one in the drill-down
       // does. With no words beside or beneath it the card is arranged by nothing, and the picture
@@ -369,7 +365,6 @@ const ShelfPicture = ({
       rowSize={ROW_SIZE}
       sx={AUTO_WIDTH_SX}
       chip={grouped ? { label: format(card.members.length), icon: <Collections /> } : undefined}
-      onOpen={grouped ? () => onOpenCard(card) : undefined}
       openLabel={grouped ? `Open ${card.item.franchise}, ${stated(card.members.length, "works")}` : undefined}
     />
   );
@@ -390,7 +385,6 @@ const Shelf = ({
   band,
   wrap,
   onOpen,
-  onOpenCard,
 }: {
   group: ShelfGroup;
   /** The shelf's works as the cards drawn — one each, or one per franchise. */
@@ -402,7 +396,6 @@ const Shelf = ({
   wrap: boolean;
   /** Takes the shelf rather than closing over it, so the caller can pass its handler unwrapped. */
   onOpen: (group: ShelfGroup) => void;
-  onOpenCard: (card: FinishedCard<ShelfItem>) => void;
 }) => {
   const scheme = useScheme();
   const colour = galleryColour(group.name, category, scheme);
@@ -411,7 +404,6 @@ const Shelf = ({
       key={card.item.key}
       card={card}
       band={band}
-      onOpenCard={onOpenCard}
     />
   ));
 

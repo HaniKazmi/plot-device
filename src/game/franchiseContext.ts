@@ -10,16 +10,15 @@ import type { VideoGame } from "./types";
  */
 export const gameFranchise = (game: VideoGame) => game.franchise;
 
-const { FranchiseContext, useFranchiseItems } = createFranchiseContext<VideoGame>();
+const {
+  FranchiseContext,
+  buildSiblingIndex: buildGameSiblingIndex,
+  useFranchiseItems: useFranchiseGames,
+  useSeriesItems: useSeriesGames,
+} = createFranchiseContext<VideoGame>(gameFranchise, (game) => game.series);
 
 /** Franchise siblings for the card strip, provided by the tab that already holds the data. */
-export { FranchiseContext };
-
-/**
- * The games sharing this game's franchise, itself included, or the game alone — which is the
- * answer for an unaffiliated game and for a card rendered with no index above it.
- */
-export const useFranchiseGames = (game: VideoGame) => useFranchiseItems(game, gameFranchise);
+export { FranchiseContext, buildGameSiblingIndex, useFranchiseGames, useSeriesGames };
 
 /**
  * What this game's franchise strip draws from — the union across the four media once they are all

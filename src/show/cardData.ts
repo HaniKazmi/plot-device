@@ -1,53 +1,40 @@
-import { formatDateRange, type YearMonthDay } from "../common/date";
+import { formatDateRange, YearMonthDay } from "../common/date";
+import {
+  buildSameMediumFranchise,
+  hasDistinctArt,
+  orderSeriesEntries,
+  seriesIdentifier,
+  type CardEntryDescriptor,
+  type CardFallbackHierarchy,
+  type CardSeriesDescriptor,
+} from "../common/cardHierarchy";
 import { FRANCHISE_KEY } from "../common/filterSchema";
+import { byDate, type FinishedFold } from "../common/finishedData";
 import { ledgerParts, linked } from "../common/ledgerRow";
-import type { LedgerRow, PanelSubtitlePart } from "../common/Card";
-import type { StripSpan } from "../common/timelineStripData";
-import type { FranchiseEntry } from "../common/franchiseUnion";
+import type { CardStat, LedgerRow, PanelSubtitlePart } from "../common/Card";
 import { spanUntil } from "../common/medium";
 import type { ReactNode } from "react";
-import { certificateToColour, franchiseToColour, genreToColour, mediumFills, type Scheme } from "../utils/types";
-import { lastWatchedSeason } from "./statsData";
-import { finishedKey, type FinishedItem, type FinishedSplit } from "../common/finishedData";
-import { networkToColour, seasonArtwork, type Season, type Show } from "./types";
+import { certificateToColour, franchiseToColour, genreToColour, statusToColour, type Scheme } from "../utils/types";
 import "../utils/arrayUtils";
+import "../utils/mapUtils";
+import { format } from "../utils/mathUtils";
+import {
+  asWork,
+  daysWatching,
+  networkToColour,
+  seasonEntry,
+  seasonHours,
+  seasonKey,
+  showSubject,
+  spanKey,
+  type Season,
+} from "./types";
 
-interface SeasonSpan extends StripSpan {
-  season: Season;
-}
+export const SHOW_EPOCH = YearMonthDay.get(2008, 1, 1);
 
-/**
- * The strip key carries the show's name as well as the season number, because a franchise strip
- * draws several shows' seasons side by side and every one of them has an S1.
- */
-export const spanKey = (season: Season) => `${season.show.name}-S${season.s}`;
+export const showSeriesId = (name: string) => seriesIdentifier("show", name);
 
-/**
- * The same pair under the medium's name, which is what identifies a season among the union of the
- * four libraries: the key the Omnibus keys the season's row on, and the one a franchise strip
- * draws it under, so the two cannot come to disagree.
- */
-export const seasonKey = (season: Season) => `show-${spanKey(season)}`;
-
-/**
- * What a show's card looks for on a franchise strip. The strip's entries are seasons, and the card
- * is the show's, so every season of it answers the show rather than itself.
- */
-export const showSubject = (show: Show) => `show-${show.name}`;
-
-/**
- * Every season of every show given, as spans for `buildStrip`. A season still being watched runs
- * to `today`, which is what an open bar on the full timeline means too.
- */
-export const seasonSpans = (shows: Show[], today: YearMonthDay): SeasonSpan[] =>
-  shows
-    .flatMap((show) => show.s)
-    .map((season) => ({
-      key: spanKey(season),
-      start: season.startDate,
-      end: season.endDate ?? today,
-      season,
-    }));
+export { asWork, seasonEntry, seasonKey, showSubject, spanKey };
 
 /**
  * How a show is named wherever it is promoted: the network it's on — the venue first, as every
@@ -56,135 +43,210 @@ export const seasonSpans = (shows: Show[], today: YearMonthDay): SeasonSpan[] =>
  * Shared rather than assembled at each site, so the hero, the hover card and the Omnibus's Now
  * card cannot come to name one show two ways.
  */
-export const showSubtitle = (show: Show, scheme: Scheme): PanelSubtitlePart[] => [
+export const showSubtitle = (season: Season, scheme: Scheme): PanelSubtitlePart[] => [
   // The network's own fill where its table holds one; most of the column's long tail has none.
-  { text: show.network, swatch: networkToColour(show, scheme) || undefined },
-  { text: show.genre, swatch: genreToColour(show.genre, scheme) },
+  { text: season.network, swatch: networkToColour(season, scheme) || undefined },
+  { text: season.genre, swatch: genreToColour(season.genre, scheme) },
 ];
 
 /**
- * The facts that are not figures.
- *
- * A row carries a swatch exactly where the app speaks that field's colour somewhere else — the
- * certificate shares the games tab's map, the genre the vocabulary Movies shares, the network its own
- * table where it has an entry. Status has a colour too and is already a filled tile above, so
- * repeating it here would say it twice.
+ * The figures a Season card leads with: this season's own episodes, hours, days, and the show's
+ * status tile. Hours and days are dropped where the sheet cannot support them.
  */
-export const showRows = (show: Show, scheme: Scheme): LedgerRow[] => {
-  const lastWatched = lastWatchedSeason(show);
+export const seasonStats = (season: Season, today: YearMonthDay, scheme: Scheme): CardStat[] => {
+  const days = daysWatching(season, today);
+  return [
+    { label: "Episodes", value: season.e },
+    ...(season.minutes ? [{ label: "Hours", value: seasonHours(season.minutes) }] : []),
+    ...(days !== undefined ? [{ label: season.endDate ? "Days" : "Days In", value: days }] : []),
+    { label: "Status", value: season.status, colour: statusToColour(season, scheme) },
+  ];
+};
+
+/**
+ * The ledger rows of a Season detail card: this season's own identity, dates and episode length,
+ * and the show's shared metadata.
+ */
+export const seasonRows = (season: Season, scheme: Scheme): LedgerRow[] => {
   const rows: LedgerRow[] = [
-    { label: "Watched", value: formatDateRange(show.startDate, show.endDate) },
-    // The season the hero would name for this show, not the last one listed: a show whose newest
-    // season the sheet has not dated yet was last watched in the one before it, and a ledger
-    // disagreeing with the hero above it about that is two answers to one question. Its own
-    // number, not its position — the sheet lists only the seasons watched, so a show picked up at
-    // S5 holds fewer entries than its numbering.
-    { label: "Last Watched", value: `S${lastWatched.s}E${lastWatched.e}` },
-    // The primary genre leads and the rest follow it, which is the order the sheet holds them in
-    // and the order the charts group by.
+    { label: "Season", value: season.subtitle ? `S${season.s} · ${season.subtitle}` : `S${season.s}` },
+    { label: "Watched", value: formatDateRange(season.startDate, season.endDate) },
     {
       label: "Genre",
       // The primary genre alone is what the tab narrows by, so it leads to its layer and the rest
       // stand as words.
-      ...ledgerParts([{ text: show.genre, category: "genre" }, ...show.otherGenres.map((text) => ({ text }))]),
-      swatch: genreToColour(show.genre, scheme),
+      ...ledgerParts([{ text: season.genre, category: "genre" }, ...season.otherGenres.map((text) => ({ text }))]),
+      swatch: genreToColour(season.genre, scheme),
     },
     {
       label: "Network",
-      ...linked("network", show.network),
-      swatch: networkToColour(show, scheme) || undefined,
+      ...linked("network", season.network),
+      swatch: networkToColour(season, scheme) || undefined,
     },
     {
       label: "BBFC",
-      ...linked("certificate", show.certificate),
-      swatch: certificateToColour(show.certificate, scheme),
+      ...linked("certificate", season.certificate),
+      swatch: certificateToColour(season.certificate, scheme),
     },
   ];
 
-  // The runtime of the most recent season's episodes — where the seasons disagree, the latest is
-  // the one a reader deciding whether to start tonight is asking about. The latest *with* a
-  // runtime: an open season the sheet has no length for yet is exactly the one the hero names,
-  // and its card would otherwise lose the row its three earlier seasons all carry.
-  const episodeLength = show.s.findLast((season) => season.episodeLength)?.episodeLength;
-  if (episodeLength) rows.push({ label: "Episode", value: `${episodeLength} min` });
+  if (season.episodeLength) rows.push({ label: "Episode", value: `${season.episodeLength} min` });
 
-  // Every show stands in a franchise, a standalone in one of its own name, and the row is the way to its
-  // page either way. Unknown franchises fall through to an empty colour, which is no swatch
+  // Every show stands in a franchise, a standalone in one of its own name, and the row is the way
+  // to its page either way. Unknown franchises fall through to an empty colour, which is no swatch
   // rather than a black one — the table names the couple of dozen the app draws.
   rows.push({
     label: "Franchise",
-    ...linked(FRANCHISE_KEY, show.franchise),
-    swatch: franchiseToColour(show, scheme) || undefined,
+    ...linked(FRANCHISE_KEY, season.franchise),
+    swatch: franchiseToColour(season, scheme) || undefined,
   });
 
   return rows;
 };
 
 /**
- * A season in a franchise strip's vocabulary. Every season answers its show as its subject, so a
- * card's own show is every one of its seasons and a sibling show's are context. One mapper for the
- * tab's own index and the union, so the two cannot draw the same season two ways.
+ * The library wall's folding unit: folds seasons of the same show that share the same poster into
+ * one card (defaulting to folded so identical posters do not repeat), while leaving custom-artwork
+ * anthology seasons as separate cards. Visual poster walls distinguish cards by artwork, whereas
+ * named aggregations (`groupShowsBy`, `showSpans`) group by show title alone so anthology entries
+ * sharing one sheet Title do not produce duplicate identically-named rows.
  */
-export const seasonEntry = (season: Season, today: YearMonthDay, hoverCard: () => ReactNode): FranchiseEntry => ({
+export const SHOW_UNIT: FinishedFold<Season> = {
+  labels: ["Seasons", "Shows"],
+  of: (season) => `${season.name}\0${season.artwork}`,
+  labelOf: (season) => season.name,
+  defaultFolded: true,
+  scope: "series",
+};
+
+export const seasonEntryDescriptor = (season: Season, today: YearMonthDay): CardEntryDescriptor => ({
   key: seasonKey(season),
-  subject: showSubject(season.show),
-  franchise: season.show.franchise,
+  subject: showSubject(season),
+  workKey: season.name,
   medium: "show",
-  fill: mediumFills.show,
-  label: `${season.show.name} S${season.s}`,
+  shape: "poster",
+  franchise: season.franchise,
+  seriesId: showSeriesId(season.name),
+  seriesTitle: season.name,
+  seriesNumber: season.s,
+  badge: `S${season.s}`,
+  title: `${season.name} S${season.s}`,
+  rowTitle: season.subtitle ? `Season ${season.s} · ${season.subtitle}` : `Season ${season.s}`,
+  rowSubtitle: formatDateRange(season.startDate, season.endDate),
+  primaryFigure: `${format(season.e)} ${season.e === 1 ? "ep" : "eps"}`,
+  secondaryFigure: season.minutes ? `${format(seasonHours(season.minutes))} hrs` : undefined,
+  open: !season.endDate,
+  artwork: season.artwork,
+  workArtwork: season.showArtwork,
   ...spanUntil(season, today),
-  hoverCard,
+  epoch: SHOW_EPOCH,
+  stats: (scheme) => seasonStats(season, today, scheme),
+  rows: (scheme) => seasonRows(season, scheme),
 });
 
-/**
- * A card in the tab's library: a whole show, or one season of it under the Seasons count.
- *
- * A wrapper rather than the model itself, because a season carries no name, franchise or artwork
- * of its own for the wall to sort and shelve it by, and both counts have to be one type for the
- * one wall to hold either.
- */
-export interface ShowShelfItem extends FinishedItem {
-  /** The show's, carried so the genre shelf every tab shares reads it as it reads any other wall. */
-  genre: string;
-  show: Show;
-  season?: Season;
-}
+export const showSeriesStats = (seasons: readonly Season[], scheme: Scheme): CardStat[] => {
+  const latest = seasons[seasons.length - 1];
+  const episodes = seasons.map((s) => s.e).sum();
+  const minutes = seasons.map((s) => s.minutes).sum();
 
-/** A show as the library's card for the whole of it, standing where the show's own dates put it. */
-export const showShelfItem = (show: Show): ShowShelfItem => ({
-  name: show.name,
-  franchise: show.franchise,
-  genre: show.genre,
-  artwork: show.artwork,
-  startDate: show.startDate,
-  endDate: show.endDate,
-  show,
-});
+  return [
+    { label: seasons.length === 1 ? "Season" : "Seasons", value: seasons.length },
+    { label: "Episodes", value: episodes },
+    ...(minutes ? [{ label: "Hours", value: seasonHours(minutes) }] : []),
+    { label: "Status", value: latest.status, colour: statusToColour(latest, scheme) },
+  ];
+};
 
-/**
- * A show's seasons as the library's cards, each on its own dates and wearing its own picture, so a
- * season stands on the shelf of the year it finished and one left open stands under In progress —
- * the same column that puts it under Currently Watching. Named and shelved as its show, so the
- * Franchise order shelves a season with its franchise, in the order the seasons were watched.
- *
- * `inScope` is the page's year scope read per season: the show filter keeps a show with any season
- * in the year, and every season of it drawn would put a show's other years on a wall scoped to one.
- */
-export const seasonShelfItems = (item: ShowShelfItem, inScope?: (season: Season) => boolean): ShowShelfItem[] =>
-  (inScope ? item.show.s.filter(inScope) : item.show.s).map((season) => ({
-    ...item,
-    artwork: seasonArtwork(season),
-    startDate: season.startDate,
-    endDate: season.endDate,
-    season,
-  }));
+export const showSeriesRows = (seasons: readonly Season[], scheme: Scheme): LedgerRow[] => {
+  const ordered = seasons.toSorted((a, b) => byDate(a.startDate, b.startDate) || a.s - b.s);
+  const latest = ordered[ordered.length - 1];
+  const firstStart = ordered[0].startDate;
+  const anyOpen = ordered.some((s) => !s.endDate);
+  const lastEnd = anyOpen
+    ? undefined
+    : ordered.reduce<YearMonthDay>((max, s) => (s.endDate && s.endDate > max ? s.endDate : max), firstStart);
+  const networks = [...new Set(ordered.map((s) => s.network).filter(Boolean))];
 
-/** Every season of a show shares its name, so a season card is keyed as the union keys its row. */
-export const shelfKey = (item: ShowShelfItem) => (item.season ? seasonKey(item.season) : finishedKey(item));
+  const rows: LedgerRow[] = [
+    { label: "Watched", value: formatDateRange(firstStart, lastEnd) },
+    {
+      label: "Genre",
+      ...ledgerParts([{ text: latest.genre, category: "genre" }, ...latest.otherGenres.map((text) => ({ text }))]),
+      swatch: genreToColour(latest.genre, scheme),
+    },
+    {
+      label: "Network",
+      ...ledgerParts(networks.map((text) => ({ text, category: "network" }))),
+      swatch: networks.length === 1 ? networkToColour(latest, scheme) || undefined : undefined,
+    },
+    {
+      label: "BBFC",
+      ...linked("certificate", latest.certificate),
+      swatch: certificateToColour(latest.certificate, scheme),
+    },
+  ];
 
-/** The library's second count: one card per season inside the year scope, where the page counts in shows. */
-export const seasonSplit = (inScope?: (season: Season) => boolean): FinishedSplit<ShowShelfItem> => ({
-  labels: ["Shows", "Seasons"],
-  parts: (item) => seasonShelfItems(item, inScope),
-  noun: "seasons",
-});
+  if (latest.episodeLength) rows.push({ label: "Episode", value: `${latest.episodeLength} min` });
+
+  rows.push({
+    label: "Franchise",
+    ...linked(FRANCHISE_KEY, latest.franchise),
+    swatch: franchiseToColour(latest, scheme) || undefined,
+  });
+
+  return rows;
+};
+
+export const showSeriesDescriptor = (seasons: readonly Season[], today: YearMonthDay): CardSeriesDescriptor => {
+  const sortedSeasons = seasons.toSorted((a, b) => a.s - b.s || byDate(a.startDate, b.startDate));
+  const entries = orderSeriesEntries(sortedSeasons.map((s) => seasonEntryDescriptor(s, today)));
+  const latest = sortedSeasons[sortedSeasons.length - 1];
+
+  return {
+    id: showSeriesId(latest.name),
+    medium: "show",
+    shape: "poster",
+    franchise: latest.franchise,
+    title: latest.name,
+    kindLabel: "Show",
+    entriesHeading: "Seasons",
+    collapsesToWork: true,
+    unitLabel: `${entries.length} ${entries.length === 1 ? "season" : "seasons"}`,
+    artwork: latest.showArtwork || latest.artwork,
+    distinctArt: hasDistinctArt(entries),
+    entries,
+    subjectKeys: new Set(entries.map((entry) => entry.key)),
+    epoch: SHOW_EPOCH,
+    stats: (scheme) => showSeriesStats(sortedSeasons, scheme),
+    rows: (scheme) => showSeriesRows(sortedSeasons, scheme),
+  };
+};
+
+export const showFallbackHierarchy = (
+  season: Season,
+  own: readonly Season[],
+  today: YearMonthDay,
+  hoverCard: (s: Season) => ReactNode,
+): CardFallbackHierarchy => {
+  const byShow = new Map<string, Season[]>();
+  for (const s of own) byShow.setIfAbsent(s.name, []).push(s);
+
+  const entry = seasonEntryDescriptor(season, today);
+  const allSeries = [...byShow.values()]
+    .filter((group) => group.length > 1)
+    .map((group) => showSeriesDescriptor(group, today));
+  const series = allSeries.find((s) => s.id === entry.seriesId);
+  const allEntries = own.map((s) => seasonEntryDescriptor(s, today));
+  const totalHours = own.map((s) => s.minutes).sum() / 60;
+  const franchise =
+    own.length > 1
+      ? buildSameMediumFranchise(season.franchise, allEntries, allSeries, SHOW_EPOCH, totalHours)
+      : undefined;
+
+  return {
+    entry,
+    series,
+    franchise,
+    stripEntries: own.length > 1 ? own.map((s) => seasonEntry(s, today, () => hoverCard(s))) : undefined,
+  };
+};

@@ -7,7 +7,7 @@ import { showSubject } from "../../src/show/cardData";
 import { book } from "../fixtures/books";
 import { library } from "../fixtures/library";
 import { movie } from "../fixtures/movies";
-import { season, show } from "../fixtures/shows";
+import { season, showSeasons } from "../fixtures/shows";
 import { videoGame } from "../fixtures/gameRows";
 
 const TODAY = YearMonthDay.get(2025, 12, 31);
@@ -25,14 +25,18 @@ const hoverCards = () => {
 describe("buildFranchiseUnion", () => {
   it("groups every medium's entries under the raw franchise column", () => {
     const { factory } = hoverCards();
-    const parent = show({ name: "Star Trek: Picard", franchise: "Star Trek" });
-    parent.s = [season(parent, { startDate: YearMonthDay.get(2020, 1, 23), endDate: YearMonthDay.get(2020, 4, 1) })];
+    const picard = season({
+      name: "Star Trek: Picard",
+      franchise: "Star Trek",
+      startDate: YearMonthDay.get(2020, 1, 23),
+      endDate: YearMonthDay.get(2020, 4, 1),
+    });
 
     const union = buildFranchiseUnion(
       toOmniItems(
         library({
           game: [videoGame({ name: "Star Trek Online", franchise: "Star Trek" })],
-          show: [parent],
+          show: [picard],
           movie: [movie({ name: "Star Trek", franchise: "Star Trek" })],
           book: [book({ name: "Dune", franchise: "Dune" })],
         }),
@@ -63,14 +67,15 @@ describe("buildFranchiseUnion", () => {
 
   it("makes every season of a show answer the show as its subject, under its own key", () => {
     const { factory } = hoverCards();
-    const parent = show({ name: "Severance", franchise: "Severance" });
-    // One at a time: the fixture numbers a season from the seasons its show already holds.
-    parent.s = [season(parent, { startDate: YearMonthDay.get(2022, 2, 18), endDate: YearMonthDay.get(2022, 4, 8) })];
-    parent.s.push(season(parent, { startDate: YearMonthDay.get(2025, 1, 17), endDate: YearMonthDay.get(2025, 3, 21) }));
+    const seasons = showSeasons(
+      { name: "Severance", franchise: "Severance" },
+      { startDate: YearMonthDay.get(2022, 2, 18), endDate: YearMonthDay.get(2022, 4, 8) },
+      { startDate: YearMonthDay.get(2025, 1, 17), endDate: YearMonthDay.get(2025, 3, 21) },
+    );
 
-    const entries = buildFranchiseUnion(toOmniItems(library({ show: [parent] })), TODAY, factory).get("Severance")!;
+    const entries = buildFranchiseUnion(toOmniItems(library({ show: seasons })), TODAY, factory).get("Severance")!;
 
-    expect(entries.map((entry) => entry.subject)).toEqual([showSubject(parent), showSubject(parent)]);
+    expect(entries.map((entry) => entry.subject)).toEqual([showSubject(seasons[0]), showSubject(seasons[1])]);
     expect(new Set(entries.map((entry) => entry.key)).size).toBe(2);
     expect(entries.map((entry) => entry.label)).toEqual(["Severance S1", "Severance S2"]);
   });

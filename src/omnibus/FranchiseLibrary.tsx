@@ -1,7 +1,7 @@
-import { PhotoLibrary } from "@mui/icons-material";
+import { Collections, PhotoLibrary } from "@mui/icons-material";
 import { Box, Card, CardContent, Stack, Typography } from "@mui/material";
 import { useState } from "react";
-import { byDate, type FinishedDensity, type FinishedLayout } from "../common/finishedData";
+import { byDate, cardsOf, type FinishedCard, type FinishedDensity, type FinishedLayout } from "../common/finishedData";
 import { CURRENT_PLAINDATE } from "../common/date";
 import { DrilldownDialog } from "../common/DrilldownDialog";
 import { Filmstrip } from "../common/Filmstrip";
@@ -15,14 +15,16 @@ import { all, stated } from "../common/population";
 import { segments } from "../common/segments";
 import { MUTED_FIGURE_SX } from "../common/typography";
 import { useScheme } from "../common/useScheme";
+import { format } from "../utils/mathUtils";
 import OmniCardMediaImage from "../app/CardMediaImage";
-import { MIXED_CARD_SIZING, workLabels } from "../app/cardData";
+import { MIXED_CARD_SIZING } from "../app/cardData";
 import { MEDIUM_LABEL_HEIGHT } from "../app/MediumLabel";
 import { MediumDot } from "../app/MediaCounts";
 import { mediumBand } from "../app/mediumBand";
 import type { ShelfItem } from "../app/galleryData";
 import { mediumUnit } from "../utils/types";
-import { franchiseShelves, newestFirst, SHELVINGS, type FranchiseShelf } from "./franchiseData";
+import { franchiseShelves, newestFirst, posterGroup, SHELVINGS, type FranchiseShelf } from "./franchiseData";
+import { omniLabels } from "./cardData";
 import "../utils/arrayUtils";
 import { CARD_LIST } from "../common/cardStep";
 
@@ -36,14 +38,14 @@ const LAYOUTS = segments<FinishedLayout>(["Shelves", "Wall"]);
 const DENSITIES = segments<FinishedDensity>(["Compact", "Large", "Full"]);
 const PICTURE_HEIGHTS: Record<FinishedDensity, number> = { Compact: 100, Large: 150, Full: 240 };
 
-/** The order a shelf's works stand in. */
+/** The order a shelf's entries stand in. */
 const ORDERS = ["shelf", "oldest", "newest"] as const;
 type Order = (typeof ORDERS)[number];
 const ORDER_LABELS: Record<Order, string> = { shelf: "Series order", oldest: "Oldest first", newest: "Newest first" };
 
 /**
- * A shelf's works in the order asked for: as shelved — a series by its own numbers, any other shelf
- * by when its works were begun — or by when each was last met, either way round.
+ * A shelf's entries in the order asked for: as shelved — a series by its own numbers, any other
+ * shelf by when its entries were begun — or by when each was last met, either way round.
  */
 const ordered = (items: ShelfItem[], order: Order) =>
   order === "shelf"
@@ -52,7 +54,7 @@ const ordered = (items: ShelfItem[], order: Order) =>
       ? newestFirst(items)
       : items.toSorted((a, b) => byDate(a.metDate, b.metDate));
 
-/** What a shelf says of itself beside its name: how many works, over which years, and how it scored. */
+/** What a shelf says of itself beside its name: how many entries, over which years, and how it scored. */
 const shelfFacts = (shelf: FranchiseShelf) => {
   const years = shelf.items.map((item) => item.metDate.year);
   const first = Math.min(...years);
@@ -62,7 +64,7 @@ const shelfFacts = (shelf: FranchiseShelf) => {
     // A shelf of one medium counts in that medium's own word, so a show's line reads in seasons.
     shelf.medium
       ? mediumUnit(shelf.medium, shelf.items.length)
-      : stated(shelf.items.length, shelf.items.length === 1 ? "work" : "works"),
+      : stated(shelf.items.length, shelf.items.length === 1 ? "entry" : "entries"),
     first === last ? String(first) : `${first}–${String(last).slice(2)}`,
     scored.length ? `avg ${(scored.sum() / scored.length).toFixed(1)}` : "",
   ]
@@ -70,16 +72,6 @@ const shelfFacts = (shelf: FranchiseShelf) => {
     .join(" · ");
 };
 
-/**
- * The franchise's works on shelves, every work the reader met with a picture, and a series in its
- * own order.
- *
- * Shelved by series it reads as the franchise is made: each numbered line of two or more works on
- * a shelf of its own — a show's seasons are its line — in the order they were met, and every
- * standalone work together at the foot. By medium or by year it is the gallery's own reading of
- * the same works. The controls are the tabs' own library's: shelves scrolled sideways or a wall
- * wrapped down the page, three sizes of picture, and the order a shelf stands in.
- */
 const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
   const scheme = useScheme();
   const band = mediumBand(scheme);
@@ -87,22 +79,39 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
   const [order, orderPicker] = useSelectBox(ORDERS, "shelf", "Order", (option) => ORDER_LABELS[option]);
   const [layout, setLayout] = useState<FinishedLayout>("Shelves");
   const [density, setDensity] = useState<FinishedDensity>("Large");
-  // The shelf by key rather than as it stood when pressed, so the order and the shelving reach the
-  // dialog while it is open.
-  const [openedKey, setOpenedKey] = useState<string | null>(null);
+  // The shelf by key rather than as it stood when pressed, so changes to order and shelving reach
+  // the dialog while it is open.
+  const [openedShelfKey, setOpenedShelfKey] = useState<string | null>(null);
   // Shelved apart from ordered, so changing the order rearranges the shelves without building them again.
   const shelved = franchiseShelves(items, shelving, CURRENT_PLAINDATE);
-  const shelves = shelved.map((shelf) => ({ ...shelf, items: ordered(shelf.items, order) }));
-  const works = shelves.reduce((sum, shelf) => sum + shelf.items.length, 0);
+  const foldPosters = shelving !== "series";
+  const shelves = shelved.map((shelf) => {
+    const orderedItems = ordered(shelf.items, order);
+    return {
+      ...shelf,
+      items: orderedItems,
+      cards: cardsOf(orderedItems, foldPosters ? posterGroup : undefined),
+    };
+  });
+  const showSeasonCounts = new Map<string, number>();
+  for (const shelf of shelves) {
+    for (const item of shelf.items) {
+      if (item.medium === "show") {
+        showSeasonCounts.set(item.name, (showSeasonCounts.get(item.name) ?? 0) + 1);
+      }
+    }
+  }
+  const entries = shelves.reduce((sum, shelf) => sum + shelf.items.length, 0);
   const height = PICTURE_HEIGHTS[density];
-  const opened = shelves.find((shelf) => shelf.key === openedKey);
+
+  const openedShelf = openedShelfKey ? shelves.find((shelf) => shelf.key === openedShelfKey) : undefined;
 
   return (
     <Card>
       <SectionHeader
         icon={<PhotoLibrary />}
         title="Library"
-        count={`${stated(works, works === 1 ? "work" : "works")} on ${stated(shelves.length, shelves.length === 1 ? "shelf" : "shelves")}`}
+        count={`${stated(entries, entries === 1 ? "entry" : "entries")} on ${stated(shelves.length, shelves.length === 1 ? "shelf" : "shelves")}`}
         action={
           <>
             {shelvingPicker}
@@ -131,12 +140,13 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
             sx={WALL_SX}
           >
             {shelves.flatMap((shelf) =>
-              shelf.items.map((item) => (
+              shelf.cards.map((card) => (
                 <Picture
-                  key={`${shelf.key}-${item.key}`}
-                  item={item}
+                  key={`${shelf.key}-${card.item.key}`}
+                  card={card}
                   band={band}
                   height={height}
+                  showSeasonCounts={showSeasonCounts}
                 />
               )),
             )}
@@ -147,21 +157,23 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
               <Shelf
                 key={shelf.key}
                 shelf={shelf}
+                cards={shelf.cards}
                 band={band}
                 height={height}
-                onOpen={() => setOpenedKey(shelf.key)}
+                showSeasonCounts={showSeasonCounts}
+                onOpen={() => setOpenedShelfKey(shelf.key)}
               />
             ))}
           </Stack>
         )}
       </CardContent>
-      {opened && (
+      {openedShelf && (
         <DrilldownDialog
-          title={opened.name}
-          onClose={() => setOpenedKey(null)}
-          content={opened.items}
+          title={openedShelf.name}
+          onClose={() => setOpenedShelfKey(null)}
+          content={openedShelf.items}
           cardKey={(item) => `shelf-${item.key}`}
-          labelComponent={workLabels}
+          labelComponent={omniLabels}
           band={band}
           rowSizing={MIXED_CARD_SIZING}
           MediaComponent={OmniCardMediaImage}
@@ -177,22 +189,27 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
  */
 const Shelf = ({
   shelf,
+  cards,
   band,
   height,
+  showSeasonCounts,
   onOpen,
 }: {
   shelf: FranchiseShelf;
+  cards: FinishedCard<ShelfItem>[];
   band: MediaBand<OmniItem>;
   height: number;
+  showSeasonCounts: ReadonlyMap<string, number>;
   onOpen: () => void;
 }) => {
   const scheme = useScheme();
-  const pictures = shelf.items.slice(0, PICTURES_SHOWN).map((item) => (
+  const pictures = cards.slice(0, PICTURES_SHOWN).map((card) => (
     <Picture
-      key={item.key}
-      item={item}
+      key={card.item.key}
+      card={card}
       band={band}
       height={height}
+      showSeasonCounts={showSeasonCounts}
     />
   ));
 
@@ -221,7 +238,7 @@ const Shelf = ({
         >
           {shelfFacts(shelf)}
         </Typography>
-        {shelf.items.length > PICTURES_SHOWN && (
+        {cards.length > PICTURES_SHOWN && (
           <CutButton
             label={all(shelf.items.length)}
             onClick={onOpen}
@@ -234,18 +251,41 @@ const Shelf = ({
 };
 
 /**
- * One work at the row's height and its own width, its medium named as the gallery's are: the card
- * stands at the picture's height and the band's, and the band takes them from whichever edge the
- * shape can spare.
+ * One card at the row's height and its own width, its medium named as the gallery's are. A card
+ * folding several entries with the same poster carries a count badge and opens their drilldown.
  */
-const Picture = ({ item, band, height }: { item: ShelfItem; band: MediaBand<OmniItem>; height: number }) => (
-  <OmniCardMediaImage
-    item={item}
-    lazy
-    mediaBand={{ node: band.render(item), height: band.height }}
-    rowSize={{ height: height + band.height, footerHeight: 0 }}
-    sx={{ width: "auto" }}
-  />
-);
+const Picture = ({
+  card,
+  band,
+  height,
+  showSeasonCounts,
+}: {
+  card: FinishedCard<ShelfItem>;
+  band: MediaBand<OmniItem>;
+  height: number;
+  showSeasonCounts: ReadonlyMap<string, number>;
+}) => {
+  const grouped = card.members.length > 1;
+  const seasonBadge =
+    !grouped &&
+    card.item.medium === "show" &&
+    card.item.seriesNumber !== undefined &&
+    (showSeasonCounts.get(card.item.name) ?? 0) > 1
+      ? { label: `S${card.item.seriesNumber}` }
+      : undefined;
+
+  return (
+    <OmniCardMediaImage
+      item={card.item}
+      initialScope={grouped ? "series" : undefined}
+      lazy
+      mediaBand={{ node: band.render(card.item), height: band.height }}
+      rowSize={{ height: height + band.height, footerHeight: 0 }}
+      sx={{ width: "auto" }}
+      chip={grouped ? { label: format(card.members.length), icon: <Collections /> } : seasonBadge}
+      openLabel={grouped ? `Open ${card.item.name}, ${stated(card.members.length, "entries")}` : undefined}
+    />
+  );
+};
 
 export default FranchiseLibrary;

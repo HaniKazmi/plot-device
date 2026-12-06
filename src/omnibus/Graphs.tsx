@@ -1,5 +1,6 @@
 import { memo, useDeferredValue } from "react";
 import { Card, CardContent, Stack } from "@mui/material";
+import { CURRENT_PLAINDATE } from "../common/date";
 import { ChartPair, Section } from "../common/SectionRail";
 import { PageRail } from "../app/PageRail";
 import { NothingMatches } from "../common/NothingMatches";
@@ -14,6 +15,8 @@ import Timeline from "./Timeline";
 import type { TimelineLayout } from "../common/TimelineSection";
 import { galleryItems } from "../app/galleryData";
 import GenreBridge from "./GenreBridge";
+import OnThisDay from "./OnThisDay";
+import { calendarDayOf, onThisDay } from "./onThisDayData";
 import RecentlyFinished from "./RecentlyFinished";
 import { genreBridge } from "./genreBridgeData";
 import Stats from "./Stats";
@@ -37,11 +40,13 @@ const SuspenseBlock = ({
   library,
   filteredData,
   upToData,
+  fieldData,
   filterState,
 }: {
   library: Library;
   filteredData: OmniItem[];
   upToData: OmniItem[];
+  fieldData: OmniItem[];
   filterState: FilterState;
 }) => (
   <FranchiseProviders library={library}>
@@ -49,6 +54,7 @@ const SuspenseBlock = ({
       library={library}
       data={filteredData}
       upTo={upToData}
+      fieldData={fieldData}
       filterState={filterState}
     />
   </FranchiseProviders>
@@ -59,17 +65,20 @@ const Graphs = memo(
     library,
     data,
     upTo,
+    fieldData,
     filterState,
   }: {
     library: Library;
     data: OmniItem[];
     upTo: OmniItem[];
+    fieldData: OmniItem[];
     filterState: FilterState;
   }) => {
     // The charts and the browse surfaces re-render at lower priority, so a filter toggle answers
     // at once on a page composing four libraries; the bands above them read the fresh array, the
     // way every other tab splits the two.
     const deferredData = useDeferredValue(data, []);
+    const deferredFieldData = useDeferredValue(fieldData, []);
     const { active: nothing } = useNothingMatches();
     // Answered once for the page: it decides both whether the Now band is rendered and whether the
     // rail offers a chip pointing at it, and two derivations of one test are two that can differ.
@@ -81,6 +90,13 @@ const Graphs = memo(
     // offer a shelf with nothing on it.
     const shelved = galleryItems(deferredData);
     const finished = recentlyFinished(deferredData);
+    const scope = { yearType: filterState.yearType, yearTo: filterState.yearTo };
+    // Gated on today's matches so an empty day stays off the page and off the rail; stepping away
+    // inside `OnThisDay` keeps the card mounted even if the stepped day has nothing. Fed `fieldData`
+    // rather than `data` so `onThisDay` evaluates `scope` per event/active year rather than dropping
+    // ongoing and cross-year works by their single attribution year.
+    const hasToday =
+      onThisDay(deferredFieldData, calendarDayOf(CURRENT_PLAINDATE), CURRENT_PLAINDATE, scope).everything.length > 0;
     // The timeline, the charts, the yearbook and the franchises each draw something from any row.
     const drawn = deferredData.length > 0;
 
@@ -95,6 +111,7 @@ const Graphs = memo(
             franchises: drawn,
             library: shelved.length > 0,
             finished: finished.length > 0,
+            onThisDay: hasToday,
             genres: bridge.length > 0,
           })}
           count={data.length}
@@ -136,6 +153,15 @@ const Graphs = memo(
         {finished.length > 0 && (
           <Section id={OMNIBUS_SECTIONS.finished}>
             <RecentlyFinished items={finished} />
+          </Section>
+        )}
+        {hasToday && (
+          <Section id={OMNIBUS_SECTIONS.onThisDay}>
+            <OnThisDay
+              items={deferredFieldData}
+              today={CURRENT_PLAINDATE}
+              scope={scope}
+            />
           </Section>
         )}
         {/* Side by side from `md`: how much each year held beside what each genre is made of,

@@ -17,9 +17,10 @@ import { createContext, useContext } from "react";
 interface HoverCardHold {
   hold: () => void;
   release: () => void;
+  dismiss: () => void;
 }
 
-const NO_HOLD: HoverCardHold = { hold: () => {}, release: () => {} };
+const NO_HOLD: HoverCardHold = { hold: () => {}, release: () => {}, dismiss: () => {} };
 export const HoverCardHoldContext = createContext<HoverCardHold>(NO_HOLD);
 
 /** For a card that opens a layer of its own: see above. */

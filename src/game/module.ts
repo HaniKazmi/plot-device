@@ -1,10 +1,9 @@
 import { credits, spanUntil, type MediumModule, type OmniItem } from "../common/medium";
-import { gameEntry, gameKey } from "./cardData";
 import { gameDataConfig } from "./converter";
 import { guestFilter, gameFilters } from "./filters";
 import { earliestYear as earliestYearOf } from "../common/statsData";
 import { pageState } from "./filterUtils";
-import type { Measure, VideoGame } from "./types";
+import { gameEntry, gameKey, type Measure, type VideoGame } from "./types";
 
 /**
  * A game as one row of the union. `hours` falls to zero for a game the sheet records none for,
@@ -35,7 +34,7 @@ const gameItems = (games: VideoGame[]): OmniItem[] =>
     source: game,
   }));
 
-export const gameModule: MediumModule<VideoGame, VideoGame, Measure> = {
+export const gameModule: MediumModule<VideoGame, Measure> = {
   medium: "game",
   tabId: "games",
   noun: "games",

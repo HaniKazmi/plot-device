@@ -1,144 +1,166 @@
 import { describe, expect, it } from "vitest";
-import { YearMonthDay, type YearNumber } from "../../src/common/date";
-import { seasonInScope } from "../../src/show/filterUtils";
-import { bucketGroups, finishedItems, IN_PROGRESS } from "../../src/common/finishedData";
+import { YearMonthDay } from "../../src/common/date";
+import { bucketGroups, cardRuns, finishedItems, foldLabel, IN_PROGRESS } from "../../src/common/finishedData";
 import {
-  seasonShelfItems,
-  seasonSpans,
-  shelfKey,
-  showRows,
-  showShelfItem,
+  asWork,
+  seasonEntryDescriptor,
+  seasonKey,
+  seasonRows,
+  seasonStats,
+  SHOW_UNIT,
+  showSeriesDescriptor,
+  showSeriesStats,
   showSubtitle,
   spanKey,
 } from "../../src/show/cardData";
 import { genreToColour } from "../../src/utils/types";
 import { networkToColour } from "../../src/show/types";
-import { season, show } from "../fixtures/shows";
+import { season, showSeasons } from "../fixtures/shows";
 
-describe("spanKey", () => {
-  it("keys a season by its show as well as its number, so two shows' first seasons do not collide", () => {
-    // A franchise strip draws several shows' seasons side by side and every one of them has an
-    // S1, so the season number alone is not a unique key.
-    const andor = show({ name: "Andor" });
-    const rogueOne = show({ name: "Rogue One" });
+describe("spanKey & seasonKey", () => {
+  it("keys a season by show, season number, and start date so neither sibling shows nor rewatches collide", () => {
+    expect(spanKey(season({ name: "Andor" }))).not.toBe(spanKey(season({ name: "Rogue One" })));
 
-    expect(spanKey(season(andor))).not.toBe(spanKey(season(rogueOne)));
-  });
-});
-
-describe("seasonSpans", () => {
-  it("returns one span per season across every show given", () => {
-    const andor = show({ name: "Andor" });
-    andor.s = [season(andor), season(andor)];
-    const rogueOne = show({ name: "Rogue One" });
-    rogueOne.s = [season(rogueOne)];
-
-    expect(seasonSpans([andor, rogueOne], YearMonthDay.get(2025, 1, 1))).toHaveLength(3);
-  });
-
-  it("runs a season with no end date to today, the same as an open bar on the full timeline", () => {
-    const parent = show();
-    parent.s = [season(parent)];
-    const today = YearMonthDay.get(2025, 6, 1);
-
-    expect(seasonSpans([parent], today)[0].end).toBe(today);
-  });
-
-  it("carries the season itself alongside the span, for the tooltip to read", () => {
-    const parent = show();
-    const s = season(parent, { endDate: YearMonthDay.get(2022, 4, 8) });
-    parent.s = [s];
-
-    expect(seasonSpans([parent], YearMonthDay.get(2025, 1, 1))[0].season).toBe(s);
+    const first = season({ name: "Andor", s: 1, startDate: YearMonthDay.get(2022, 9, 21) });
+    const rewatch = season({ name: "Andor", s: 1, startDate: YearMonthDay.get(2025, 4, 1) });
+    expect(seasonKey(first)).not.toBe(seasonKey(rewatch));
   });
 });
 
 describe("showSubtitle", () => {
   it("names the network then the genre, so the hero, the hover card and the Omnibus's Now card agree", () => {
-    const parent = show({ network: "Apple TV+", genre: "Sci-Fi" });
-
-    expect(showSubtitle(parent, "light")).toEqual([
+    expect(showSubtitle(season({ network: "Apple TV+", genre: "Sci-Fi" }), "light")).toEqual([
       { text: "Apple TV+" },
       { text: "Sci-Fi", swatch: genreToColour("Sci-Fi", "light") },
     ]);
   });
 
   it("wears the network's own fill where its table holds one, and no swatch where it does not", () => {
-    expect(showSubtitle(show({ network: "Netflix" }), "dark")[0].swatch).toBe(
+    expect(showSubtitle(season({ network: "Netflix" }), "dark")[0].swatch).toBe(
       networkToColour({ network: "Netflix" }, "dark"),
     );
-    expect(showSubtitle(show({ network: "A Network Nobody Coloured" }), "dark")[0].swatch).toBeUndefined();
+    expect(showSubtitle(season({ network: "A Network Nobody Coloured" }), "dark")[0].swatch).toBeUndefined();
   });
 
   it("wears the genre swatch the ledger row and every genre wedge on the tab wear", () => {
-    const parent = show({ genre: "Horror" });
-
-    // Reading the swatch back through the same lookup the ledger uses is what keeps the two from
-    // drifting apart, rather than pinning a literal hex that only one of them still matches.
-    expect(showSubtitle(parent, "dark")[1].swatch).toBe(genreToColour("Horror", "dark"));
+    expect(showSubtitle(season({ genre: "Horror" }), "dark")[1].swatch).toBe(genreToColour("Horror", "dark"));
   });
 });
 
-describe("showRows", () => {
-  it("reads the Episode row off the latest season with a runtime, not the latest listed", () => {
-    // The season the hero names is the open one, and an open season the sheet has no length for
-    // yet would otherwise cost the card the row its earlier seasons all carry.
-    const parent = show();
-    parent.s = [
-      season(parent, { episodeLength: 31, endDate: YearMonthDay.get(2022, 4, 8) }),
-      season(parent, { episodeLength: 56, endDate: YearMonthDay.get(2023, 4, 8) }),
-      season(parent, { episodeLength: undefined, minutes: 0 }),
-    ];
+describe("seasonStats & seasonRows", () => {
+  const today = YearMonthDay.get(2026, 2, 2);
 
-    expect(showRows(parent, "light").find((row) => row.label === "Episode")?.value).toBe("56 min");
-  });
+  it("leads with the season's own episodes, hours, days and status", () => {
+    const s = season({
+      e: 9,
+      minutes: 405,
+      startDate: YearMonthDay.get(2026, 1, 5),
+      endDate: YearMonthDay.get(2026, 1, 18),
+      status: "Ended",
+    });
 
-  it("drops the Episode row where no season carries a runtime", () => {
-    const parent = show();
-    parent.s = [season(parent, { episodeLength: undefined, minutes: 0 })];
-
-    expect(showRows(parent, "light").some((row) => row.label === "Episode")).toBe(false);
-  });
-});
-
-describe("seasonShelfItems", () => {
-  const twoSeasons = () => {
-    const parent = show({ name: "Andor", artwork: "andor.jpg" });
-    parent.s = [
-      season(parent, { s: 1, startDate: YearMonthDay.get(2022, 9, 21), endDate: YearMonthDay.get(2022, 11, 23) }),
-      season(parent, { s: 2, startDate: YearMonthDay.get(2025, 4, 22), artwork: "andor-s2.jpg" }),
-    ];
-    return parent;
-  };
-
-  it("dates each season on its own, so a show watched across years shelves a season under each", () => {
-    // The finished season stands on its year's shelf; the open one under In progress, the column
-    // that puts it under Currently Watching.
-    const wall = finishedItems(seasonShelfItems(showShelfItem(twoSeasons())), "When");
-
-    expect(bucketGroups(wall, "When").map((run) => run.label)).toEqual([IN_PROGRESS, "2022"]);
-  });
-
-  it("wears a season's own picture where it has one, and its show's otherwise", () => {
-    expect(seasonShelfItems(showShelfItem(twoSeasons())).map((card) => card.artwork)).toEqual([
-      "andor.jpg",
-      "andor-s2.jpg",
+    expect(seasonStats(s, today, "light").map((stat) => [stat.label, stat.value])).toEqual([
+      ["Episodes", 9],
+      ["Hours", 6],
+      ["Days", 14],
+      ["Status", "Ended"],
     ]);
   });
 
-  it("keeps only the seasons inside the page's year scope, so a scoped wall holds no other year", () => {
-    const cards = seasonShelfItems(
-      showShelfItem(twoSeasons()),
-      seasonInScope({ yearType: "matching", yearTo: 2025 as YearNumber }),
-    );
+  it("omits Hours when the season has no recorded runtime and labels an open season Days In", () => {
+    const s = season({ e: 6, minutes: 0, startDate: YearMonthDay.get(2026, 1, 20), endDate: undefined });
 
-    expect(cards.map((card) => card.season?.s)).toEqual([2]);
+    expect(seasonStats(s, today, "light").map((stat) => stat.label)).toEqual(["Episodes", "Days In", "Status"]);
   });
 
-  it("keys every season apart, though each carries its show's name", () => {
-    const cards = seasonShelfItems(showShelfItem(twoSeasons()));
+  it("names the season and its subtitle on the season ledger while leaving show totals to the series scope", () => {
+    const single = season({ s: 1, subtitle: "Water", showSeasons: 1 });
+    const multi = showSeasons({ name: "Severance" }, { e: 9, minutes: 405 }, { e: 10, minutes: 500 });
 
-    expect(new Set(cards.map(shelfKey)).size).toBe(2);
-    expect(cards.map((card) => card.name)).toEqual(["Andor", "Andor"]);
+    expect(seasonRows(single, "light").find((r) => r.label === "Season")?.value).toBe("S1 · Water");
+    expect(seasonRows(multi[1], "light").some((r) => r.label === "Show")).toBe(false);
+    expect(showSeriesStats(multi, "light").map((stat) => [stat.label, stat.value])).toEqual([
+      ["Seasons", 2],
+      ["Episodes", 19],
+      ["Hours", 15],
+      ["Status", multi[1].status],
+    ]);
+  });
+
+  it("collapses series artwork when all seasons share one poster and marks distinctArt when custom art differs", () => {
+    const shared = showSeasons({ name: "Severance", artwork: "sev.jpg" }, { s: 1 }, { s: 2 });
+    const anthology = showSeasons(
+      { name: "Fargo", artwork: "fargo.jpg" },
+      { s: 1, artwork: "fargo-s1.jpg" },
+      { s: 2, artwork: "fargo-s2.jpg" },
+    );
+
+    const sharedSeries = showSeriesDescriptor(shared, today);
+    const anthologySeries = showSeriesDescriptor(anthology, today);
+
+    expect(sharedSeries.distinctArt).toBe(false);
+    expect(sharedSeries.artwork).toBe("sev.jpg");
+    expect(anthologySeries.distinctArt).toBe(true);
+    expect(seasonEntryDescriptor(anthology[0], today).badge).toBe("S1");
+  });
+
+  it("includes the Episode row when the season carries a runtime and drops it when absent", () => {
+    expect(seasonRows(season({ episodeLength: 45 }), "light").find((r) => r.label === "Episode")?.value).toBe("45 min");
+    expect(
+      seasonRows(season({ episodeLength: undefined, minutes: 0 }), "light").some((r) => r.label === "Episode"),
+    ).toBe(false);
+  });
+});
+
+describe("asWork", () => {
+  it("steps a season's custom poster back to the show's poster when fronting the show", () => {
+    const custom = season({ artwork: "s2.jpg", showArtwork: "show.jpg" });
+    const shared = season({ artwork: "show.jpg", showArtwork: "show.jpg" });
+
+    expect(asWork(custom).artwork).toBe("show.jpg");
+    expect(asWork(shared)).toBe(shared);
+  });
+});
+
+describe("SHOW_UNIT folding", () => {
+  const seasons = () =>
+    showSeasons(
+      { name: "Andor", artwork: "andor.jpg" },
+      { s: 1, startDate: YearMonthDay.get(2022, 9, 21), endDate: YearMonthDay.get(2022, 11, 23) },
+      { s: 2, startDate: YearMonthDay.get(2022, 12, 1), endDate: YearMonthDay.get(2022, 12, 20) },
+      {
+        s: 3,
+        startDate: YearMonthDay.get(2022, 12, 21),
+        endDate: YearMonthDay.get(2022, 12, 28),
+        artwork: "andor-s3.jpg",
+      },
+    );
+
+  it("folds seasons of the same show sharing one poster, keeping custom-artwork seasons separate", () => {
+    const wall = finishedItems(seasons(), "When");
+    const runs = cardRuns(bucketGroups(wall, "When"), SHOW_UNIT.of);
+
+    expect(runs).toHaveLength(1);
+    // S3 has custom artwork so it stands alone; S2 and S1 share "andor.jpg" and fold into one card.
+    expect(runs[0].items.map((card) => card.members.map((s) => s.s))).toEqual([[3], [2, 1]]);
+    expect(foldLabel(SHOW_UNIT, runs[0].items[1].item)).toBe("Andor");
+  });
+
+  it("defaults to folded Shows opening at the series scope", () => {
+    expect(SHOW_UNIT.defaultFolded).toBe(true);
+    expect(SHOW_UNIT.labels).toEqual(["Seasons", "Shows"]);
+    expect(SHOW_UNIT.scope).toBe("series");
+  });
+
+  it("dates each season on its own, shelving an open season under In progress", () => {
+    const two = showSeasons(
+      { name: "Andor", artwork: "andor.jpg" },
+      { s: 1, startDate: YearMonthDay.get(2022, 9, 21), endDate: YearMonthDay.get(2022, 11, 23) },
+      { s: 2, startDate: YearMonthDay.get(2025, 4, 22), endDate: undefined },
+    );
+
+    const wall = finishedItems(two, "When");
+    expect(bucketGroups(wall, "When").map((run) => run.label)).toEqual([IN_PROGRESS, "2022"]);
+    expect(new Set(two.map(seasonKey)).size).toBe(2);
   });
 });

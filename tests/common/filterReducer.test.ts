@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CURRENT_YEAR, YearMonthDay, type YearNumber } from "../../src/common/date";
-import { countActiveFilters, yearPredicates } from "../../src/common/filterReducer";
+import { countActiveFilters, fieldSlice, yearPredicates } from "../../src/common/filterReducer";
 import { activeCount, initialState, reducer, type FilterState } from "../../src/game/filterUtils";
 import { videoGame } from "../fixtures/gameRows";
 
@@ -132,6 +132,22 @@ describe("the reducer rebuilds the composed predicate", () => {
     const matching = reducer(initialState, { type: "scope", yearTo: CURRENT_YEAR, yearType: "matching" });
 
     expect(reducer(matching, { type: "scope", yearTo: CURRENT_YEAR, yearType: "matching" })).toBe(matching);
+  });
+
+  it("keeps filterFields independent of yearOf so ongoing and cross-year items survive scope narrowing", () => {
+    const earlierEndless = videoGame({
+      status: "Endless",
+      startDate: YearMonthDay.get(2021, 5, 1),
+      endDate: undefined,
+    });
+    const matching = reducer(initialState, { type: "scope", yearTo: CURRENT_YEAR, yearType: "matching" });
+
+    expect(matching.filter(earlierEndless)).toBe(false);
+    expect(matching.filterFields(earlierEndless)).toBe(true);
+    expect(fieldSlice([earlierEndless], [], matching)).toEqual([earlierEndless]);
+
+    const hiddenEndless = reducer(matching, { type: "updateFilter", filter: "endless", value: false });
+    expect(hiddenEndless.filterFields(earlierEndless)).toBe(false);
   });
 });
 

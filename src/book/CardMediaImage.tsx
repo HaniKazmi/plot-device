@@ -1,50 +1,35 @@
+import type { ReactNode } from "react";
 import {
-  CardDetailBody,
+  CardColdFallback,
   CardMediaImage,
   CardPanel,
   TypedCardMediaImage,
-  type CardStat,
   type PanelStat,
   type PanelSubtitlePart,
 } from "../common/Card";
-import { roundHours, type Book } from "./types";
-import { scoreBand, scoreBandToColour, type Scheme } from "../utils/types";
+import type { CardZoomScope } from "../common/cardHierarchy";
+import type { Book } from "./types";
 import { CURRENT_PLAINDATE, type YearMonthDay } from "../common/date";
 import { hoverCardArtworkSx } from "../common/cardArrangement";
 import { FranchiseStrip, type StripVariant } from "../common/FranchiseStrip";
 import type { FranchiseEntry } from "../common/franchiseUnion";
-import { bookEntry, bookRows, bookSubtitle, readRange } from "./cardData";
-import { useBookEpoch, useBookStripSource } from "./franchiseContext";
+import { bookEntry, bookFallbackHierarchy, bookSubtitle, readRange } from "./cardData";
+import { useBookEpoch, useBookStripSource, useFranchiseBooks, useSeriesBooks } from "./franchiseContext";
 import { bookItemKey, daysReading } from "./statsData";
 import { useScheme } from "../common/useScheme";
 
-/**
- * The figures the card leads with. The score takes the coloured tile — it is the one figure with
- * a colour vocabulary — and is dropped entirely when the book was never scored: a tile reading
- * 0/10 says something false where saying nothing says the truth. Hours and days are dropped the
- * same way for a book just opened.
- */
-const bookStats = (book: Book, scheme: Scheme): CardStat[] => {
-  const days = daysReading(book, CURRENT_PLAINDATE);
-  return [
-    ...(book.score !== undefined
-      ? [{ label: "Score", value: `${book.score}/10`, colour: scoreBandToColour(scoreBand(book.score), scheme) }]
-      : []),
-    { label: "Pages", value: book.pages },
-    ...(book.hours ? [{ label: "Hours", value: roundHours(book.hours) }] : []),
-    ...(days !== undefined ? [{ label: book.endDate ? "Days" : "Days In", value: days }] : []),
-  ];
-};
-
-const BookCardDetail = ({ item }: { item: Book }) => {
-  const scheme = useScheme();
-
+const BookColdFallback = ({ book, children }: { book: Book; children: ReactNode }) => {
+  const own = useFranchiseBooks(book);
+  const seriesOwn = useSeriesBooks(book);
+  const epoch = useBookEpoch();
   return (
-    <CardDetailBody
-      strip={<BookFranchiseStrip book={item} />}
-      stats={bookStats(item, scheme)}
-      rows={bookRows(item, scheme)}
-    />
+    <CardColdFallback
+      build={() =>
+        bookFallbackHierarchy(book, own, seriesOwn, CURRENT_PLAINDATE, epoch, (b) => <BookHoverCard item={b} />)
+      }
+    >
+      {children}
+    </CardColdFallback>
   );
 };
 
@@ -52,7 +37,9 @@ const BookCardMediaImage: TypedCardMediaImage<Book> = ({ item, ...props }) => (
   <CardMediaImage
     alt={item.name}
     image={item.artwork}
-    detailComponent={() => <BookCardDetail item={item} />}
+    entryKey={bookItemKey(item)}
+    franchiseName={item.franchise}
+    fallbackProvider={(children) => <BookColdFallback book={item}>{children}</BookColdFallback>}
     {...props}
   />
 );
@@ -110,6 +97,7 @@ export const BookPanelCard = ({
   subtitle,
   dateRange,
   stats,
+  initialScope,
   onOpen,
   openLabel,
 }: {
@@ -118,11 +106,13 @@ export const BookPanelCard = ({
   subtitle: PanelSubtitlePart[];
   dateRange: string;
   stats: PanelStat[];
+  initialScope?: CardZoomScope;
   onOpen?: () => void;
   openLabel?: string;
 }) => (
   <BookCardMediaImage
     item={item}
+    initialScope={initialScope}
     landscape
     extractColour
     sx={hoverCardArtworkSx("cover")}
@@ -146,7 +136,7 @@ export const BookPanelCard = ({
  * A component rather than a shape each chart assembles, because the Omnibus shows the same card
  * for a book and a second assembly of it is a second thing to keep in step.
  */
-export const BookHoverCard = ({ item }: { item: Book }) => {
+export const BookHoverCard = ({ item, initialScope }: { item: Book; initialScope?: CardZoomScope }) => {
   const scheme = useScheme();
 
   const days = daysReading(item, CURRENT_PLAINDATE);
@@ -154,6 +144,7 @@ export const BookHoverCard = ({ item }: { item: Book }) => {
   return (
     <BookPanelCard
       item={item}
+      initialScope={initialScope}
       title={item.name}
       subtitle={bookSubtitle(item, scheme)}
       dateRange={readRange(item)}

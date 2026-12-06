@@ -5,11 +5,11 @@ import { toOmniItems } from "../../src/app/library";
 import Tabs from "../../src/tabs";
 import { MEDIA as MEDIA_ORDER, type Medium } from "../../src/utils/types";
 
-const mediaModules: readonly MediumModule<unknown, unknown>[] = MEDIA_ORDER.map((medium) => MEDIA[medium]);
+const mediaModules: readonly MediumModule<unknown>[] = MEDIA_ORDER.map((medium) => MEDIA[medium]);
 import { book } from "../fixtures/books";
 import { library } from "../fixtures/library";
 import { movie } from "../fixtures/movies";
-import { season, show } from "../fixtures/shows";
+import { season } from "../fixtures/shows";
 import { videoGame } from "../fixtures/gameRows";
 
 /**
@@ -51,12 +51,9 @@ describe("the medium registry", () => {
 });
 
 describe("the union, built arm by arm", () => {
-  const parent = show();
-  parent.s = [season(parent, { s: 1 })];
-
   const whole = library({
     game: [videoGame()],
-    show: [parent],
+    show: [season({ s: 1 })],
     movie: [movie()],
     book: [book()],
   });

@@ -172,6 +172,7 @@ const FranchisePage = ({ franchise, library, items }: { franchise: string; libra
                   key={work.key}
                   medium={work.medium}
                   item={work}
+                  initialScope={work.medium === "show" ? "series" : undefined}
                   sx={HEADER_CELL_SX}
                 />
               ))}

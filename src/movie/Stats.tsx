@@ -310,6 +310,7 @@ const MostWatchedCategory = ({
       controls={controls}
       title="Most Watched"
       option={category}
+      cardScope={category === "franchise" ? "franchise" : undefined}
       groups={groupMoviesBy(data, category, measure)}
       labelComponent={(group) => [[group.name, stated(group.count, measure)]]}
       colourOf={(top) => groupToColour(category, top, scheme)}

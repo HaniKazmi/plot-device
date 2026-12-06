@@ -1,10 +1,10 @@
 import { Stars } from "@mui/icons-material";
 import { Box, CardContent, Stack, Typography } from "@mui/material";
-import { useContext } from "react";
+import { FRANCHISE_KEY } from "../common/filterSchema";
 import { SectionHeader } from "../common/SectionHeader";
 import { EXPANDED_CARDS, ExpandableCard } from "../common/Stats";
 import { FranchiseLink } from "../common/ValueLink";
-import { FranchisePageContext } from "../common/franchiseUnion";
+import { openValue } from "../common/valueLayer";
 import { usePhone, useStackedCharts } from "../common/breakpoints";
 import { CARD_LIST } from "../common/cardStep";
 import { all, cut, stated } from "../common/population";
@@ -82,8 +82,6 @@ const TopFranchises = ({ items, measure }: { items: OmniItem[]; measure: Measure
   const phone = usePhone();
   const paired = !useStackedCharts();
   const perRow = paired ? FILL_PER_ROW : tilesPerRow(boxWidth, phone);
-  // Read once for the wall rather than per card, the dialog drawing a hundred and more of them.
-  const pages = useContext(FranchisePageContext);
   const rows = paired ? FILL_ROWS : ROWS_SHOWN;
   const shown = perRow * rows;
 
@@ -122,7 +120,7 @@ const TopFranchises = ({ items, measure }: { items: OmniItem[]; measure: Measure
                       card={card}
                       measure={measure}
                       fill={fill}
-                      open={() => pages.open(card.franchise)}
+                      open={() => openValue(FRANCHISE_KEY, card.franchise)}
                     />
                   ))}
                 </Box>

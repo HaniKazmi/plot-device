@@ -3,12 +3,15 @@ import { SegmentedControl, type SegmentOption } from "../common/SelectionCompone
 import { useColourBy } from "../common/useColourBy";
 import { TimelineSection, type TimelineLayout } from "../common/TimelineSection";
 import { stated } from "../common/population";
-import { groupToColour, Season, Show } from "./types";
+import { groupToColour, type Season } from "./types";
 import type { PicturePress, TimelineData } from "../common/timelineLayout";
 import { CURRENT_PLAINDATE, type YearNumber } from "../common/date";
+import type { CardZoomScope } from "../common/cardHierarchy";
 import { pictureAtHeight } from "../common/cardArrangement";
 import type { YearType } from "../common/filterReducer";
-import ShowCardMediaImage, { ShowHoverCard } from "./CardMediaImage";
+import ShowCardMediaImage, { ShowHoverCard, ShowSpanHoverCard } from "./CardMediaImage";
+import { asWork, spanKey } from "./cardData";
+import { showSpans } from "./statsData";
 import { pageState } from "./filterUtils";
 
 /**
@@ -19,7 +22,7 @@ const LAYOUTS: readonly TimelineLayout[] = ["Across", "Grid"];
 
 /**
  * What the timeline can be coloured by: every key the tab's own `groupToColour` answers, status
- * first, as the wall's border and the status band draw a show.
+ * first, as the wall's border and the status band draw a season.
  */
 const COLOUR_KEYS = ["status", "genre", "network", "certificate", "style", "franchise"] as const;
 
@@ -31,56 +34,62 @@ const BARS: readonly SegmentOption<Bar>[] = [
   { value: "show", label: "Shows" },
 ];
 
-const pictureOf = (item: Show | Season) => (height: number, press: PicturePress) => (
+const pictureOf = (season: Season, initialScope?: CardZoomScope) => (height: number, press: PicturePress) => (
   <ShowCardMediaImage
-    item={item}
+    item={season}
+    initialScope={initialScope}
     lazy
     sx={pictureAtHeight("poster", height)}
     {...press}
   />
 );
 
-const ShowTimeline = ({ data, yearType, yearTo }: { data: Show[]; yearType: YearType; yearTo: YearNumber }) => {
-  // Every key colours the show: a season inherits its show's genre, network, certificate, style and
-  // franchise, and its status is the show's.
+const ShowTimeline = ({ data, yearType, yearTo }: { data: Season[]; yearType: YearType; yearTo: YearNumber }) => {
   const colour = useColourBy(
     COLOUR_KEYS,
     "status",
-    (show: Show, key, scheme) => groupToColour(key, show, scheme),
-    (show, key) => String(show[key]),
+    (season: Season, key, scheme) => groupToColour(key, season, scheme),
+    (season, key) => String(season[key]),
   );
   const [bar, setBar] = useState<Bar>("season");
   const groupData = bar === "show";
 
-  const titleData: [string, Show | Season, Show][] = groupData
-    ? data.map((show) => [show.name, show, show])
-    : data.flatMap((show) => show.s.map((s) => [`${show.name} - S${s.s}`, s, show] as [string, Season, Show]));
-
-  const showData: TimelineData[] = titleData.map(([title, s, show]) => ({
-    // The season's own start as well as the title: under the per-show grouping every season of one
-    // show shares a title, and two shows can share a season number and a name besides.
-    key: `${title}-${s.startDate}`,
-    name: title,
-    tooltip: () => (
-      <ShowHoverCard
-        item={s}
-        title={title}
-      />
-    ),
-    colour: colour.fill(show),
-    start: s.startDate,
-    end: s.endDate ?? CURRENT_PLAINDATE,
-    open: !s.endDate,
-    picture: pictureOf(s),
-  }));
+  const showData: TimelineData[] = groupData
+    ? showSpans(data, CURRENT_PLAINDATE).map((span) => ({
+        key: span.key,
+        name: span.name,
+        tooltip: () => <ShowSpanHoverCard span={span} />,
+        colour: colour.fill(span.latest),
+        start: span.start,
+        end: span.end,
+        open: span.open,
+        picture: pictureOf(asWork(span.latest), "series"),
+      }))
+    : data.map((season) => {
+        const title = `${season.name} - S${season.s}`;
+        return {
+          key: spanKey(season),
+          name: title,
+          tooltip: () => (
+            <ShowHoverCard
+              item={season}
+              title={title}
+            />
+          ),
+          colour: colour.fill(season),
+          start: season.startDate,
+          end: season.endDate ?? CURRENT_PLAINDATE,
+          open: !season.endDate,
+          picture: pictureOf(season),
+        };
+      });
 
   return (
     <TimelineSection
       title={groupData ? "Every show" : "Every season"}
-      // Seasons alone. The count is here to say what the chart is over where that is not what the
-      // page is over, and a bar per season is a population no other surface on the tab states —
-      // where a bar per show is the tab's own, already on the rail's chip.
-      count={groupData ? undefined : stated(titleData.length, "seasons")}
+      // Shows alone. The page's rail chip states the season count; a bar per show is the grouped
+      // population nothing else on the rail counts.
+      count={groupData ? stated(showData.length, "shows") : undefined}
       data={showData}
       controls={
         <>

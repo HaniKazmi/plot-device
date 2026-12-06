@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { movieCredit, movieRows, movieSubtitle } from "../../src/movie/cardData";
+import {
+  movieCredit,
+  movieFallbackHierarchy,
+  movieRows,
+  movieSeriesDescriptor,
+  movieSubtitle,
+} from "../../src/movie/cardData";
 import { venueToColour } from "../../src/movie/types";
 import { genreToColour } from "../../src/utils/types";
 import { movie } from "../fixtures/movies";
@@ -57,5 +63,19 @@ describe("movieRows", () => {
     // The genre category reads the primary genre alone, so only it leads to a layer holding the film.
     expect(parts("Genre")).toEqual([{ text: "Sci-Fi", category: "genre" }, { text: "Drama" }]);
     expect(rows.find((row) => row.label === "Genre")?.value).toBe("Sci-Fi · Drama");
+  });
+});
+
+describe("movieSeriesDescriptor & movieFallbackHierarchy", () => {
+  it("resolves a cold-load film series even when each film named itself in Franchise", () => {
+    const m1 = movie({ name: "Before Sunrise", franchise: "Before Sunrise", series: "Before", seriesNumber: 1 });
+    const m2 = movie({ name: "Before Sunset", franchise: "Before Sunset", series: "Before", seriesNumber: 2 });
+
+    const series = movieSeriesDescriptor("Before", [m2, m1]);
+    expect(series.franchise).toBe("");
+    expect(series.rows("light").map((row) => row.label)).not.toContain("Franchise");
+
+    const fallback = movieFallbackHierarchy(m1, [m1], [m1, m2], () => null);
+    expect(fallback.series?.entries.map((entry) => entry.title)).toEqual(["Before Sunrise", "Before Sunset"]);
   });
 });

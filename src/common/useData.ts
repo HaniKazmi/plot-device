@@ -57,15 +57,11 @@ export const dateReviver = (key: string, value: unknown) => {
  * `PlainDate.from`, which throws on any `*Date*` value that is not a bare year or a full day, and a
  * throw during render takes the whole page down — there is no error boundary above it. Discarding
  * the copy costs one visit's offline paint; the fetch replaces it either way.
- *
- * The domain's own `reviver` runs inside the same guard, since it walks the parsed shape and a
- * copy corrupt enough to break the dates can break it too.
  */
-export const parseCachedItems = <T>(raw: string, reviver?: (items: T[]) => void): T[] | undefined => {
+export const parseCachedItems = <T>(raw: string): T[] | undefined => {
   try {
     const parsed = JSON.parse(raw, dateReviver) as T[] | null;
     if (!parsed) return undefined;
-    reviver?.(parsed);
     return parsed;
   } catch {
     return undefined;
@@ -93,10 +89,6 @@ const IN_FLIGHT = new Map<string, Promise<unknown>>();
 /**
  * Everything about a domain's cached shape, as one value the domain owns.
  *
- * The version, the converter and any replacer/reviver pair are a matched set — a cache written by
- * one converter is only readable by the reviver that matches it — so they travel as one value the
- * converter's own file owns, and a version bump lands in exactly one place.
- *
  * A config must be a module-scope constant: the fetch effect depends on it, and a fresh object per
  * render would refire the fetch on every one.
  *
@@ -108,20 +100,10 @@ const IN_FLIGHT = new Map<string, Promise<unknown>>();
 export interface DataConfig<T> {
   storageKey: string;
   converter: (json: Record<string, string>[]) => T[];
-  /**
-   * Re-attaches whatever `replacer` dropped — the two are written as a pair or not at all.
-   *
-   * A method rather than a property, which is what lets a `DataConfig<Show>` sit on a
-   * `MediumModule<unknown>` in the medium registry (`app/media.ts`): TypeScript checks a method's
-   * parameters bivariantly, where a property-typed `(items: T[]) => void` is contravariant in `T`
-   * and leaves every domain's config unassignable to the record the registry is looked up in.
-   */
-  reviver?(items: T[]): void;
-  replacer?: (key: string, value: unknown) => unknown;
 }
 
 const useData = <T>(
-  { storageKey, converter, reviver, replacer }: DataConfig<T>,
+  { storageKey, converter }: DataConfig<T>,
   tab: SheetTab,
 ): [T[] | undefined, boolean, string | undefined, () => void] => {
   /**
@@ -157,7 +139,7 @@ const useData = <T>(
     const tempData = storage().getItem(storageKey);
     if (!tempData) return undefined;
 
-    const parsed = parseCachedItems<T>(tempData, reviver);
+    const parsed = parseCachedItems<T>(tempData);
     // A copy that cannot be read is dropped rather than left to fail the same way on every mount.
     if (!parsed) storage().removeItem(storageKey);
     return parsed;
@@ -206,7 +188,7 @@ const useData = <T>(
         if (CACHE.has(storageKey)) return;
         CACHE.set(storageKey, data);
         try {
-          storage().setItem(storageKey, JSON.stringify(data, replacer));
+          storage().setItem(storageKey, JSON.stringify(data));
         } catch (cause) {
           // Guarded separately from the fetch, whose `catch` this handler otherwise falls into: a
           // full quota or a private window would then be reported through `describeFailure` as the
@@ -220,7 +202,7 @@ const useData = <T>(
         console.error(cause);
         setError(describeFailure(cause));
       });
-  }, [signedIn, converter, storageKey, tab, fetchAndConvertSheet, replacer, reads]);
+  }, [signedIn, converter, storageKey, tab, fetchAndConvertSheet, reads]);
 
   /**
    * Reads the sheet again, for a reader who wants what it says now.

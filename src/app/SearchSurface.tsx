@@ -1,5 +1,5 @@
 import { Box, Button, Stack, Typography } from "@mui/material";
-import { useContext, useDeferredValue, useState } from "react";
+import { useDeferredValue, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Swatch } from "../common/Swatch";
 import { CURRENT_PLAINDATE } from "../common/date";
@@ -16,10 +16,9 @@ import {
   type PaletteReading,
 } from "../common/SearchPalette";
 import { closeSearch, setSearchMode, setSearchScope, type SearchMode } from "../common/searchOpen";
-import { fieldsOf } from "../common/filterSchema";
+import type { CardZoomScope } from "../common/cardHierarchy";
+import { fieldsOf, FRANCHISE_KEY } from "../common/filterSchema";
 import type { ValueRequest } from "../common/valueLayer";
-import { FranchisePageContext } from "../common/franchiseUnion";
-import { FRANCHISE_KEY } from "../common/filterSchema";
 import { rankHits, type Hit, type Searchable } from "../common/searchData";
 import { MUTED_FIGURE_SX } from "../common/typography";
 import { usePhone } from "../common/breakpoints";
@@ -30,7 +29,7 @@ import { useScheme } from "../common/useScheme";
 import { franchiseToColour, mediumToColour, type Colour, type Medium, type Scheme } from "../utils/types";
 import type { OmniItem } from "../common/medium";
 import { Dot, MediumDot } from "./MediaCounts";
-import { MEDIA as MEDIA_MODULES, omniArtwork } from "./media";
+import { MEDIA as MEDIA_MODULES, moduleOf, omniArtwork } from "./media";
 import OmniCardMediaImage from "./CardMediaImage";
 import { MIXED_CARD_SIZING, workLabels } from "./cardData";
 import { useLibrary, type Library } from "./library";
@@ -42,6 +41,7 @@ import {
   attributeWorks,
   buildSearchIndex,
   findAttribute,
+  findFranchise,
   OPEN_STRIP_LIMIT,
   recentValues,
   searchScope,
@@ -58,10 +58,22 @@ import { media, mediumToShape } from "./types";
 import Tabs, { atTabRoot, tabForId, tabInk, useOtherTabs } from "../tabs";
 
 /**
- * What a chosen hit opens over the page: one work's own expanded card, or an attribute's shelf —
- * and the path it was opened over (`at`). A franchise opens no layer, its page being a place.
+ * What a chosen hit opens over the page: one work's or franchise's expanded card, or an attribute's
+ * shelf — and the path it was opened over (`at`).
  */
-type Picked = ({ kind: "item"; item: OmniItem } | { kind: "shelf"; attribute: AttributeEntry }) & { at: string };
+type Picked = (
+  { kind: "item"; item: OmniItem; scope?: CardZoomScope } | { kind: "shelf"; attribute: AttributeEntry }
+) & { at: string };
+
+interface FranchiseLayer {
+  item: OmniItem;
+  at: string;
+}
+
+interface ShelfLayer {
+  attribute: AttributeEntry;
+  at: string;
+}
 
 /**
  * The thumbnail at a hit's left: a banner at the lead's full width, a poster or a cover standing
@@ -373,19 +385,18 @@ export const SearchSurface = ({
   // not inside it, so leaving the page — a franchise named on the card is a way to its own page —
   // would otherwise leave the card standing over the next one. Put away during the render that
   // finds the path changed rather than hidden, or the back button would open it again.
-  const franchisePages = useContext(FranchisePageContext);
   const [picked, setPicked] = useState<Picked | null>(null);
   if (picked && picked.at !== pathname) setPicked(null);
-  // A value pressed elsewhere — a genre on a card, a publisher on a Top list — opens the layer a hit
-  // for it would: answered during the render that finds a request it has not, once the index it
-  // looks the value up in is here, so a press made while the sheets land opens once they have. A
-  // slot of its own rather than `picked`, so a value pressed on a card the box opened stands over
-  // that card instead of putting it away; it lapses with the path as `picked` does.
-  // A press made before the index lands waits for it, on the path it was made on: a reader who has
-  // moved on by then pressed nothing on the page they are reading.
+  // A value pressed elsewhere — a genre on a card, a publisher on a Top list, a franchise link —
+  // opens the layer a hit for it would: answered during the render that finds a request it has not,
+  // once the index it looks the value up in is here, so a press made while the sheets land opens
+  // once they have. A slot of its own rather than `picked`, so a value pressed on a card the box
+  // opened stands over that card instead of putting it away; it lapses with the path as `picked` does.
   const [answered, setAnswered] = useState<ValueRequest | null>(null);
   const [pending, setPending] = useState<{ request: ValueRequest; at: string } | null>(null);
-  const [valueShelf, setValueShelf] = useState<{ attribute: AttributeEntry; at: string } | null>(null);
+  const [franchiseLayer, setFranchiseLayer] = useState<FranchiseLayer | null>(null);
+  const [shelfLayer, setShelfLayer] = useState<ShelfLayer | null>(null);
+  const [valueCount, setValueCount] = useState(0);
   if (valueRequest && valueRequest !== answered) {
     setAnswered(valueRequest);
     setPending({ request: valueRequest, at: pathname });
@@ -393,10 +404,19 @@ export const SearchSurface = ({
   if (pending && pending.at !== pathname) setPending(null);
   else if (pending && index) {
     setPending(null);
-    const attribute = findAttribute(index, pending.request.category, pending.request.value);
-    if (attribute) setValueShelf({ attribute, at: pathname });
+    if (pending.request.category === FRANCHISE_KEY) {
+      const franchise = findFranchise(index, pending.request.value);
+      if (franchise) {
+        setValueCount(valueCount + 1);
+        setFranchiseLayer({ item: franchise.item, at: pathname });
+      }
+    } else {
+      const attribute = findAttribute(index, pending.request.category, pending.request.value);
+      if (attribute) setShelfLayer({ attribute, at: pathname });
+    }
   }
-  if (valueShelf && valueShelf.at !== pathname) setValueShelf(null);
+  if (franchiseLayer && franchiseLayer.at !== pathname) setFranchiseLayer(null);
+  if (shelfLayer && shelfLayer.at !== pathname) setShelfLayer(null);
   // Counted so that picking the item whose card is still leaving remounts the card rather than
   // reusing the instance, whose open flag is read once on mount.
   const [pickCount, setPickCount] = useState(0);
@@ -413,18 +433,21 @@ export const SearchSurface = ({
   const close = closeSearch;
 
   /**
-   * A franchise opens its own page, which is a place rather than a layer — it has an address, the
-   * back button leaves it, and it is where every other mention of the franchise leads. A work opens
-   * its own card over whatever page is being read.
+   * Both franchises and works open their Unified Card over whatever page is being read.
    */
   const choose = (entry: FranchiseSearchEntry | ItemSearchEntry) => {
     close();
+    setPickCount(pickCount + 1);
     if (entry.kind === "franchise") {
-      franchisePages.open(entry.franchise);
+      setPicked({ kind: "item", item: entry.item, scope: "franchise", at: pathname });
       return;
     }
-    setPickCount(pickCount + 1);
-    setPicked({ kind: "item", item: entry.item, at: pathname });
+    setPicked({
+      kind: "item",
+      item: entry.item,
+      scope: entry.item.medium === "show" ? "series" : undefined,
+      at: pathname,
+    });
   };
 
   /**
@@ -704,11 +727,26 @@ export const SearchSurface = ({
           </Typography>
         }
       />
-      {valueShelf && library.whole && (
+      {franchiseLayer && (
+        <Box
+          aria-hidden
+          sx={{ position: "fixed", width: "1px", height: "1px", overflow: "hidden", opacity: 0, pointerEvents: "none" }}
+        >
+          <OmniCardMediaImage
+            key={`value:${valueCount}:${franchiseLayer.item.key}`}
+            item={franchiseLayer.item}
+            initialScope="franchise"
+            extractColour
+            openOnMount
+            onDetailClosed={() => setFranchiseLayer(null)}
+          />
+        </Box>
+      )}
+      {shelfLayer && library.whole && (
         <AttributeShelf
-          attribute={valueShelf.attribute}
+          attribute={shelfLayer.attribute}
           library={library.whole}
-          onClose={() => setValueShelf(null)}
+          onClose={() => setShelfLayer(null)}
         />
       )}
       {picked?.kind === "shelf" && library.whole && (
@@ -727,8 +765,9 @@ export const SearchSurface = ({
           sx={{ position: "fixed", width: "1px", height: "1px", overflow: "hidden", opacity: 0, pointerEvents: "none" }}
         >
           <OmniCardMediaImage
-            key={`${pickCount}:${picked.item.key}`}
+            key={`${pickCount}:${picked.item.key}:${picked.scope ?? ""}`}
             item={picked.item}
+            initialScope={picked.scope}
             extractColour
             openOnMount
             onDetailClosed={() => setPicked(null)}
@@ -785,6 +824,7 @@ const AttributeShelf = ({
       content={works}
       cardKey={(item) => `attribute-${item.key}`}
       labelComponent={workLabels}
+      initialScopeOf={(item) => moduleOf(item).workScope}
       band={mediumBand(scheme)}
       rowSizing={MIXED_CARD_SIZING}
       MediaComponent={OmniCardMediaImage}

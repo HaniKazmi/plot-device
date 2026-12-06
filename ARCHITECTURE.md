@@ -118,7 +118,7 @@ domain's own `module.ts`, holding everything the app asks of a medium that the m
 authority on — its data config, its guest rule, its arm of the union, the entry a franchise strip
 draws it as, the store its tab's page state lives in, its artwork and its title. It is keyed by
 medium over `app/records.ts`, so `MEDIA.game` takes games and nothing else: erased to
-`MediumModule<unknown, unknown>`, one medium's guest rule type-checks against another's library and
+`MediumModule<unknown>`, one medium's guest rule type-checks against another's library and
 the mistake is a page silently emptied. A surface holding four media reads `MEDIA[item.medium]`
 rather than switching on it, and `tests/architecture.test.ts` forbids a `switch` on a medium
 anywhere else: the compiler catches a missing arm only where somebody wrote the switch exhaustively,
@@ -158,7 +158,7 @@ utils/arrayUtils           arrayToJson()
    │                       → Record<string, string>[]  (header-keyed rows)
    ▼
 <domain>/converter.ts      jsonConverter()
-   │                       → VideoGame[] | Show[] | Movie[] | Book[]
+   │                       → VideoGame[] | Season[] | Movie[] | Book[]
    ▼
 common/useData             module-level Map + localStorage
    │                       → [data, dataLoaded, error]
@@ -207,25 +207,29 @@ Converters do real modelling work, not just field renaming:
   `Style` through `readStyle`. The themes read rejects an _absent_ column while allowing a blank
   cell: 12 of 340 games honestly carry no theme, and `themes.includes("Adult")` is what guest mode
   hides on, so reading a missing column as "no themes" would put every adult game back on screen.
-- **`show/`** nests a flat sheet: a non-empty `Title` cell opens a show, the rows after it are its
-  seasons — safe only because `Title` is column A, an absent key being `!== ""` as well. Every
-  dated season is kept whatever its year, and a show with no season rows is rejected. Dates and episode and minute sums roll up to the parent, and each
-  season is dated with a `lastWatchedDate` of its own: its end date once it has one — the day the
-  finale was watched — and otherwise the `Seasons / Last Watched` cell, a column carrying the season
-  count on a show row instead. The end date taking precedence is what keeps a cell nobody clears on a
-  finished row from electing an old watch as the current one, and it leaves one field the hero is
-  elected on rather than two the election would have to choose between. Its `Style` cell is read
-  on the show row alone, a season inheriting its show's, and checked against `STYLES`, the one
-  cell here whose misreading hides or shows a show under guest mode. A
-  season with episodes and no runtime is counted as 0 minutes without complaint, an open season the
-  sheet has no length for yet being the common case; an inverted date pair, a non-numeric episode
-  count or seasons listed out of order are rejected by row, as the other converters reject theirs.
-  The `show` back-reference makes the graph cyclic (§4). A season row's own `Artwork` cell, blank
-  on most, overrides its show's picture wherever a card is about that season — the hero, the
-  watching strips, the timeline, the franchise page's shelves — and steps aside wherever one card
-  stands for the whole show — the Omnibus library, a search hit, a series or franchise mark on the
-  union's timeline — through the module's `asWork`. A link naming no object, the bucket's own
-  address a dragged-down show-row formula leaves on a season row, is read as no picture.
+- **`show/`** flattens a grouped sheet into `Season[]`: a non-empty `Title` cell opens a show
+  header, and the rows after it are its seasons — safe only because `Title` is column A, an absent
+  key being `!== ""` as well. Every dated season is kept whatever its year, and a show with no
+  season rows is rejected. Show-level metadata (`name`, `status`, `style`, `genre`, `otherGenres`,
+  `network`, `certificate`, `franchise`, `showArtwork`) and rolled-up show totals (`showSeasons`,
+  `showEpisodes`, `showMinutes`) are stamped directly onto each `Season`, so the converted graph is
+  flat and serialises as plain JSON with no cyclic parent pointer. Each season is dated with a
+  `lastWatchedDate` of its own: its end date once it has one — the day the finale was watched — and
+  otherwise the `Seasons / Last Watched` cell, a column carrying the season count on a show row
+  instead. The end date taking precedence is what keeps a cell nobody clears on a finished row from
+  electing an old watch as the current one, and it leaves one field the hero is elected on rather
+  than two the election would have to choose between. Its `Style` cell is read on the show row
+  alone, a season inheriting its show's, and checked against `STYLES`, the one cell here whose
+  misreading hides or shows a show under guest mode. A season with episodes and no runtime is
+  counted as 0 minutes without complaint, an open season the sheet has no length for yet being the
+  common case; an inverted date pair, a non-numeric episode count or seasons listed out of order
+  are rejected by row, as the other converters reject theirs. A season row's own `Artwork` cell,
+  blank on most, overrides its show's poster in `artwork` wherever a card is about that season —
+  the hero, the watching strips, the timeline, the franchise page's shelves — while `showArtwork`
+  retains the show's poster so `asWork` (`show/types.ts`) can step back to it wherever one card
+  stands for the whole show (the Omnibus library, a search hit, a combined show bar, a series or
+  franchise mark on the union's timeline). A link naming no object, the bucket's own address a
+  dragged-down show-row formula leaves on a season row, is read as no picture.
 - **`movie/`** reads both its dates as full ones, a blank runtime as `0` and a blank Score as
   `undefined`: `sum` accumulates with `+`, so one `NaN` blanks every hours total, where a score is
   honestly absent rather than zero. `venue` is read from the `Format` cell and checked against
@@ -246,7 +250,7 @@ as `game/` does its `Themes`.
 **The pipeline ends in one provider.** `app/LibraryProvider.tsx` is the only caller of `useData` in
 the app: it reads each medium's `DataConfig` off that medium's `module.ts` (`gameDataConfig`,
 `showDataConfig`, `movieDataConfig`, `bookDataConfig`, each exported from the file owning its
-converter, with its version and — for Shows — the replacer/reviver pair) and resolves the module's
+converter, with its version) and resolves the module's
 `tabId` against `tabs.ts`, which is the one place in `app/` allowed to (§2). A version bump therefore
 has one caller to land at rather than six. It is mounted by `Google.tsx` inside `GoogleAuthProvider`
 and above `NavBar`, so the bar, the search palette, a card's franchise strip and all five tabs read
@@ -268,10 +272,10 @@ since two flattenings of one library are two chances to disagree about which row
 `loaded` and `error` stay per medium, so **each tab keeps its own `SheetErrorSnackbar`**: a Books
 converter error belongs on Books. The Omnibus reads all four, and the first error of the four (§4).
 
-Omnibus runs no pipeline of its own, and neither does any tab: `app/library.ts` flattens the four
-through the registry, each medium's arm supplied by its own `module.ts` (§2) — which is why `Show[]`
-flattens at the season, the unit actually watched, carrying the show's name, genre, franchise,
-certificate and style onto each. A book has no style, a book having no picture to have one, so
+Omnibus runs no pipeline of its own, and neither does any tab: `app/library.ts` maps the four
+libraries through the registry, each medium's arm supplied 1-to-1 by its own `module.ts` (§2) —
+every medium converting directly to the granular unit actually logged (`VideoGame`, `Season`,
+`Movie`, `Book`). A book has no style, a book having no picture to have one, so
 `OmniItem.style` is optional and every surface grouping on it drops books; a book's certificate is
 its own cell, as every other sheet's is.
 
@@ -323,22 +327,17 @@ announced: the bar's refresh spins for as long as the read is out, which is the 
 Below `sm` the notice stands above the bottom tab bar (`BOTTOM_TABS_CLEARANCE`, § Phone and tablet)
 rather than under it, MUI's own default anchoring to an edge the tabs cover.
 
-Two subtleties live in the serialisation boundary, and both are easy to break:
+One subtlety lives in the serialisation boundary, and it is easy to break:
 
-1. **The cycle.** `Season.show` points back at its parent, so `JSON.stringify` would recurse forever.
-   `show/converter.ts` supplies `useData`'s optional `replacer` and `reviver` as a matched pair
-   (`dropSeasonParents` / `reviveSeasonParents`); in the hook, a domain rule would silently eat any
-   future field named `show` elsewhere. Both are module-scope constants, so the fetch effect can
-   depend on them without re-firing.
-2. **Date revival.** The `JSON.parse` reviver converts **any key containing `"Date"`** into a
-   `PlainDate`, a convention rather than a schema: a field like `updateDate` whose value happens to be
-   4 or 10 characters is silently miscast, and any other length or `null` makes `PlainDate.from`
-   throw. `parseCachedItems` catches that inside the `useState` initialiser and drops the cached copy,
-   the domain's reviver running in the same guard — the hook is called from `LibraryProvider`, above
-   the page's own error boundary (§10), so a throw here takes the app down and not just the page.
+- **Date revival.** The `JSON.parse` reviver converts **any key containing `"Date"`** into a
+  `PlainDate`, a convention rather than a schema: a field like `updateDate` whose value happens to be
+  4 or 10 characters is silently miscast, and any other length or `null` makes `PlainDate.from`
+  throw. `parseCachedItems` catches that inside the `useState` initialiser and drops the cached copy
+  — the hook is called from `LibraryProvider`, above the page's own error boundary (§10), so a throw
+  here takes the app down and not just the page.
 
 Cache keys are versioned per domain — `dataCacheKey(domain, version)` yields `game-data-cache-v5`,
-`show-data-cache-v8`, `movie-data-cache-v6`, `book-data-cache-v3` — and `dropSupersededVersions`
+`show-data-cache-v9`, `movie-data-cache-v6`, `book-data-cache-v3` — and `dropSupersededVersions`
 clears earlier keys on first load, matched on the domain's prefix so one tab's bump cannot empty
 another's. Bump the version in the domain's `converter.ts` on any model-shape change, or returning
 visitors' cached objects lack the field until their next authorised fetch — indefinitely, for a
@@ -943,6 +942,13 @@ card's own control — "All 1,794 ›" — so the header states nothing; the dia
 way out, states the cut its own 500-card cap still makes as a figure. The library wall
 (`common/Finished`) is not reached from the union; see §10.
 
+**On This Day** (`omnibus/OnThisDay.tsx`, `omnibus/onThisDayData.ts`) surfaces works started,
+finished, or in progress on today's calendar date across prior years (`< today.year`), fed
+`filterFields` (`fieldSlice`) rather than attribution-year `filter` so `onThisDay` evaluates the
+active `YearScope` per event or active span year without prematurely dropping ongoing or cross-year
+works. Exact starts and finishes (`Moments`) lead ahead of active spans (`Everything`), and
+`stepperYear` keeps `29 Feb` reachable in non-leap years whenever the library holds a `29 Feb` match.
+
 **By year** (`omnibus/Barchart.tsx`, `omnibus/barchartData.ts`) is the union on a time axis, split
 by medium, genre, certificate or style. Medium is what the page opens on, but four series is a bar in a few
 pieces and a bump chart of four flat lines, where a dozen genres or five certificates is the shape
@@ -1174,25 +1180,20 @@ layer and a second leaves the page; a hover card stops nothing, closing on the d
 Escape, so the page stays while a tooltip's popper stands, which MUI mounts only while one is open; and a field keeps its own Escape, through the same
 `inEditableField` (`common/keyboard.ts`) that holds a typed `/` to a slash.
 
-**A franchise named anywhere leads to its page.** `common/ValueLink.tsx`'s `FranchiseLink` is the name as a
-link — underlined faintly at rest, since a finger has no hover to find it by, and in the ink
-around it so a name on an artwork's ground keeps the card's tones — and it is drawn by the
-franchise strip's caption (every expanded card and the heroes), the Top franchises wall, the ledger's
-Franchise row, the Top Franchise legend on each tab,
-the Omnibus library's franchise shelves and the names under Who made it. Where the page is comes
-from `FranchisePageContext` (`common/franchiseUnion.ts`), which `app/franchiseUnion.tsx` answers
-beside the union: `common/` may know neither the route nor the library, and a name that leads
-nowhere is plain words. Every franchise has a page, a standalone work's own included (§ Franchises
-over time), so the one name that leads nowhere is the franchise whose page the reader is on, read
-through `franchiseAt`, which decodes the path as the router does before matching, so a name
-carrying a space or a `/` compares as the page received it. The path and the pattern are one module
-(`app/franchisePage.ts`), so the link and the route cannot drift. The context answers the press as
-well as the address: a plain press goes through the router (`FranchisePages.open`), which records
-the step, so Escape and the back button know there is a page to go back to — a bare `href` changes
-the hash behind the router's back, and the page it lands on reads as the first in the tab. A
-modified or middle press is left to the browser, which opens the address in a tab of its own. The
-link stops its press there: a name inside a pressable card or row is asking for the franchise and
-not for what the row opens.
+**A franchise named anywhere opens its unified card, and only the card's own `Full page` link
+navigates to `/omnibus/franchise/:name`.** `common/ValueLink.tsx`'s `FranchiseLink` renders as a
+button link — underlined faintly at rest, since a finger has no hover to find it by, and in the ink
+around it so a name on an artwork's ground keeps the card's tones — across the franchise strip's
+caption, the Top franchises wall, the ledger's Franchise tile, the Top Franchise legend on each tab,
+the Omnibus library's franchise shelves, and the names under Who made it. Inside an open card
+(`CardFranchiseSelectContext`), pressing the card's own franchise zooms that card in place to its top
+scope (and renders plain words once already there); outside a card, `FranchiseLink`, `TopFranchises`
+tiles, and `⌘K` search franchise hits open the unified card via `openValue(FRANCHISE_KEY, franchise)`
+(`SearchSurface.tsx`, which keeps `franchiseLayer` and `shelfLayer` in separate slots so attribute and
+franchise layers stack over each other). `FranchisePageContext` (`common/franchiseUnion.ts`, answered
+by `app/franchiseUnion.tsx`) supplies the full-page route solely to `CardHierarchyView.tsx`'s
+`Full page ↗` link (and gates `FranchiseLink` readiness when sheets are still loading or already on
+that franchise's own page).
 
 **So does any other value of a filter category, to its layer.** A genre, a platform, a publisher, a
 director, an author, a network, a format, a certificate named on a card's ledger or a Top card opens
@@ -1815,6 +1816,21 @@ raw franchise column exactly as the per-domain indexes do. The hover card behind
 dispatcher, loaded lazily with the chunk that draws it and prefetched on mount, since a tooltip is
 positioned once when it opens.
 
+Alongside `FranchiseUnionContext`, `FranchiseUnionProvider` builds `CardHierarchyContext`
+(`common/cardHierarchy.ts`, `app/cardHierarchyData.ts`) in a single `Promise.all` preload alongside
+hover cards, giving every expanded card (`common/CardHierarchyView.tsx`, lazy-loaded by
+`common/Card.tsx` on hover/focus/open) three zoom levels in one universal-width dialog — `Franchise`,
+`Series` (within one medium: a show's seasons, a book/game/film series), and `Entry` — with
+consistent chrome across standalone and multi-entry works alike (`resolveInitialZoom`). Redundant
+tiers collapse automatically: a single-series franchise merges `Franchise` and `Series` into one
+scope, and a 1-entry series or 1-season show collapses `Series` into `Entry`. Inside a multi-entry
+card (`CARD_ZOOMABLE`), `←` and `→` step across entries and stop at the franchise's boundaries,
+while standalone cards step across their `CARD_LIST` neighbours. `StripSelectContext` and
+`HoverSelectEntryContext` wire every bead and hover preview on `FranchiseStrip` to select its entry
+in place; during the cold-load window before all four libraries arrive, each domain's
+`CardMediaImage` supplies `CardFallbackContext` from its own `FranchiseContext` (indexing both
+`byFranchise` and `bySeries`) and upgrades in place once the union lands.
+
 ### Card strip data — `common/timelineStripData.ts`
 
 The proportional-scale arithmetic the card strip's Time reading and the stacked timeline share. `buildStrip(spans, epoch, today)` places each span on that fixed scale and returns it
@@ -1852,29 +1868,21 @@ percentage of the band's own box on a multi-lane one, computed against the lane'
 follows a strip of any height without the box knowing what that height is — emotion mints a class
 per distinct value set, and a stack of years draws hundreds of bands to share one between.
 
-### The expanded card — `HeroStatRow` and `MetadataLedger`
+### The expanded card — `CardHierarchyView`, `HeroStatRow` and `MetadataLedger`
 
-`CardDetailBody` (`common/Card.tsx`) composes an opened card's body. The franchise strip comes
-first, bare rather than in a grid row: a domain's strip renders nothing for a standalone item, and a
-row around nothing still takes the grid's spacing. Below it the facts are two tiers rather than one
-uniform grid of tiles, a grid giving a game's publisher the same weight as its hours.
+`CardHierarchyDialogContent` (`common/CardHierarchyView.tsx`) composes every opened card in one
+consistent vertical order across `Franchise`, `Series`, `Entry` and standalone works: a `16:9`
+viewport-sized stage over a radial spotlight mat (framing portrait covers, tiling series/franchise
+works across balanced aspect-preserving rows at the exact same `var(--stage-height)` with no `+N`
+truncation, and letting single widescreen banners span edge-to-edge), a sticky breadcrumb/step/`Full page ↗`
+bar below the stage on desktop (`order: -1` pinned at the top on `< sm`), `FranchiseStrip`, `HeroStatRow`, a
+3-column Bento `MetadataLedger` (`2` columns below `md`, `3` from `md` up), and an always-expanded
+2-column entry roster with mini thumbnails below the ledger.
 
-`HeroStatRow` is the figures — a game's hours and days to beat, a show's episodes and hours — laid
-out by `StatTileGrid` at the `hero` size, and nothing at all for an empty list. `StatTile` paints
-its own ground where the field has a colour: status is a fill in every chart on the tab, so the
-status tile is that fill with `getContrastText` type, the rule a card's corner chip follows.
-
-`MetadataLedger` is everything else, as label/value lines in two CSS columns at `md` and one below.
-Columns rather than a grid because the rows are independent: a grid holds each pair to the tallest
-row on it, so a value that wraps opens a gap beside it. Related facts share a line, which keeps the
-ledger to a third of the height the tiles took, and a row carries a colour swatch exactly where the
-app already speaks that field's colour elsewhere — platform, franchise, genre, certificate, status, and
-nothing else, a swatch with no vocabulary behind it teaching a legend no chart honours.
-
-Both shells take plain `{ label, value, … }` arrays, so `common/` never learns what a PEGI certificate
-is: the four domain `CardMediaImage.tsx` files build them and choose the omissions, a tile reading
-zero because the sheet recorded nothing saying something false. `LedgerList` is exported for a
-surface that seats those rows itself.
+`HeroStatRow` (`common/Card.tsx`) renders the headline figures via `StatTileGrid` at the `hero` size,
+and `StatTile` paints its own ground where the field has a colour (`status` or `scoreBand`).
+`MetadataLedger` renders each `{ label, value, swatch, parts }` fact as a compact Bento tile, while
+`LedgerList` renders two-column ruled lines for surfaces such as `FranchisePage.tsx`.
 
 Below `sm` the dialog is a sheet: the card stands at a minimum `100svh` and carries a `SheetBar` —
 a grabber, the item's own name and a ✕, 48px tall (`SHEET_BAR_HEIGHT`) — as its first child, sticky
@@ -1956,26 +1964,21 @@ on its shelf — and holds Full to two banners a row, a wall card a row being ta
 four tracked tabs open on the Wall. Both layouts draw one `WallCard`, bordered alike, so a card
 reads the same whichever the reader picks.
 
-**One card per** is the count a tab can offer beside its own noun (`FinishedUnit`): Games ·
-Franchises, Films · Franchises, Books · Series, each tab naming what groups its works — Movies the
-franchise, its sheet leaving the series column blank on every film. `cardRuns` folds
-a group into one card **per run**, the gallery's own rule — a series finished across three years
-belongs to each of those years' shelves, and folded over the library it would stand under one and
-vanish from the other two. The card takes the place of the group's first member in the run and
+**One card per** is the folded count a tab can offer beside its own noun (`FinishedFold`): Games ·
+Franchises, Seasons · Shows, Films · Franchises, Books · Series, each tab naming what groups its
+works — Movies the franchise, its sheet leaving the series column blank on every film. `cardRuns`
+folds a group into one card **per run**, the gallery's own rule — a series finished across three
+years belongs to each of those years' shelves, and folded over the library it would stand under one
+and vanish from the other two. The card takes the place of the group's first member in the run and
 wears its picture, so under When a series is fronted by the entry finished last; it says in its
-corner how many it stands for, and pressing it opens the members (`CardMediaImageProps.onOpen`)
-rather than the one item whose picture it wears, the card's accessible name being the group's.
-Shows counts the other way, Shows · Seasons: its library is one card per show, and the second
-count splits each show into its seasons rather than folding shows into something larger
-(`FinishedSplit`, where Books' is a `FinishedFold`). A season holds neither a name nor a franchise
-of its own, so the wall is over `ShowShelfItem` (`show/cardData.ts`) — a show, or one season of it
-named and shelved as its show — and each season is dated and pictured on its own: one finished
-stands on the shelf of the year it finished, one left open under In progress, the column that puts
-it under Currently Watching, and a season whose row carries artwork wears it. The year scope is read
-per season through `seasonInScope` (`show/filterUtils.ts`), the rule the show filter itself is built
-from: the filter keeps a show with any season in the year, so drawing every season of it would put
-the show's other years on a wall scoped to one. The header states the seasons drawn, a population
-the rail's chip does not.
+corner how many it stands for, and pressing it opens the unified card directly at `unit.scope`
+(`"series"` for Shows and Books, `"franchise"` for Games and Movies) rather than stacking a bundle
+wall dialog, the card's accessible name being the group's (`foldLabel`, reading `labelOf` where the
+grouping key carries extra disambiguation and falling back to `of`). Shows uses the same `FinishedFold` (`SHOW_UNIT`, `show/cardData.ts`) with
+`defaultFolded: true`: its library is `Season[]`, each dated and pictured on its own, and folding by
+show name + poster (`of: season => `${season.name}\0${season.artwork}``, `labelOf: season =>
+season.name`) keeps identical show posters from repeating by default while leaving custom-artwork
+anthology seasons (Science Adventure, Power Rangers) as distinct cards.
 
 A pill under the section rail names where the reader is in a Wall: the topmost visible row's run —
 a year or In progress under When, an initial under Franchise, a value or figure under a tab's own
@@ -2962,7 +2965,7 @@ key in ObjectExpression`; pulled out to a plain function taking the varying piec
   `sheetBarSx`, `dialogCardSx`, among others — the literal itself sits at module scope and the
   component stays compiled.
 
-The baseline is **325 compiled, 0 bailed**, so any bailout is a regression; the `MethodCall` kind
+The baseline is **333 compiled, 0 bailed**, so any bailout is a regression; the `MethodCall` kind
 responds to moving the computation into a plain module. Re-check by passing a `logger` to
 `reactCompilerPreset` (see [AGENTS.md](./AGENTS.md)). The compiler costs about 4% of bundle size
 (~15KB gzipped) in cache slots, a trade `npm run analyze` keeps honest.
@@ -2978,8 +2981,9 @@ anything out of a module-scope function:
   the initial bundle, and `usePrefetchGraphs` starts the import on mount so the chunk downloads
   alongside sign-in and the sheet fetch. It stays out of module scope because `tabs.ts` imports all five
   entry components eagerly: hoisted, it would fetch every tab's charts on any visit.
-- **Lazy construction.** `Card`'s `detailComponent` thunk and `TimelineData`'s `tooltip` thunk (§6),
-  plus `ExpandableCard` mounting its dialog body only while open. `FoldedChart`'s `fold` thunk is the
+- **Lazy construction.** `Card` lazy-loads `CardHierarchyDialogContent` on hover/focus/open and mounts
+  its `<Dialog>` only while open, `TimelineData` carries a `tooltip` thunk (§6), and `ExpandableCard`
+  mounts its dialog body only while open. `FoldedChart`'s `fold` thunk is the
   same idea for a chart's own data — a second pivot, a hierarchy's first ring — called only past the
   phone check, and its `children` are the chart itself, passed as JSX rather than built behind a
   condition: React does not render a child it is handed but does not place, so the tree is built by
@@ -3083,9 +3087,8 @@ domain's own generics, since the surface holding it stands above all five tabs a
 and not a domain. `yearPredicates` takes a `yearOf` accessor as a
 required argument and never a default: written over a generic record a default type-checks against
 every model there is, so a domain whose rows carry no start date would compile and scope on
-`undefined`, keeping nothing. The Omnibus reads `item.year`, the year it closed; Shows passes a
-whole `yearRule` instead, the shared one reading a show's _first_ season, which keeps the filter and
-the in-year vitals card in agreement. The scope those predicates read is set from the rail's
+`undefined`, keeping nothing. The Omnibus reads `item.year`, the year it closed, while the four medium tabs read `startDate.year`
+(and `filterFields` carries the schema predicates without `yearOf` for `OnThisDay`). The scope those predicates read is set from the rail's
 own picker and lights it (§6); `UNCOUNTED_FIELDS` leaves `yearTo` and `yearType` out of
 `countActiveFilters` and `resetFilters` carries both through, so the badge counts only what the
 filter surface holds and Clear leaves a reader counting hours up to 2019 exactly where they were.
@@ -3222,8 +3225,7 @@ gets is not made at all, and a state missing the field compiles into a filter th
 applies. Nothing in
 `common/filterReducer.ts`, `common/FilterControls.tsx` or any chart changes, and no starting value
 is written anywhere — every surface that offers filters draws whatever the schema holds, and the
-reducer seeds the new field from it. A rule that is not per-field, like Shows' seasonal year cutoff,
-is that tab's own `yearRule`, passed to `createFilterReducer` in `filterUtils.ts`. **A vocabulary
+reducer seeds the new field from it. **A vocabulary
 whose values already belong to something takes a `group`** rather than a second category beside it:
 a company select next to a platform select is two rows the reader has to keep in agreement, and a
 narrowing that means one thing said twice in the state — where a level is one row, one field, and

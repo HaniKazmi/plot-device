@@ -7,14 +7,13 @@ import {
   cardRuns,
   finishedColumns,
   finishedCount,
-  foldOf,
+  foldLabel,
   genreShelf,
   IN_PROGRESS,
   wallPopulation,
   finishedItems,
   finishedKey,
   orderedBuckets,
-  splitOf,
   wordSort,
   type FinishedExtraSort,
   type FinishedItem,
@@ -565,14 +564,16 @@ describe("cardRuns", () => {
   });
 });
 
-describe("splitOf and foldOf", () => {
-  const split = { labels: ["Shows", "Seasons"] as const, parts: () => [], noun: "seasons" };
-  const fold = { labels: ["Books", "Series"] as const, of: () => "Saga" };
+describe("foldLabel", () => {
+  it("uses labelOf where provided, falling back to the grouping key", () => {
+    const plain = { labels: ["Books", "Series"] as const, of: (x: { series: string }) => x.series };
+    const disambiguated = {
+      labels: ["Seasons", "Shows"] as const,
+      of: (x: { name: string; art: string }) => `${x.name}\0${x.art}`,
+      labelOf: (x: { name: string }) => x.name,
+    };
 
-  it("tell a unit that splits an item into parts from one that folds items into groups", () => {
-    expect(splitOf(split)).toBe(split);
-    expect(splitOf(fold)).toBeUndefined();
-    expect(foldOf(fold)).toBe(fold);
-    expect(foldOf(split)).toBeUndefined();
+    expect(foldLabel(plain, { series: "Saga" })).toBe("Saga");
+    expect(foldLabel(disambiguated, { name: "Andor", art: "a.jpg" })).toBe("Andor");
   });
 });

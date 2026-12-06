@@ -5,6 +5,7 @@ const { ids, chips } = tabSections("omnibus", [
   { key: "vitals", label: "Vitals" },
   { key: "timeline", label: "Timeline" },
   { key: "finished", label: "Finished" },
+  { key: "onThisDay", label: "On this day" },
   { key: "charts", label: "By Year" },
   { key: "genres", label: "Genres" },
   { key: "yearbook", label: "Yearbook" },
@@ -46,6 +47,7 @@ export const omnibusSections = (has: {
   franchises: boolean;
   library: boolean;
   finished: boolean;
+  onThisDay: boolean;
   genres: boolean;
 }) => chips(has);
 

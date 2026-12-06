@@ -1,9 +1,11 @@
-import { formatDate, YearMonthDay, type YearNumber } from "../common/date";
+import { formatDate, type YearNumber } from "../common/date";
 import { format } from "../utils/mathUtils";
 import { releaseDecade } from "../utils/types";
-import { scoreBand, type Measure, type Movie, type MovieGroup } from "./types";
+import { MOVIE_EPOCH, movieItemKey, scoreBand, type Measure, type Movie, type MovieGroup } from "./types";
 import { groupByCategory } from "../common/statsData";
 import "../utils/arrayUtils";
+
+export { MOVIE_EPOCH, movieItemKey };
 
 /**
  * The categories the Top list offers, in the order its select box shows them.
@@ -41,21 +43,6 @@ export const movieGroupValue = (movie: Movie, key: Exclude<MovieGroup, "none">):
       return movie[key];
   }
 };
-
-/**
- * The earliest watch date in the sheet is early 2001, so every scale that spans the whole library
- * opens that January — the card strips, and the floor of the rail's year picker. One constant, so the
- * select cannot offer a year the strips do not draw.
- */
-export const MOVIE_EPOCH = YearMonthDay.get(2001, 1, 1);
-
-/**
- * What identifies a film among the union of the four libraries: its title and the day it was seen,
- * under the medium's name. A rewatch is a second row with the same title, and the day is what
- * separates the two — the converter rejects a Watch Date that is not a full one, so it always can.
- * The Omnibus keys the film's row on this and a franchise strip finds the card's own film by it.
- */
-export const movieItemKey = (movie: Movie) => `movie-${movie.name}-${movie.startDate}`;
 
 /** How much a set of films counts for under the active measure — the one home of the /60 floor. */
 export const measureOf = (movies: Movie[], measure: Measure) =>

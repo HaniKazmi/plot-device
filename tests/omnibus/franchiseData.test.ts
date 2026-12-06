@@ -12,6 +12,7 @@ import {
   franchiseTally,
   franchiseTop,
   franchiseYears,
+  posterGroup,
   rankedTops,
   selfPublished,
 } from "../../src/omnibus/franchiseData";
@@ -19,20 +20,18 @@ import { book } from "../fixtures/books";
 import { videoGame } from "../fixtures/gameRows";
 import { library } from "../fixtures/library";
 import { movie } from "../fixtures/movies";
-import { season, show } from "../fixtures/shows";
+import { showSeasons } from "../fixtures/shows";
 
 const TODAY = YearMonthDay.get(2026, 9, 1);
 
 const day = (year: number, month: number, date: number) => YearMonthDay.get(year, month, date);
 
 /** A show met over seasons beginning on the given days, each closing a month later. */
-const showOf = (overrides: Parameters<typeof show>[0], ...starts: YearMonthDay[]) => {
-  const parent = show(overrides);
-  for (const start of starts) {
-    parent.s.push(season(parent, { startDate: start, endDate: day(start.year, start.month + 1, 1) }));
-  }
-  return parent;
-};
+const showOf = (overrides: Parameters<typeof showSeasons>[0], ...starts: YearMonthDay[]) =>
+  showSeasons(
+    overrides,
+    ...starts.map((start) => ({ startDate: start, endDate: day(start.year, start.month + 1, 1) })),
+  );
 
 /**
  * One franchise across all four media, with a series of the same name in two of them, and a
@@ -77,12 +76,12 @@ const witcher = () =>
         }),
       ],
       show: [
-        showOf(
+        ...showOf(
           { name: "The Witcher", franchise: "Witcher", network: "Netflix", genre: "Fantasy", otherGenres: ["Drama"] },
           day(2020, 1, 2),
           day(2022, 1, 14),
         ),
-        showOf({ name: "Castlevania", franchise: "Castlevania", network: "Netflix" }, day(2021, 5, 1)),
+        ...showOf({ name: "Castlevania", franchise: "Castlevania", network: "Netflix" }, day(2021, 5, 1)),
       ],
       movie: [
         movie({
@@ -194,6 +193,22 @@ describe("franchiseShelves", () => {
       "2017",
       "2015",
     ]);
+  });
+
+  it("folds seasons sharing a show poster under posterGroup while keeping custom-artwork seasons apart", () => {
+    const items = toOmniItems(
+      library({
+        show: showSeasons(
+          { name: "Andor", franchise: "Star Wars", artwork: "andor.jpg" },
+          { s: 1 },
+          { s: 2 },
+          { s: 3, artwork: "andor-s3.jpg" },
+        ),
+      }),
+    );
+
+    expect(posterGroup(items[0])).toBe(posterGroup(items[1]));
+    expect(posterGroup(items[2])).not.toBe(posterGroup(items[0]));
   });
 });
 

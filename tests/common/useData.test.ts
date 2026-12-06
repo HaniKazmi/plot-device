@@ -41,16 +41,6 @@ describe("parseCachedItems", () => {
     );
   });
 
-  it("runs the domain's own reviver over what it parsed", () => {
-    const stored = JSON.stringify([{ name: "Hades" }]);
-
-    const parsed = parseCachedItems<{ name: string; seen?: boolean }>(stored, (items) =>
-      items.forEach((item) => (item.seen = true)),
-    );
-
-    expect(parsed?.[0].seen).toBe(true);
-  });
-
   it("treats a date it cannot parse as no cache at all", () => {
     // The caller runs inside a useState initialiser, so a throw here happens during render and
     // blanks the page — there is no boundary above it — where an unreadable copy costs one
@@ -61,18 +51,6 @@ describe("parseCachedItems", () => {
 
   it("treats storage that is not JSON at all as no cache", () => {
     expect(parseCachedItems("{ not json")).toBeUndefined();
-  });
-
-  it("treats a reviver that cannot walk the copy as no cache", () => {
-    // A copy corrupt enough to break the dates can break the reviver that re-attaches a parent
-    // pointer over it, so the two are guarded together or neither is.
-    const stored = JSON.stringify([{ name: "Hades" }]);
-
-    expect(
-      parseCachedItems(stored, () => {
-        throw new Error("no seasons to attach");
-      }),
-    ).toBeUndefined();
   });
 
   it("treats a stored null as no cache rather than handing back a library of nothing", () => {

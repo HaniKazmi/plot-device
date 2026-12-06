@@ -2,7 +2,9 @@ import { daysSince, formatDate, type YearMonthDay, type YearNumber } from "../co
 import { format } from "../utils/mathUtils";
 import { releaseDecade, scoreBand } from "../utils/types";
 import { earliestYear as earliestYearOf, groupByCategory } from "../common/statsData";
-import { roundHours, type Book, type BookGroup, type Measure } from "./types";
+import { bookItemKey, bookKey, roundHours, type Book, type BookGroup, type Measure } from "./types";
+
+export { bookItemKey, bookKey };
 import "../utils/arrayUtils";
 import "../utils/mapUtils";
 
@@ -244,19 +246,6 @@ export const seriesSpans = (data: Book[]): SeriesSpan[] => {
     return { key, name: lead.series || lead.name, books: read, end: lastEnd(read), lead };
   });
 };
-
-/**
- * What tells one book's card from another's in a list. The title alone collides on a reread,
- * which the sheet records as a second row, and the start date is what separates those.
- */
-export const bookKey = (book: Book) => `${book.name}-${book.startDate}`;
-
-/**
- * The same pair under the medium's name, which is what identifies a book among the union of the
- * four libraries: the key the Omnibus keys the book's row on, and the one a franchise strip finds
- * the card's own book by, so the two cannot come to disagree.
- */
-export const bookItemKey = (book: Book) => `book-${bookKey(book)}`;
 
 /**
  * The first year a book was begun in: the floor the rail's year picker offers and the January every card

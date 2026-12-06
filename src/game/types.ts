@@ -1,4 +1,7 @@
+import type { ReactNode } from "react";
 import type { YearMonthDay } from "../common/date";
+import type { FranchiseEntry } from "../common/franchiseUnion";
+import { spanUntil } from "../common/medium";
 import type { InSeries } from "../common/series";
 import {
   NEUTRAL_FILL,
@@ -8,6 +11,7 @@ import {
   formatToColour,
   franchiseToColour,
   genreToColour,
+  mediumFills,
   pick,
   releaseDecade,
   statusToColour,
@@ -323,3 +327,31 @@ export const groupToColour = (group: keyof VideoGame | "none" | "decade", game: 
       return "" as Colour;
   }
 };
+
+/**
+ * What makes one span distinct. Name and platform alone collide on a replay, which would stack two
+ * bands under one key.
+ */
+export const spanKey = (game: VideoGame) => `${game.name}-${game.platform}-${game.startDate}`;
+
+/**
+ * The same tuple under the medium's name, which is what identifies a game among the union of the
+ * four libraries: the key a franchise strip finds the card's own game by, and the one the Omnibus
+ * keys the game's row on, so the two cannot come to disagree.
+ */
+export const gameKey = (game: VideoGame) => `game-${spanKey(game)}`;
+
+/**
+ * A game in a franchise strip's vocabulary. One mapper for the tab's own index and the union, so
+ * the two cannot draw the same game two ways.
+ */
+export const gameEntry = (game: VideoGame, today: YearMonthDay, hoverCard: () => ReactNode): FranchiseEntry => ({
+  key: gameKey(game),
+  subject: gameKey(game),
+  franchise: game.franchise,
+  medium: "game",
+  fill: mediumFills.game,
+  label: game.name,
+  ...spanUntil(game, today),
+  hoverCard,
+});

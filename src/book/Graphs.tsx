@@ -11,11 +11,10 @@ import Timeline from "./Timeline";
 import { ChartPair, Section } from "../common/SectionRail";
 import { PageRail } from "../app/PageRail";
 import { BOOK_SECTIONS, bookSections } from "./sections";
-import { bookEpoch, bookFranchise, BookEpochProvider, FranchiseContext } from "./franchiseContext";
-import { franchiseIndex } from "../common/franchiseIndex";
+import { bookEpoch, BookEpochProvider, buildBookSiblingIndex, FranchiseContext } from "./franchiseContext";
 import type { FilterState } from "./filterUtils";
 import { bookKey, currentlyReading } from "./statsData";
-import { genreShelf, wallPopulation, type FinishedExtraSort, type FinishedUnit } from "../common/finishedData";
+import { genreShelf, wallPopulation, type FinishedExtraSort, type FinishedFold } from "../common/finishedData";
 import { genreToColour, type Scheme } from "../utils/types";
 import { useScheme } from "../common/useScheme";
 
@@ -37,7 +36,11 @@ const bookShelves = (scheme: Scheme): readonly FinishedExtraSort<Book>[] => [
  * A series as one card, fronted by its latest read, as the timeline's Series reading draws it as
  * one bar. A book the sheet names no series for stays a card of its own.
  */
-const BOOK_UNIT: FinishedUnit<Book> = { labels: ["Books", "Series"], of: (book) => book.series.trim() || undefined };
+const BOOK_UNIT: FinishedFold<Book> = {
+  labels: ["Books", "Series"],
+  of: (book) => book.series.trim() || undefined,
+  scope: "series",
+};
 
 /** What the wall's card borders speak, and the key beneath its header names. */
 const BOOK_BORDER = { key: "genre", valueOf: (book: Book) => book.genre };
@@ -58,7 +61,7 @@ const SuspenseBlock = ({
   unfilteredData: Book[];
   filterState: FilterState;
 }) => (
-  <FranchiseContext.Provider value={franchiseIndex(unfilteredData, bookFranchise)}>
+  <FranchiseContext.Provider value={buildBookSiblingIndex(unfilteredData)}>
     <BookEpochProvider value={bookEpoch(unfilteredData)}>
       <Graphs
         data={filteredData}

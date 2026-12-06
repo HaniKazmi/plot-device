@@ -3,17 +3,17 @@ import { completeLibrary, visibleLibrary } from "../../src/app/library";
 import { book } from "../fixtures/books";
 import { library } from "../fixtures/library";
 import { movie } from "../fixtures/movies";
-import { show } from "../fixtures/shows";
+import { season } from "../fixtures/shows";
 import { videoGame } from "../fixtures/gameRows";
 
 describe("guest mode", () => {
   const adult = videoGame({ themes: ["Adult"] });
   const animeGame = videoGame({ name: "Persona 5", style: "Anime" });
-  const anime = show({ style: "Anime" });
+  const anime = season({ style: "Anime" });
   const animeFilm = movie({ style: "Anime" });
   const full = library({
     game: [videoGame(), adult, animeGame],
-    show: [show(), anime],
+    show: [season(), anime],
     movie: [movie(), animeFilm],
     book: [book()],
   });
