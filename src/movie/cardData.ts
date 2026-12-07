@@ -124,6 +124,8 @@ export const movieEntryDescriptor = (movie: Movie): CardEntryDescriptor => ({
   rowSubtitle: [movie.venue, formatDate(movie.startDate)].filter(Boolean).join(" · "),
   primaryFigure: movie.score !== undefined ? `${movie.score}/10` : `${format(movie.minutes)} min`,
   secondaryFigure: movie.score !== undefined ? `${format(movie.minutes)} min` : undefined,
+  hours: movie.minutes / 60,
+  score: movie.score,
   artwork: movie.artwork,
   workArtwork: movie.artwork,
   ...movieSpan(movie),

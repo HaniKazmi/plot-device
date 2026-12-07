@@ -1,4 +1,5 @@
 import {
+  buildStandaloneGroups,
   presentMedia,
   type CardEntryDescriptor,
   type CardFranchiseDescriptor,
@@ -206,7 +207,7 @@ export const buildCardHierarchy = (library: Library, items: OmniItem[], today: Y
     const years = franchiseYears(group, today);
     const rank = rankOfFranchise.get(franchise) ?? totalFranchises;
 
-    franchisesByName.set(franchise, {
+    const descriptor: CardFranchiseDescriptor = {
       franchise,
       entries,
       series: seriesList,
@@ -220,7 +221,11 @@ export const buildCardHierarchy = (library: Library, items: OmniItem[], today: Y
         { label: `Rank of ${totalFranchises}`, value: `#${rank}` },
       ],
       rows: () => franchiseLedgerRows(group, seriesList, today),
-    });
+    };
+    franchisesByName.set(franchise, descriptor);
+    for (const standaloneGroup of buildStandaloneGroups(descriptor)) {
+      seriesById.set(standaloneGroup.id, standaloneGroup);
+    }
   }
 
   return {

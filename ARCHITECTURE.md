@@ -1875,10 +1875,15 @@ per distinct value set, and a stack of years draws hundreds of bands to share on
 consistent vertical order across `Franchise`, `Series`, `Entry` and standalone works: a `16:9`
 viewport-sized stage over a radial spotlight mat (framing portrait covers, tiling series/franchise
 works across balanced aspect-preserving rows at the exact same `var(--stage-height)` with no `+N`
-truncation, and letting single widescreen banners span edge-to-edge), a sticky breadcrumb/step/`Full page ↗`
+truncation, showing distinct season posters as clean poster-only tiles while tagging seasons using the
+show-level poster with their season pill, and auto-collapsing multi-entry series — plus `2+`
+standalone works per medium as `"<Media>"` or trailing `"Other <Media>"` — into fanned `×N` stack decks
+with overlaid bottom caption bars whenever the uncollapsed stage exceeds `MAX_FRANCHISE_STAGE_LINES` = `3`
+lines, with a `Series | All art` toggle next to `Full page ↗`), a sticky breadcrumb/step/`Full page ↗`
 bar below the stage on desktop (`order: -1` pinned at the top on `< sm`), `FranchiseStrip`, `HeroStatRow`, a
 3-column Bento `MetadataLedger` (`2` columns below `md`, `3` from `md` up), and an always-expanded
-2-column entry roster with mini thumbnails below the ledger.
+2-column entry roster (`By series | Chronological`, driving stage order and `←`/`→` stepping in step)
+with mini thumbnails below the ledger.
 
 `HeroStatRow` (`common/Card.tsx`) renders the headline figures via `StatTileGrid` at the `hero` size,
 and `StatTile` paints its own ground where the field has a colour (`status` or `scoreBand`).
@@ -2967,7 +2972,7 @@ key in ObjectExpression`; pulled out to a plain function taking the varying piec
   `zoomCardSx`, `zoomBarSx`, `heroStageSx`, among others — the literal itself sits at module scope and the
   component stays compiled.
 
-The baseline is **334 compiled, 0 bailed**, so any bailout is a regression; the `MethodCall` kind
+The baseline is **333 compiled, 0 bailed**, so any bailout is a regression; the `MethodCall` kind
 responds to moving the computation into a plain module. Re-check by passing a `logger` to
 `reactCompilerPreset` (see [AGENTS.md](./AGENTS.md)). The compiler costs about 4% of bundle size
 (~15KB gzipped) in cache slots, a trade `npm run analyze` keeps honest.

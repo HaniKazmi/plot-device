@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildCardHierarchy } from "../../src/app/cardHierarchyData";
 import { toOmniItems } from "../../src/app/library";
-import { franchiseRoster, orderedCardEntries, resolveInitialZoom, stepCardZoom } from "../../src/common/cardHierarchy";
+import {
+  franchiseRoster,
+  orderedCardEntries,
+  resolveInitialZoom,
+  standaloneGroupId,
+  stepCardZoom,
+} from "../../src/common/cardHierarchy";
 import { YearMonthDay } from "../../src/common/date";
 import { bookItemKey } from "../../src/book/statsData";
 import { seasonKey } from "../../src/show/cardData";
@@ -251,5 +257,22 @@ describe("buildCardHierarchy", () => {
       ["show:Avatar#2", 2],
     ]);
     expect(avatar.singleSeriesOnly).toBe(false);
+
+    // Cross-media standalone groups are registered directly in lookup.forSeries.
+    const mixedLib = library({
+      game: [
+        videoGame({ name: "Jedi 1", franchise: "SW", series: "Jedi", startDate: day(2020, 1, 1) }),
+        videoGame({ name: "Jedi 2", franchise: "SW", series: "Jedi", startDate: day(2023, 1, 1) }),
+      ],
+      movie: [
+        movie({ name: "Rogue One", franchise: "SW", startDate: day(2016, 12, 16), score: 9, minutes: 133 }),
+        movie({ name: "Solo", franchise: "SW", startDate: day(2018, 5, 25), score: 7, minutes: 135 }),
+      ],
+    });
+    const mixedHierarchy = buildCardHierarchy(mixedLib, toOmniItems(mixedLib), TODAY);
+    const moviesBucket = mixedHierarchy.forSeries(standaloneGroupId("SW", "movie"));
+    expect(moviesBucket?.series.title).toBe("Movies");
+    expect(moviesBucket?.series.standaloneGroup).toBe(true);
+    expect(moviesBucket?.franchise?.franchise).toBe("SW");
   });
 });
