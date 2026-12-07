@@ -152,6 +152,7 @@ export const gameEntryDescriptor = (game: VideoGame, today: YearMonthDay): CardE
   rowSubtitle: [game.platform, formatDateRange(game.startDate, game.endDate)].filter(Boolean).join(" · "),
   primaryFigure: game.hours ? `${format(game.hours)} hrs` : game.status,
   secondaryFigure: game.hours ? game.status : undefined,
+  hours: game.hours,
   open: !game.endDate,
   artwork: game.artwork ?? "",
   workArtwork: game.artwork ?? "",

@@ -6,7 +6,18 @@ import { byDate } from "./finishedData";
 import { formatDateRange, type YearMonthDay } from "./date";
 import type { FranchiseEntry } from "./franchiseUnion";
 import { linked } from "./ledgerRow";
-import { franchiseToColour, MEDIA, mediumToLabel, type Colour, type Medium, type Scheme } from "../utils/types";
+import {
+  franchiseToColour,
+  MEDIA,
+  mediumToColour,
+  mediumToLabel,
+  mediumUnit,
+  scoreBand,
+  scoreBandToColour,
+  type Colour,
+  type Medium,
+  type Scheme,
+} from "../utils/types";
 import "../utils/mapUtils";
 
 /**
@@ -14,6 +25,42 @@ import "../utils/mapUtils";
  * series it stands in within its medium, or the whole cross-media franchise.
  */
 export type CardZoomScope = "entry" | "series" | "franchise";
+
+/** How a multi-entry card orders its entries, stage tiles, and `←`/`→` stepping. */
+export type CardEntrySort = "series" | "chronological";
+
+/** Whether a franchise's `16:9` stage collapses multi-entry series into stack decks or shows all art. */
+export type FranchiseStageMode = "series" | "all";
+
+/** Maximum row lines an uncollapsed franchise stage may occupy before collapsing multi-entry series. */
+export const MAX_FRANCHISE_STAGE_LINES = 3;
+
+export interface StageArtworkTile {
+  key: string;
+  label: string;
+  src: string;
+  shape: ArtworkShape;
+  badge?: string;
+  /** Bottom caption bar overlaid inside each tile when the franchise stage is in collapsed mode. */
+  caption?: string;
+  /** True when this tile is a collapsed multi-entry series stack deck (`×N` badge + peeking layers). */
+  stacked?: boolean;
+  /** Up to two backing artwork URLs peeking behind `src` when `stacked` is true. */
+  backSrcs?: readonly string[];
+  target: CardZoomState;
+}
+
+export interface FranchiseStageSets {
+  uncollapsed: StageArtworkTile[];
+  collapsed: StageArtworkTile[];
+  uncollapsedLines: number;
+  collapsedLines: number;
+  /** True when collapsing multi-entry series reduces the stage tile count (`collapsed < uncollapsed`). */
+  canCollapse: boolean;
+  /** True when `canCollapse` and the uncollapsed stage exceeds `MAX_FRANCHISE_STAGE_LINES`. */
+  autoCollapse: boolean;
+  defaultMode: FranchiseStageMode;
+}
 
 export const seriesIdentifier = (medium: Medium, seriesName: string) => `${medium}:${seriesName}`;
 
@@ -34,12 +81,18 @@ export interface CardEntryDescriptor {
   badge?: string;
   /** Full title shown in `SheetBar` at `Entry` scope (`Andor S2`, `Words of Radiance`). */
   title: string;
+  /** Work-level title used when a standalone 1-season show stands alone on a collapsed stage (`Obi-Wan Kenobi`). */
+  standaloneTitle?: string;
   /** Concise title shown on a roster row inside its series (`Season 2`, `Words of Radiance`). */
   rowTitle: string;
   /** Supporting line under `rowTitle` (venue/network/subtitle + dates). */
   rowSubtitle: string;
   primaryFigure: string;
   secondaryFigure?: string;
+  /** Hours contributed by this entry, for rolling up synthetic standalone-medium group stats. */
+  hours?: number;
+  /** Numeric `/10` rating where the medium records one, for rolling up standalone-medium group averages. */
+  score?: number;
   open?: boolean;
   artwork: string;
   /** Poster/cover representing the parent work (`showArtwork` for a season, `artwork` otherwise). */
@@ -64,6 +117,10 @@ export interface CardSeriesDescriptor {
   entriesHeading: string;
   /** True when the franchise shelf collapses this series to one work tile (`true` for shows). */
   collapsesToWork?: boolean;
+  /** True when this descriptor is a synthetic per-medium bucket of standalone franchise entries. */
+  standaloneGroup?: boolean;
+  /** True when `standaloneGroup` is an `"Other <Media>"` remainder bucket alongside series in that medium. */
+  otherGroup?: boolean;
   /** Stated population, e.g. `"2 seasons"`, `"5 books"`. */
   unitLabel: string;
   /** Primary artwork when all entries share one poster (`showArtwork`) or lead artwork. */
@@ -145,7 +202,7 @@ export interface CardFranchiseSelect {
 export const CardFranchiseSelectContext = createContext<CardFranchiseSelect | undefined>(undefined);
 
 export type CardZoomState =
-  | { scope: "entry"; entryKey: string }
+  | { scope: "entry"; entryKey: string; viaSeriesId?: string }
   | { scope: "series"; seriesId: string; entryKey: string }
   | { scope: "franchise"; entryKey: string };
 
@@ -184,22 +241,45 @@ export const orderSeriesEntries = <T extends { seriesNumber?: number; start: Yea
   entries.toSorted((a, b) => (a.seriesNumber ?? Infinity) - (b.seriesNumber ?? Infinity) || byDate(a.start, b.start));
 
 /**
- * Distinct works in a franchise carrying artwork, ordered oldest-first by when met, deduplicated by
- * `workKey` and stepping per-season art back to `workArtwork` so a show stands as its show poster.
+ * Orders entries chronologically oldest-first by `start` date, breaking ties by `end` date and
+ * then `seriesNumber`.
  */
-export const franchiseStripWorks = (entries: readonly CardEntryDescriptor[]): CardEntryDescriptor[] => {
-  const ordered = entries.toSorted((a, b) => byDate(a.start, b.start) || byDate(a.end, b.end));
-  const seen = new Set<unknown>();
-  const picked: CardEntryDescriptor[] = [];
+export const orderEntriesChronologically = <
+  T extends { start: YearMonthDay; end: YearMonthDay; seriesNumber?: number },
+>(
+  entries: readonly T[],
+): T[] =>
+  entries.toSorted(
+    (a, b) =>
+      byDate(a.start, b.start) || byDate(a.end, b.end) || (a.seriesNumber ?? Infinity) - (b.seriesNumber ?? Infinity),
+  );
 
-  for (const entry of ordered) {
-    const art = entry.workArtwork || entry.artwork;
-    if (!art || seen.has(entry.workKey)) continue;
-    seen.add(entry.workKey);
-    picked.push(art === entry.artwork ? entry : { ...entry, artwork: art });
+/** Returns a series' entries ordered according to `sort` (`"series"` numbered order vs `"chronological"`). */
+export const sortSeriesEntries = (
+  series: CardSeriesDescriptor,
+  sort: CardEntrySort = "series",
+): CardEntryDescriptor[] => (sort === "chronological" ? orderEntriesChronologically(series.entries) : series.entries);
+
+const uniqueNonEmpty = (values: readonly string[]): string[] => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
   }
+  return out;
+};
 
-  return picked;
+const formatSeasonPill = (entries: readonly CardEntryDescriptor[]): string | undefined => {
+  const nums = [
+    ...new Set(entries.map((entry) => entry.seriesNumber).filter((n): n is number => n !== undefined)),
+  ].toSorted((a, b) => a - b);
+  if (nums.length === 0) return entries[0].badge;
+  if (nums.length === 1) return entries[0].badge ?? `S${nums[0]}`;
+  const contiguous = nums.every((n, idx) => idx === 0 || n === nums[idx - 1] + 1);
+  if (contiguous) return `S${nums[0]}–S${nums[nums.length - 1]}`;
+  return nums.length <= 3 ? nums.map((n) => `S${n}`).join(", ") : `${nums.length} seasons`;
 };
 
 /** Distinct media present among `entries`, in canonical `MEDIA` order. */
@@ -211,6 +291,8 @@ export const presentMedia = (entries: readonly { medium: Medium }[]): Medium[] =
 export interface TiledArtworkRowConstraint {
   gaps: number;
   aspect: number;
+  /** Number of `stacked` series deck tiles in this row when non-zero. */
+  stacks?: number;
 }
 
 export interface TiledArtworkLayout<T> {
@@ -219,6 +301,10 @@ export interface TiledArtworkLayout<T> {
   gapSpacing: number;
   rowConstraints: TiledArtworkRowConstraint[];
 }
+
+/** Horizontal and vertical room (in CSS px) reserved per stacked series deck for its peeking layers. */
+export const STACK_TILE_EXTRA_WIDTH = 10;
+export const STACK_TILE_EXTRA_HEIGHT = 8;
 
 const NOMINAL_STAGE_HEIGHT = 500;
 const NOMINAL_STAGE_WIDTH = (NOMINAL_STAGE_HEIGHT * 16) / 9;
@@ -292,7 +378,9 @@ const partitionForRowCount = <T>(
  * Partitions all `items` in order into centered aspect-preserving rows maximizing rendered tile
  * height inside the universal `16:9` card stage without cropping or `+N` truncation.
  */
-export const tileArtworkRows = <T extends { shape: ArtworkShape }>(items: readonly T[]): TiledArtworkLayout<T> => {
+export const tileArtworkRows = <T extends { shape: ArtworkShape; stacked?: boolean }>(
+  items: readonly T[],
+): TiledArtworkLayout<T> => {
   const n = items.length;
   if (n === 0) {
     return { rows: [], padSpacing: 2, gapSpacing: 1.5, rowConstraints: [] };
@@ -313,13 +401,16 @@ export const tileArtworkRows = <T extends { shape: ArtworkShape }>(items: readon
     const gapPx = gapSpacing * 8;
     const availW = NOMINAL_STAGE_WIDTH - 2 * padPx;
     const availH = NOMINAL_STAGE_HEIGHT - 2 * padPx;
-    const hVert = (availH - (r - 1) * gapPx) / r;
-    const rows = partitionForRowCount(items, prefix, r, gapPx / hVert);
+    const hVertNominal = (availH - (r - 1) * gapPx) / r;
+    const rows = partitionForRowCount(items, prefix, r, gapPx / hVertNominal);
+    const stackRowCount = rows.filter((row) => row.some((item) => item.stacked)).length;
+    const hVert = (availH - (r - 1) * gapPx - stackRowCount * STACK_TILE_EXTRA_HEIGHT) / r;
 
     let tileHeight = hVert;
     for (const row of rows) {
       const rowAspect = row.reduce((sum, item) => sum + shapeRatioValues[item.shape], 0);
-      const hHoriz = (availW - (row.length - 1) * gapPx) / rowAspect;
+      const rowStacks = row.filter((item) => item.stacked).length;
+      const hHoriz = (availW - (row.length - 1) * gapPx - rowStacks * STACK_TILE_EXTRA_WIDTH) / rowAspect;
       if (hHoriz < tileHeight) tileHeight = hHoriz;
     }
 
@@ -330,19 +421,29 @@ export const tileArtworkRows = <T extends { shape: ArtworkShape }>(items: readon
   }
 
   const { padSpacing, gapSpacing } = stageSpacingForRows(bestRows.length);
-  const rawConstraints = bestRows.map((row) => ({
-    gaps: row.length - 1,
-    aspect: Number(row.reduce((sum, item) => sum + shapeRatioValues[item.shape], 0).toFixed(4)),
-  }));
+  const rawConstraints = bestRows.map((row) => {
+    const stacks = row.filter((item) => item.stacked).length;
+    return {
+      gaps: row.length - 1,
+      aspect: Number(row.reduce((sum, item) => sum + shapeRatioValues[item.shape], 0).toFixed(4)),
+      ...(stacks > 0 ? { stacks } : {}),
+    };
+  });
 
   const unique = new Map<string, TiledArtworkRowConstraint>();
   for (const c of rawConstraints) {
-    unique.set(`${c.gaps}:${c.aspect}`, c);
+    unique.set(`${c.gaps}:${c.aspect}:${c.stacks ?? 0}`, c);
   }
   const deduped = [...unique.values()];
   const rowConstraints = deduped.filter(
     (c, idx) =>
-      !deduped.some((other, otherIdx) => otherIdx !== idx && other.gaps >= c.gaps && other.aspect >= c.aspect),
+      !deduped.some(
+        (other, otherIdx) =>
+          otherIdx !== idx &&
+          other.gaps >= c.gaps &&
+          other.aspect >= c.aspect &&
+          (other.stacks ?? 0) >= (c.stacks ?? 0),
+      ),
   );
 
   return { rows: bestRows, padSpacing, gapSpacing, rowConstraints };
@@ -426,10 +527,12 @@ export const cardBreadcrumbs = (
   if (state.scope === "entry") {
     crumbs.push({
       id: `entry:${entry.key}`,
-      label: multiSeries ? (entry.badge ?? entry.rowTitle) : entry.title,
+      label: multiSeries && !series.standaloneGroup ? (entry.badge ?? entry.rowTitle) : entry.title,
       medium: !multiSeries ? entry.medium : undefined,
       active: true,
-      target: { scope: "entry", entryKey: entry.key },
+      target: state.viaSeriesId
+        ? { scope: "entry", entryKey: entry.key, viaSeriesId: state.viaSeriesId }
+        : { scope: "entry", entryKey: entry.key },
     });
   }
 
@@ -437,18 +540,27 @@ export const cardBreadcrumbs = (
 };
 
 /**
- * Organises a franchise's entries into Series groups (all members expanded) and Standalone entries,
- * respecting an optional `mediumFilter`.
+ * Organises a franchise's entries into Series groups (all members expanded) and Standalone entries
+ * under `"series"` sort, or a flat chronological stream under `"chronological"` sort, respecting an
+ * optional `mediumFilter`.
  */
 export const franchiseRoster = (
   franchise: CardFranchiseDescriptor,
   mediumFilter: Medium | "all",
+  sort: CardEntrySort = "series",
 ): FranchiseRosterItem[] => {
-  const seriesById = new Map(franchise.series.map((s) => [s.id, s]));
-  const franchiseEntryKeys = new Set(franchise.entries.map((entry) => entry.key));
   const filtered =
     mediumFilter === "all" ? franchise.entries : franchise.entries.filter((entry) => entry.medium === mediumFilter);
 
+  if (sort === "chronological") {
+    return orderEntriesChronologically(filtered).map((entry): FranchiseRosterItem => ({
+      kind: "standalone",
+      entry,
+    }));
+  }
+
+  const seriesById = new Map(franchise.series.map((s) => [s.id, s]));
+  const franchiseEntryKeys = new Set(franchise.entries.map((entry) => entry.key));
   const items: FranchiseRosterItem[] = [];
   const seenSeries = new Set<string>();
 
@@ -473,6 +585,333 @@ export const franchiseRoster = (
   }
 
   return items;
+};
+
+const STANDALONE_COUNT_LABELS: Record<Medium, [string, string]> = {
+  game: ["Game", "Games"],
+  show: ["Show", "Shows"],
+  movie: ["Film", "Films"],
+  book: ["Book", "Books"],
+};
+
+const standaloneUnitLabel = (medium: Medium, count: number): string =>
+  medium === "show" ? `${count} ${count === 1 ? "show" : "shows"}` : mediumUnit(medium, count);
+
+export const standaloneGroupId = (franchise: string, medium: Medium) => `standalone:${franchise}:${medium}`;
+
+/**
+ * Builds synthetic `CardSeriesDescriptor` buckets for each medium that has `2+` distinct standalone
+ * works in `franchise` (and fewer entries than the whole franchise, so a 1-medium 0-series franchise
+ * never wraps 100% of itself into a redundant single stack). Named `"Other <Media>"` when that medium
+ * also has at least one multi-entry series in `franchise`, and `"<Media>"` when it has none.
+ */
+export const buildStandaloneGroups = (franchise: CardFranchiseDescriptor): CardSeriesDescriptor[] => {
+  const realSeriesIds = new Set(franchise.series.map((s) => s.id));
+  const byMedium = new Map<Medium, CardEntryDescriptor[]>();
+
+  for (const entry of franchise.entries) {
+    if (entry.seriesId && realSeriesIds.has(entry.seriesId)) continue;
+    byMedium.setIfAbsent(entry.medium, []).push(entry);
+  }
+
+  const groups: CardSeriesDescriptor[] = [];
+  for (const medium of MEDIA) {
+    const raw = byMedium.get(medium);
+    if (!raw || raw.length >= franchise.entries.length) continue;
+    const distinctWorks = new Set(raw.map((entry) => entry.workKey));
+    if (distinctWorks.size < 2) continue;
+
+    const ordered = orderEntriesChronologically(raw);
+    const hasSeriesInMedium = franchise.series.some((s) => s.medium === medium);
+    const title = hasSeriesInMedium ? `Other ${mediumToLabel(medium)}` : mediumToLabel(medium);
+    const firstStart = ordered[0].start;
+    const anyOpen = ordered.some((entry) => entry.open);
+    const lastEnd = ordered.reduce((latest, entry) => (entry.end > latest ? entry.end : latest), ordered[0].end);
+    const earliestEpoch = ordered.reduce((min, entry) => (entry.epoch < min ? entry.epoch : min), ordered[0].epoch);
+    const leadArt = ordered.map((entry) => entry.artwork || entry.workArtwork).find(Boolean) ?? "";
+    const totalHours = ordered.reduce((sum, entry) => sum + (entry.hours ?? 0), 0);
+    const roundedHours = Math.round(totalHours * 10) / 10;
+    const scored = ordered.filter(
+      (entry): entry is CardEntryDescriptor & { score: number } => entry.score !== undefined,
+    );
+    const avgScore =
+      scored.length > 0
+        ? Math.round((scored.reduce((sum, entry) => sum + entry.score, 0) / scored.length) * 10) / 10
+        : undefined;
+    const countLabel = STANDALONE_COUNT_LABELS[medium][ordered.length === 1 ? 0 : 1];
+
+    groups.push({
+      id: standaloneGroupId(franchise.franchise, medium),
+      medium,
+      shape: ordered[0].shape,
+      franchise: franchise.franchise,
+      title,
+      kindLabel: title,
+      entriesHeading: "Entries",
+      standaloneGroup: true,
+      otherGroup: hasSeriesInMedium || undefined,
+      unitLabel: standaloneUnitLabel(medium, ordered.length),
+      artwork: leadArt,
+      distinctArt: hasDistinctArt(ordered),
+      entries: ordered,
+      subjectKeys: new Set(ordered.map((entry) => entry.key)),
+      epoch: earliestEpoch,
+      stats: (scheme) => [
+        ...(avgScore !== undefined
+          ? [
+              {
+                label: "Avg Score",
+                value: `${avgScore}/10`,
+                colour: scoreBandToColour(scoreBand(Math.round(avgScore)), scheme),
+              },
+            ]
+          : []),
+        { label: countLabel, value: ordered.length },
+        ...(roundedHours ? [{ label: "Hours", value: roundedHours }] : []),
+      ],
+      rows: (scheme) => [
+        { label: "Active", value: formatDateRange(firstStart, anyOpen ? undefined : lastEnd) },
+        { label: "Medium", value: mediumToLabel(medium), swatch: mediumToColour(medium, scheme) },
+        {
+          label: "Franchise",
+          ...linked(FRANCHISE_KEY, franchise.franchise),
+          swatch: franchiseToColour({ franchise: franchise.franchise }, scheme) || undefined,
+        },
+      ],
+    });
+  }
+
+  return groups;
+};
+
+/** Looks up either a real multi-entry series or a synthetic standalone-medium group on `franchise`. */
+export const findFranchiseSeries = (
+  franchise: CardFranchiseDescriptor | undefined,
+  seriesId: string | undefined,
+): CardSeriesDescriptor | undefined => {
+  if (!franchise || !seriesId) return undefined;
+  return (
+    franchise.series.find((s) => s.id === seriesId) ??
+    buildStandaloneGroups(franchise).find((group) => group.id === seriesId)
+  );
+};
+
+/**
+ * Builds the `16:9` stage tiles for a `Series` overview (`series.distinctArt === true`), respecting
+ * `sort`. Show seasons with distinct season posters (`artwork !== workArtwork`) render as clean
+ * poster-only tiles; seasons falling back to the show-level poster wear a season pill (`S1`, `S1–S2`).
+ */
+export const buildSeriesStageTiles = (
+  series: CardSeriesDescriptor,
+  sort: CardEntrySort = "series",
+): StageArtworkTile[] => {
+  const ordered = sortSeriesEntries(series, sort);
+
+  if (series.collapsesToWork) {
+    const groupsByArt = new Map<string, CardEntryDescriptor[]>();
+    for (const entry of ordered) {
+      const art = entry.artwork || entry.workArtwork;
+      if (!art) continue;
+      groupsByArt.setIfAbsent(art, []).push(entry);
+    }
+
+    const tiles: StageArtworkTile[] = [];
+    for (const [art, group] of groupsByArt.entries()) {
+      const first = group[0];
+      const usesShowPoster = !first.artwork || first.artwork === first.workArtwork;
+      tiles.push({
+        key: first.key,
+        label: group.length > 1 ? `${series.title} (${formatSeasonPill(group) ?? series.unitLabel})` : first.title,
+        src: art,
+        shape: series.shape,
+        badge: usesShowPoster ? formatSeasonPill(group) : undefined,
+        target: { scope: "entry", entryKey: first.key },
+      });
+    }
+    return tiles;
+  }
+
+  const seenWorks = new Set<unknown>();
+  const tiles: StageArtworkTile[] = [];
+  for (const entry of ordered) {
+    const art = entry.artwork || entry.workArtwork;
+    if (!art || seenWorks.has(entry.workKey)) continue;
+    seenWorks.add(entry.workKey);
+    tiles.push({
+      key: entry.key,
+      label: entry.title,
+      src: art,
+      shape: series.shape,
+      badge: series.standaloneGroup ? undefined : entry.badge,
+      target: series.standaloneGroup
+        ? { scope: "entry", entryKey: entry.key, viaSeriesId: series.id }
+        : { scope: "entry", entryKey: entry.key },
+    });
+  }
+  return tiles;
+};
+
+/**
+ * Builds both the uncollapsed (`"all"`) and series-collapsed (`"series"`, Mock B layered stack decks
+ * with overlaid bottom caption bars and per-medium standalone groups) `16:9` stage tile sets for a
+ * `Franchise` card in `sort` order, auto-collapsing whenever the uncollapsed stage exceeds
+ * `MAX_FRANCHISE_STAGE_LINES` (`3` lines).
+ */
+export const buildFranchiseStageSets = (
+  franchise: CardFranchiseDescriptor,
+  sort: CardEntrySort = "series",
+): FranchiseStageSets => {
+  const seriesById = new Map(franchise.series.map((s) => [s.id, s]));
+  const standaloneGroups = buildStandaloneGroups(franchise);
+  const standaloneByMedium = new Map(standaloneGroups.map((group) => [group.medium, group]));
+  const franchiseEntryKeys = new Set(franchise.entries.map((entry) => entry.key));
+  const ordered = franchiseRoster(franchise, "all", sort).flatMap((item) =>
+    item.kind === "series" ? item.members : [item.entry],
+  );
+
+  // Pre-collect entries sharing `(workKey, art)` so a multi-season show group knows every season
+  // sharing its show-level poster even when `sort === "chronological"` interleaves other works.
+  const groupsByWorkArt = new Map<unknown, Map<string, CardEntryDescriptor[]>>();
+  for (const entry of ordered) {
+    const art = entry.artwork || entry.workArtwork;
+    if (!art) continue;
+    groupsByWorkArt.setIfAbsent(entry.workKey, new Map()).setIfAbsent(art, []).push(entry);
+  }
+
+  const emittedUncollapsed = new Map<unknown, Set<string>>();
+  const uncollapsed: StageArtworkTile[] = [];
+
+  for (const entry of ordered) {
+    const art = entry.artwork || entry.workArtwork;
+    if (!art) continue;
+    const seenArts = emittedUncollapsed.setIfAbsent(entry.workKey, new Set());
+    if (seenArts.has(art)) continue;
+    seenArts.add(art);
+
+    const parentSeries = entry.seriesId ? seriesById.get(entry.seriesId) : undefined;
+    if (parentSeries?.collapsesToWork) {
+      const group = groupsByWorkArt.get(entry.workKey)?.get(art) ?? [entry];
+      const first = group[0];
+      const usesShowPoster = !first.artwork || first.artwork === first.workArtwork || !parentSeries.distinctArt;
+      const distinctSeasons = new Set(group.map((member) => member.seriesNumber ?? member.key));
+      const opensSeries = distinctSeasons.size > 1;
+      const pill = usesShowPoster ? formatSeasonPill(group) : undefined;
+
+      uncollapsed.push({
+        key: opensSeries ? `series:${parentSeries.id}:${art}` : first.key,
+        label: opensSeries ? `${parentSeries.title} (${pill ?? parentSeries.unitLabel})` : first.title,
+        src: art,
+        shape: first.shape,
+        badge: pill,
+        target: opensSeries
+          ? { scope: "series", seriesId: parentSeries.id, entryKey: first.key }
+          : { scope: "entry", entryKey: first.key },
+      });
+      continue;
+    }
+
+    uncollapsed.push({
+      key: entry.key,
+      label: entry.title,
+      src: art,
+      shape: entry.shape,
+      target: { scope: "entry", entryKey: entry.key },
+    });
+  }
+
+  const emittedCollapsedWorks = new Map<unknown, Set<string>>();
+  const seenSeries = new Set<string>();
+  const primaryCollapsed: StageArtworkTile[] = [];
+  const trailingOtherCollapsed: StageArtworkTile[] = [];
+
+  const pushCollapsedSeriesTile = (
+    targetList: StageArtworkTile[],
+    group: CardSeriesDescriptor,
+    members: readonly CardEntryDescriptor[],
+  ) => {
+    if (members.length === 0) return;
+
+    let leadSrc: string;
+    let otherArts: string[];
+    if (group.collapsesToWork) {
+      leadSrc = group.artwork || members.map((m) => m.artwork || m.workArtwork).find(Boolean) || "";
+      otherArts = uniqueNonEmpty(members.map((m) => m.artwork || m.workArtwork).filter((a) => a !== leadSrc));
+    } else {
+      const memberArts = uniqueNonEmpty(members.map((m) => m.artwork || m.workArtwork));
+      leadSrc = memberArts[0] ?? group.artwork;
+      otherArts = memberArts.slice(1);
+    }
+    if (!leadSrc) return;
+
+    const firstBack = otherArts[0] ?? leadSrc;
+    const secondBack = members.length >= 3 ? (otherArts[1] ?? otherArts[0] ?? leadSrc) : undefined;
+
+    targetList.push({
+      key: `series:${group.id}`,
+      label: `${group.title} (${group.unitLabel})`,
+      src: leadSrc,
+      shape: group.shape,
+      badge: `×${members.length}`,
+      caption: group.title,
+      stacked: true,
+      backSrcs: secondBack ? [firstBack, secondBack] : [firstBack],
+      target: { scope: "series", seriesId: group.id, entryKey: members[0].key },
+    });
+  };
+
+  for (const entry of ordered) {
+    const parentSeries = entry.seriesId ? seriesById.get(entry.seriesId) : undefined;
+    if (parentSeries) {
+      if (seenSeries.has(parentSeries.id)) continue;
+      seenSeries.add(parentSeries.id);
+      const members = parentSeries.entries.filter((member) => franchiseEntryKeys.has(member.key));
+      pushCollapsedSeriesTile(primaryCollapsed, parentSeries, members);
+      continue;
+    }
+
+    const standaloneGroup = standaloneByMedium.get(entry.medium);
+    if (standaloneGroup) {
+      if (seenSeries.has(standaloneGroup.id)) continue;
+      seenSeries.add(standaloneGroup.id);
+      pushCollapsedSeriesTile(
+        standaloneGroup.otherGroup ? trailingOtherCollapsed : primaryCollapsed,
+        standaloneGroup,
+        standaloneGroup.entries,
+      );
+      continue;
+    }
+
+    const art = entry.artwork || entry.workArtwork;
+    if (!art) continue;
+    const seenArts = emittedCollapsedWorks.setIfAbsent(entry.workKey, new Set());
+    if (seenArts.has(art)) continue;
+    seenArts.add(art);
+    primaryCollapsed.push({
+      key: entry.key,
+      label: entry.title,
+      src: art,
+      shape: entry.shape,
+      caption: entry.standaloneTitle ?? entry.title,
+      target: { scope: "entry", entryKey: entry.key },
+    });
+  }
+
+  const collapsed = [...primaryCollapsed, ...trailingOtherCollapsed];
+
+  const uncollapsedLines = tileArtworkRows(uncollapsed).rows.length;
+  const collapsedLines = tileArtworkRows(collapsed).rows.length;
+  const canCollapse = collapsed.length < uncollapsed.length;
+  const autoCollapse = canCollapse && uncollapsedLines > MAX_FRANCHISE_STAGE_LINES;
+
+  return {
+    uncollapsed,
+    collapsed,
+    uncollapsedLines,
+    collapsedLines,
+    canCollapse,
+    autoCollapse,
+    defaultMode: autoCollapse ? "series" : "all",
+  };
 };
 
 /**
@@ -528,18 +967,22 @@ export const buildSameMediumFranchise = (
 };
 
 /**
- * All entries of an open card in the order `←` and `→` walk them: each series' own numbered/seasonal
- * run kept together in the chronological order the franchise met its works.
+ * All entries of an open card in the order `←` and `→` walk them: under `"series"` sort each
+ * series' numbered/seasonal run is kept together in the order the franchise met its works; under
+ * `"chronological"` sort entries walk strictly oldest-first by start date.
  */
 export const orderedCardEntries = (
   franchise: CardFranchiseDescriptor | undefined,
   series: CardSeriesDescriptor | undefined,
   entry: CardEntryDescriptor,
+  sort: CardEntrySort = "series",
 ): CardEntryDescriptor[] => {
   if (franchise && franchise.entries.length > 1) {
-    return franchiseRoster(franchise, "all").flatMap((item) => (item.kind === "series" ? item.members : [item.entry]));
+    return franchiseRoster(franchise, "all", sort).flatMap((item) =>
+      item.kind === "series" ? item.members : [item.entry],
+    );
   }
-  if (series && series.entries.length > 1) return series.entries;
+  if (series && series.entries.length > 1) return sortSeriesEntries(series, sort);
   return [entry];
 };
 
@@ -555,8 +998,9 @@ export const stepCardZoom = (
   entry: CardEntryDescriptor,
   mediumFilter: Medium | "all",
   delta: 1 | -1,
+  sort: CardEntrySort = "series",
 ): CardZoomState | undefined => {
-  const all = orderedCardEntries(franchise, series, entry);
+  const all = orderedCardEntries(franchise, series, entry, sort);
   if (all.length <= 1) return undefined;
 
   if (state.scope === "franchise") {
@@ -566,12 +1010,19 @@ export const stepCardZoom = (
   }
 
   if (state.scope === "series") {
-    const pool = series && series.entries.length > 0 ? series.entries : all;
+    const pool = series && series.entries.length > 0 ? sortSeriesEntries(series, sort) : all;
     const target = delta === 1 ? pool[0] : pool[pool.length - 1];
-    return target ? { scope: "entry", entryKey: target.key } : undefined;
+    if (!target) return undefined;
+    return series?.standaloneGroup
+      ? { scope: "entry", entryKey: target.key, viaSeriesId: series.id }
+      : { scope: "entry", entryKey: target.key };
   }
 
   const at = all.findIndex((candidate) => candidate.key === entry.key);
   const next = at < 0 ? undefined : all[at + delta];
-  return next ? { scope: "entry", entryKey: next.key } : undefined;
+  if (!next) return undefined;
+  const keepVia = state.viaSeriesId && series?.standaloneGroup && series.subjectKeys.has(next.key);
+  return keepVia
+    ? { scope: "entry", entryKey: next.key, viaSeriesId: state.viaSeriesId }
+    : { scope: "entry", entryKey: next.key };
 };

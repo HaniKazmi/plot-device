@@ -20,25 +20,33 @@ import { ArtworkAccent, artworkPalette } from "./artworkPalette";
 import { ArtworkStandIn, HeroStatRow, MetadataLedger } from "./Card";
 import { shapeRatioValues, type ArtworkShape } from "./cardArrangement";
 import {
+  buildFranchiseStageSets,
+  buildSeriesStageTiles,
   cardBreadcrumbs,
   CardFallbackContext,
   CardFranchiseSelectContext,
   CardHierarchyContext,
+  findFranchiseSeries,
   franchiseRoster,
-  franchiseStripWorks,
   orderedCardEntries,
   resolveInitialZoom,
+  sortSeriesEntries,
+  STACK_TILE_EXTRA_HEIGHT,
+  STACK_TILE_EXTRA_WIDTH,
   stepCardZoom,
   StripSelectContext,
   tileArtworkRows,
   type CardBreadcrumb,
   type CardEntryDescriptor,
+  type CardEntrySort,
   type CardFranchiseDescriptor,
   type CardFranchiseSelect,
   type CardSeriesDescriptor,
   type CardZoomScope,
   type CardZoomState,
   type FranchiseRosterItem,
+  type FranchiseStageMode,
+  type StageArtworkTile,
   type TiledArtworkLayout,
 } from "./cardHierarchy";
 import { CARD_ZOOMABLE } from "./cardStep";
@@ -95,6 +103,16 @@ const zoomCardSx = (palette: Palette) => (theme: Theme) => ({
   },
 });
 
+const STAGE_MODE_OPTIONS: readonly SegmentOption<FranchiseStageMode>[] = [
+  { value: "series", label: "Series" },
+  { value: "all", label: "All art" },
+];
+
+const ENTRY_SORT_OPTIONS: readonly SegmentOption<CardEntrySort>[] = [
+  { value: "series", label: "By series" },
+  { value: "chronological", label: "Chronological" },
+];
+
 const zoomBarSx = (palette: Palette) => (theme: Theme) => ({
   display: "flex",
   alignItems: "center",
@@ -111,6 +129,8 @@ const zoomBarSx = (palette: Palette) => (theme: Theme) => ({
   borderBottom: `1px solid ${palette.line}`,
   [theme.breakpoints.down("sm")]: {
     ...pinnedSheetBar(theme),
+    gap: 0.625,
+    paddingInline: 1.25,
     order: -1,
     height: "auto",
     backgroundColor: palette.ground,
@@ -242,14 +262,21 @@ const tiledStageOuterSx = (palette: Palette, padSpacing: number) => (theme: Them
 });
 
 const tiledStageInnerSx =
-  <T,>(layout: TiledArtworkLayout<T>) =>
+  <T extends { stacked?: boolean }>(layout: TiledArtworkLayout<T>) =>
   (theme: Theme) => {
     const rowCount = layout.rows.length;
+    const stackRows = layout.rows.filter((row) => row.some((tile) => tile.stacked)).length;
+    const stackVert = stackRows > 0 ? ` - ${stackRows * STACK_TILE_EXTRA_HEIGHT}px` : "";
     const vertExpr =
-      rowCount <= 1 ? "(100cqh - 1px)" : `((100cqh - 1px - ${rowCount - 1} * var(--tile-gap)) / ${rowCount})`;
-    const horizExprs = layout.rowConstraints.map((c) =>
-      c.gaps === 0 ? `((100cqw - 1px) / ${c.aspect})` : `((100cqw - 1px - ${c.gaps} * var(--tile-gap)) / ${c.aspect})`,
-    );
+      rowCount <= 1
+        ? `(100cqh - 1px${stackVert})`
+        : `((100cqh - 1px${stackVert} - ${rowCount - 1} * var(--tile-gap)) / ${rowCount})`;
+    const horizExprs = layout.rowConstraints.map((c) => {
+      const stackHoriz = c.stacks ? ` - ${c.stacks * STACK_TILE_EXTRA_WIDTH}px` : "";
+      return c.gaps === 0
+        ? `((100cqw - 1px${stackHoriz}) / ${c.aspect})`
+        : `((100cqw - 1px${stackHoriz} - ${c.gaps} * var(--tile-gap)) / ${c.aspect})`;
+    });
     return {
       "--tile-gap": theme.spacing(layout.gapSpacing),
       "--tile-height": `min(${[vertExpr, ...horizExprs].join(", ")})`,
@@ -273,12 +300,14 @@ const TILED_STAGE_ROW_SX = {
   gap: "var(--tile-gap)",
 } as const;
 
+const tileRadius = (rowCount: number) => (rowCount <= 2 ? 1.5 : rowCount === 3 ? 1 : 0.75);
+
 const tiledItemSx = (palette: Palette, shape: ArtworkShape, rowCount: number) => (theme: Theme) => ({
   position: "relative",
   flex: "0 0 auto",
   height: "var(--tile-height)",
   width: `calc(var(--tile-height) * ${shapeRatioValues[shape]})`,
-  borderRadius: rowCount <= 2 ? 1.5 : rowCount === 3 ? 1 : 0.75,
+  borderRadius: tileRadius(rowCount),
   overflow: "hidden",
   border: `1px solid ${palette.line}`,
   boxShadow: rowCount <= 3 ? "0 12px 28px rgba(0, 0, 0, 0.34)" : "0 6px 14px rgba(0, 0, 0, 0.28)",
@@ -287,6 +316,104 @@ const tiledItemSx = (palette: Palette, shape: ArtworkShape, rowCount: number) =>
   "@media (hover: hover)": {
     transition: "transform 140ms ease, border-color 140ms ease",
     "&:hover": { borderColor: palette.onGround, transform: "scale(1.025)", zIndex: 1 },
+  },
+});
+
+const stackedTileButtonSx = (palette: Palette, shape: ArtworkShape) => (theme: Theme) => ({
+  position: "relative",
+  flex: "0 0 auto",
+  height: `calc(var(--tile-height) + ${STACK_TILE_EXTRA_HEIGHT}px)`,
+  width: `calc(var(--tile-height) * ${shapeRatioValues[shape]} + ${STACK_TILE_EXTRA_WIDTH}px)`,
+  paddingTop: `${STACK_TILE_EXTRA_HEIGHT}px`,
+  paddingRight: `${STACK_TILE_EXTRA_WIDTH}px`,
+  overflow: "visible",
+  textAlign: "left",
+  ...focusRingSx(theme, -2),
+  "@media (hover: hover)": {
+    "&:hover": { zIndex: 2 },
+    "&:hover .pd-stack-front": {
+      borderColor: palette.onGround,
+    },
+    "&:hover .pd-stack-back-1": {
+      transform: "translate(7px, -6px) rotate(3deg)",
+    },
+    "&:hover .pd-stack-back-2": {
+      transform: "translate(12px, -9px) rotate(5.5deg)",
+    },
+  },
+});
+
+const stackedBackLayerSx = (palette: Palette, shape: ArtworkShape, rowCount: number, layer: 1 | 2) => ({
+  pointerEvents: "none",
+  position: "absolute",
+  left: 0,
+  top: `${STACK_TILE_EXTRA_HEIGHT}px`,
+  height: "var(--tile-height)",
+  width: `calc(var(--tile-height) * ${shapeRatioValues[shape]})`,
+  borderRadius: tileRadius(rowCount),
+  overflow: "hidden",
+  border: `1px solid ${palette.line}`,
+  backgroundColor: palette.tile,
+  opacity: layer === 1 ? 0.86 : 0.7,
+  transform: layer === 1 ? "translate(5px, -4px) rotate(2deg)" : "translate(9px, -7px) rotate(4deg)",
+  transition: "transform 150ms ease",
+});
+
+const stackedFrontCardSx = (palette: Palette, rowCount: number) => ({
+  position: "relative",
+  width: "100%",
+  height: "100%",
+  borderRadius: tileRadius(rowCount),
+  overflow: "hidden",
+  border: `1px solid ${palette.line}`,
+  boxShadow: rowCount <= 3 ? "0 12px 28px rgba(0, 0, 0, 0.44)" : "0 6px 14px rgba(0, 0, 0, 0.34)",
+  transition: "border-color 140ms ease",
+});
+
+const tileBadgeSx = (dense: boolean, side: "left" | "right") => ({
+  position: "absolute",
+  top: dense ? 4 : 6,
+  ...(side === "right" ? { right: dense ? 4 : 6 } : { left: dense ? 4 : 6 }),
+  paddingX: dense ? 0.5 : 0.75,
+  paddingY: 0.125,
+  borderRadius: 0.75,
+  backgroundColor: "rgba(0, 0, 0, 0.76)",
+  color: "#fff",
+  fontSize: dense ? 10 : 11,
+  fontWeight: 700,
+  fontVariantNumeric: "tabular-nums",
+});
+
+const tileCaptionBarSx = (dense: boolean) => (theme: Theme) => ({
+  pointerEvents: "none",
+  position: "absolute",
+  insetInline: 0,
+  bottom: 0,
+  paddingTop: dense ? 1.75 : 2.5,
+  paddingBottom: dense ? 0.5 : 0.75,
+  paddingInline: dense ? 0.75 : 1,
+  backgroundImage: "linear-gradient(to top, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.58) 62%, rgba(0, 0, 0, 0) 100%)",
+  color: "#fff",
+  [theme.breakpoints.down("sm")]: {
+    paddingTop: 1.5,
+    paddingBottom: 0.5,
+    paddingInline: 0.625,
+  },
+});
+
+const tileCaptionTextSx = (dense: boolean) => (theme: Theme) => ({
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+  overflowWrap: "break-word",
+  fontSize: dense ? 11 : 12,
+  fontWeight: 700,
+  lineHeight: 1.2,
+  letterSpacing: "0.01em",
+  textShadow: "0 1px 3px rgba(0, 0, 0, 0.85)",
+  [theme.breakpoints.down("sm")]: {
+    fontSize: 10.5,
   },
 });
 
@@ -459,6 +586,10 @@ const ZoomableCardBody = ({
 
   const [zoom, setZoom] = useState<CardZoomState | undefined>(undefined);
   const [mediumFilter, setMediumFilter] = useState<Medium | "all">("all");
+  const [entrySort, setEntrySort] = useState<CardEntrySort>("series");
+  const [stageOverride, setStageOverride] = useState<{ franchise: string; mode: FranchiseStageMode } | undefined>(
+    undefined,
+  );
   const [sampledColours, setSampledColours] = useState<ReadonlyMap<string, Colour>>(() => new Map());
   const [ratios, setRatios] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
@@ -478,14 +609,18 @@ const ZoomableCardBody = ({
 
   const current = lookup?.forEntry(activeZoom.entryKey) ?? findInFallback(activeZoom.entryKey) ?? initialResolved;
   const activeEntry = current.entry;
+  const parentFranchise = current.franchise ?? initialResolved.franchise;
   const activeSeries =
     activeZoom.scope === "series"
       ? (lookup?.forSeries(activeZoom.seriesId)?.series ??
-        current.franchise?.series.find((s) => s.id === activeZoom.seriesId) ??
+        findFranchiseSeries(parentFranchise, activeZoom.seriesId) ??
         current.series)
-      : current.series && current.series.entries.length > 1
-        ? current.series
-        : undefined;
+      : activeZoom.scope === "entry" && activeZoom.viaSeriesId
+        ? (lookup?.forSeries(activeZoom.viaSeriesId)?.series ??
+          findFranchiseSeries(parentFranchise, activeZoom.viaSeriesId))
+        : current.series && current.series.entries.length > 1
+          ? current.series
+          : undefined;
 
   const rawFranchise =
     (activeZoom.scope === "franchise" ? lookup?.forFranchise(activeEntry.franchise) : undefined) ??
@@ -505,8 +640,20 @@ const ZoomableCardBody = ({
           : { scope: "entry", entryKey: activeEntry.key }
         : activeZoom;
 
-  const franchiseWorks =
-    effectiveZoom.scope === "franchise" && activeFranchise ? franchiseStripWorks(activeFranchise.entries) : [];
+  const franchiseStage =
+    effectiveZoom.scope === "franchise" && activeFranchise
+      ? buildFranchiseStageSets(activeFranchise, entrySort)
+      : undefined;
+  const effectiveStageMode: FranchiseStageMode = franchiseStage
+    ? stageOverride !== undefined && stageOverride.franchise === activeFranchise?.franchise
+      ? stageOverride.mode
+      : franchiseStage.defaultMode
+    : "all";
+  const franchiseStageTiles = franchiseStage
+    ? effectiveStageMode === "series"
+      ? franchiseStage.collapsed
+      : franchiseStage.uncollapsed
+    : [];
 
   const colourOf = (src: string | undefined): Colour | undefined => {
     if (!src) return undefined;
@@ -516,7 +663,7 @@ const ZoomableCardBody = ({
   const activeColour: Colour | undefined =
     effectiveZoom.scope === "franchise" && activeFranchise
       ? ((franchiseToColour({ franchise: activeFranchise.franchise }, scheme) || undefined) ??
-        colourOf(franchiseWorks[0]?.artwork) ??
+        colourOf(franchiseStageTiles[0]?.src) ??
         dialogProps.colour)
       : effectiveZoom.scope === "series" && activeSeries
         ? (colourOf(activeSeries.artwork) ?? colourOf(activeSeries.entries[0]?.artwork) ?? dialogProps.colour)
@@ -626,10 +773,26 @@ const ZoomableCardBody = ({
     mediumFilter === "all" || (activeFranchise !== undefined && activeFranchise.media.includes(mediumFilter))
       ? mediumFilter
       : "all";
-  const allEntries = orderedCardEntries(activeFranchise, activeSeries, activeEntry);
+  const allEntries = orderedCardEntries(activeFranchise, activeSeries, activeEntry, entrySort);
   const isMultiEntry = allEntries.length > 1;
-  const prevTarget = stepCardZoom(effectiveZoom, activeFranchise, activeSeries, activeEntry, effectiveMedium, -1);
-  const nextTarget = stepCardZoom(effectiveZoom, activeFranchise, activeSeries, activeEntry, effectiveMedium, 1);
+  const prevTarget = stepCardZoom(
+    effectiveZoom,
+    activeFranchise,
+    activeSeries,
+    activeEntry,
+    effectiveMedium,
+    -1,
+    entrySort,
+  );
+  const nextTarget = stepCardZoom(
+    effectiveZoom,
+    activeFranchise,
+    activeSeries,
+    activeEntry,
+    effectiveMedium,
+    1,
+    entrySort,
+  );
 
   const onArrowKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (!isMultiEntry) return;
@@ -660,7 +823,7 @@ const ZoomableCardBody = ({
         sx={zoomCardSx(dialogPalette)}
       >
         {effectiveZoom.scope === "franchise" && activeFranchise ? (
-          franchiseWorks.length === 0 ? (
+          franchiseStageTiles.length === 0 ? (
             <Box sx={heroStageSx(dialogPalette, false)}>
               <ArtworkStandIn
                 alt={activeFranchise.franchise}
@@ -670,9 +833,8 @@ const ZoomableCardBody = ({
               />
             </Box>
           ) : (
-            <FranchiseArtworkStage
-              franchise={activeFranchise}
-              works={franchiseWorks}
+            <TiledArtworkStage
+              tiles={franchiseStageTiles}
               palette={dialogPalette}
               failed={failed}
               onImageLoad={onImageLoad}
@@ -683,6 +845,7 @@ const ZoomableCardBody = ({
         ) : effectiveZoom.scope === "series" && activeSeries && activeSeries.distinctArt ? (
           <SeriesArtworkStage
             series={activeSeries}
+            sort={entrySort}
             palette={dialogPalette}
             failed={failed}
             onImageLoad={onImageLoad}
@@ -744,6 +907,17 @@ const ZoomableCardBody = ({
                 <ChevronRight fontSize="small" />
               </IconButton>
             </Stack>
+          )}
+          {franchiseStage?.canCollapse && activeFranchise && (
+            <Box sx={{ flexShrink: 0 }}>
+              <SegmentedControl
+                options={STAGE_MODE_OPTIONS}
+                value={effectiveStageMode}
+                onChange={(mode) => setStageOverride({ franchise: activeFranchise.franchise, mode })}
+                tone={dialogPalette}
+                ariaLabel="Franchise stage artwork grouping"
+              />
+            </Box>
           )}
           {franchiseHref && fullPageFranchise && (
             <Link
@@ -808,6 +982,8 @@ const ZoomableCardBody = ({
                         franchise={activeFranchise}
                         mediumFilter={effectiveMedium}
                         onMediumFilter={setMediumFilter}
+                        entrySort={entrySort}
+                        onEntrySort={setEntrySort}
                         failed={failed}
                         onImageError={markFailed}
                         palette={dialogPalette}
@@ -819,6 +995,8 @@ const ZoomableCardBody = ({
                         <SeriesRosterSection
                           series={activeSeries}
                           activeEntryKey={effectiveZoom.scope === "entry" ? activeEntry.key : undefined}
+                          entrySort={entrySort}
+                          onEntrySort={setEntrySort}
                           failed={failed}
                           onImageError={markFailed}
                           palette={dialogPalette}
@@ -924,15 +1102,6 @@ const BreadcrumbTrail = ({
   );
 };
 
-interface StageArtworkTile {
-  key: string;
-  label: string;
-  src: string;
-  shape: ArtworkShape;
-  badge?: string;
-  target: CardZoomState;
-}
-
 const TiledArtworkStage = ({
   tiles,
   palette,
@@ -962,6 +1131,92 @@ const TiledArtworkStage = ({
           >
             {row.map((tile) => {
               const missing = !tile.src || failed.has(tile.src);
+              if (tile.stacked) {
+                const back1 = tile.backSrcs?.[0];
+                const back2 = tile.backSrcs?.[1];
+                return (
+                  <ButtonBase
+                    key={tile.key}
+                    aria-label={tile.label}
+                    onClick={() => onSelect(tile.target)}
+                    sx={stackedTileButtonSx(palette, tile.shape)}
+                  >
+                    {back2 !== undefined && (
+                      <Box
+                        aria-hidden="true"
+                        className="pd-stack-back-2"
+                        sx={stackedBackLayerSx(palette, tile.shape, rowCount, 2)}
+                      >
+                        {back2 && !failed.has(back2) && (
+                          <Box
+                            component="img"
+                            crossOrigin="anonymous"
+                            src={back2}
+                            alt=""
+                            loading="lazy"
+                            onError={() => onImageError(back2)}
+                            sx={TILED_MEDIA_SX}
+                          />
+                        )}
+                      </Box>
+                    )}
+                    {back1 !== undefined && (
+                      <Box
+                        aria-hidden="true"
+                        className="pd-stack-back-1"
+                        sx={stackedBackLayerSx(palette, tile.shape, rowCount, 1)}
+                      >
+                        {back1 && !failed.has(back1) && (
+                          <Box
+                            component="img"
+                            crossOrigin="anonymous"
+                            src={back1}
+                            alt=""
+                            loading="lazy"
+                            onError={() => onImageError(back1)}
+                            sx={TILED_MEDIA_SX}
+                          />
+                        )}
+                      </Box>
+                    )}
+                    <Box
+                      className="pd-stack-front"
+                      sx={stackedFrontCardSx(palette, rowCount)}
+                    >
+                      {missing ? (
+                        <ArtworkStandIn
+                          alt={tile.label}
+                          palette={palette}
+                          sx={TILED_MEDIA_SX}
+                        />
+                      ) : (
+                        <Box
+                          component="img"
+                          crossOrigin="anonymous"
+                          src={tile.src}
+                          alt={tile.label}
+                          loading="lazy"
+                          onLoad={(event) => onImageLoad(event, tile.src)}
+                          onError={() => onImageError(tile.src)}
+                          sx={TILED_MEDIA_SX}
+                        />
+                      )}
+                      {tile.badge && <Box sx={tileBadgeSx(dense, "right")}>{tile.badge}</Box>}
+                      {tile.caption && (
+                        <Box sx={tileCaptionBarSx(dense)}>
+                          <Box
+                            component="span"
+                            sx={tileCaptionTextSx(dense)}
+                          >
+                            {tile.caption}
+                          </Box>
+                        </Box>
+                      )}
+                    </Box>
+                  </ButtonBase>
+                );
+              }
+
               return (
                 <ButtonBase
                   key={tile.key}
@@ -987,23 +1242,15 @@ const TiledArtworkStage = ({
                       sx={TILED_MEDIA_SX}
                     />
                   )}
-                  {tile.badge && (
-                    <Box
-                      sx={{
-                        position: "absolute",
-                        top: dense ? 4 : 6,
-                        left: dense ? 4 : 6,
-                        paddingX: dense ? 0.5 : 0.75,
-                        paddingY: 0.125,
-                        borderRadius: 0.75,
-                        backgroundColor: "rgba(0, 0, 0, 0.72)",
-                        color: "#fff",
-                        fontSize: dense ? 10 : 11,
-                        fontWeight: 700,
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {tile.badge}
+                  {tile.badge && <Box sx={tileBadgeSx(dense, "left")}>{tile.badge}</Box>}
+                  {tile.caption && (
+                    <Box sx={tileCaptionBarSx(dense)}>
+                      <Box
+                        component="span"
+                        sx={tileCaptionTextSx(dense)}
+                      >
+                        {tile.caption}
+                      </Box>
                     </Box>
                   )}
                 </ButtonBase>
@@ -1018,6 +1265,7 @@ const TiledArtworkStage = ({
 
 const SeriesArtworkStage = ({
   series,
+  sort,
   palette,
   failed,
   onImageLoad,
@@ -1025,81 +1273,28 @@ const SeriesArtworkStage = ({
   onSelect,
 }: {
   series: CardSeriesDescriptor;
+  sort: CardEntrySort;
   palette: Palette;
   failed: ReadonlySet<string>;
   onImageLoad: (event: SyntheticEvent<HTMLImageElement>, src: string) => void;
   onImageError: (src: string) => void;
   onSelect: (next: CardZoomState) => void;
-}) => {
-  const tiles: StageArtworkTile[] = series.entries.map((entry) => ({
-    key: entry.key,
-    label: entry.title,
-    src: entry.artwork || entry.workArtwork,
-    shape: series.shape,
-    badge: entry.badge,
-    target: { scope: "entry", entryKey: entry.key },
-  }));
-
-  return (
-    <TiledArtworkStage
-      tiles={tiles}
-      palette={palette}
-      failed={failed}
-      onImageLoad={onImageLoad}
-      onImageError={onImageError}
-      onSelect={onSelect}
-    />
-  );
-};
-
-const FranchiseArtworkStage = ({
-  franchise,
-  works,
-  palette,
-  failed,
-  onImageLoad,
-  onImageError,
-  onSelect,
-}: {
-  franchise: CardFranchiseDescriptor;
-  works: readonly CardEntryDescriptor[];
-  palette: Palette;
-  failed: ReadonlySet<string>;
-  onImageLoad: (event: SyntheticEvent<HTMLImageElement>, src: string) => void;
-  onImageError: (src: string) => void;
-  onSelect: (next: CardZoomState) => void;
-}) => {
-  const seriesById = new Map(franchise.series.map((s) => [s.id, s]));
-  const tiles: StageArtworkTile[] = works.map((item) => {
-    const parentSeries = item.seriesId ? seriesById.get(item.seriesId) : undefined;
-    const collapses = Boolean(parentSeries?.collapsesToWork);
-    return {
-      key: item.key,
-      label: collapses && item.seriesTitle ? item.seriesTitle : item.title,
-      src: item.artwork || item.workArtwork,
-      shape: item.shape,
-      target:
-        collapses && item.seriesId
-          ? { scope: "series", seriesId: item.seriesId, entryKey: item.key }
-          : { scope: "entry", entryKey: item.key },
-    };
-  });
-
-  return (
-    <TiledArtworkStage
-      tiles={tiles}
-      palette={palette}
-      failed={failed}
-      onImageLoad={onImageLoad}
-      onImageError={onImageError}
-      onSelect={onSelect}
-    />
-  );
-};
+}) => (
+  <TiledArtworkStage
+    tiles={buildSeriesStageTiles(series, sort)}
+    palette={palette}
+    failed={failed}
+    onImageLoad={onImageLoad}
+    onImageError={onImageError}
+    onSelect={onSelect}
+  />
+);
 
 const SeriesRosterSection = ({
   series,
   activeEntryKey,
+  entrySort,
+  onEntrySort,
   failed,
   onImageError,
   palette,
@@ -1107,64 +1302,90 @@ const SeriesRosterSection = ({
 }: {
   series: CardSeriesDescriptor;
   activeEntryKey?: string;
+  entrySort: CardEntrySort;
+  onEntrySort: (next: CardEntrySort) => void;
   failed: ReadonlySet<string>;
   onImageError: (src: string) => void;
   palette: Palette;
   onSelect: (next: CardZoomState) => void;
-}) => (
-  <Grid size={12}>
-    <Stack spacing={1}>
-      <Stack
-        direction="row"
-        sx={{ alignItems: "center", justifyContent: "space-between", gap: 1 }}
-      >
-        <Typography
-          variant="caption"
-          sx={{ color: palette.muted, ...LABEL_SX }}
+}) => {
+  const entries = sortSeriesEntries(series, entrySort);
+
+  return (
+    <Grid size={12}>
+      <Stack spacing={1}>
+        <Stack
+          direction="row"
+          sx={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1 }}
         >
-          {series.entriesHeading} · {series.title} ({series.unitLabel})
-        </Typography>
-        {activeEntryKey !== undefined && (
-          <ButtonBase
-            onClick={() => onSelect({ scope: "series", seriesId: series.id, entryKey: activeEntryKey })}
-            sx={overviewActionSx(palette)}
+          <Typography
+            variant="caption"
+            sx={{ color: palette.muted, ...LABEL_SX }}
           >
-            {series.kindLabel} overview
-            <ChevronRight sx={{ fontSize: 15 }} />
-          </ButtonBase>
-        )}
+            {series.entriesHeading} · {series.title} ({series.unitLabel})
+          </Typography>
+          {(!series.standaloneGroup || activeEntryKey !== undefined) && (
+            <Stack
+              direction="row"
+              sx={{ alignItems: "center", flexWrap: "wrap", gap: 1 }}
+            >
+              {!series.standaloneGroup && (
+                <SegmentedControl
+                  options={ENTRY_SORT_OPTIONS}
+                  value={entrySort}
+                  onChange={onEntrySort}
+                  tone={palette}
+                  ariaLabel="Sort series entries"
+                />
+              )}
+              {activeEntryKey !== undefined && (
+                <ButtonBase
+                  onClick={() => onSelect({ scope: "series", seriesId: series.id, entryKey: activeEntryKey })}
+                  sx={overviewActionSx(palette)}
+                >
+                  {series.kindLabel} overview
+                  <ChevronRight sx={{ fontSize: 15 }} />
+                </ButtonBase>
+              )}
+            </Stack>
+          )}
+        </Stack>
+        <Box sx={ROSTER_GRID_SX}>
+          {entries.map((entry) => {
+            const active = entry.key === activeEntryKey;
+            return (
+              <RosterEntryRow
+                key={entry.key}
+                entry={entry}
+                useRowTitle={!series.standaloneGroup}
+                active={active}
+                failed={failed}
+                onImageError={onImageError}
+                palette={palette}
+                onClick={() =>
+                  onSelect(
+                    active
+                      ? { scope: "series", seriesId: series.id, entryKey: entry.key }
+                      : series.standaloneGroup
+                        ? { scope: "entry", entryKey: entry.key, viaSeriesId: series.id }
+                        : { scope: "entry", entryKey: entry.key },
+                  )
+                }
+              />
+            );
+          })}
+        </Box>
       </Stack>
-      <Box sx={ROSTER_GRID_SX}>
-        {series.entries.map((entry) => {
-          const active = entry.key === activeEntryKey;
-          return (
-            <RosterEntryRow
-              key={entry.key}
-              entry={entry}
-              useRowTitle
-              active={active}
-              failed={failed}
-              onImageError={onImageError}
-              palette={palette}
-              onClick={() =>
-                onSelect(
-                  active
-                    ? { scope: "series", seriesId: series.id, entryKey: entry.key }
-                    : { scope: "entry", entryKey: entry.key },
-                )
-              }
-            />
-          );
-        })}
-      </Box>
-    </Stack>
-  </Grid>
-);
+    </Grid>
+  );
+};
 
 const FranchiseRosterSection = ({
   franchise,
   mediumFilter,
   onMediumFilter,
+  entrySort,
+  onEntrySort,
   failed,
   onImageError,
   palette,
@@ -1173,14 +1394,17 @@ const FranchiseRosterSection = ({
   franchise: CardFranchiseDescriptor;
   mediumFilter: Medium | "all";
   onMediumFilter: (next: Medium | "all") => void;
+  entrySort: CardEntrySort;
+  onEntrySort: (next: CardEntrySort) => void;
   failed: ReadonlySet<string>;
   onImageError: (src: string) => void;
   palette: Palette;
   onSelect: (next: CardZoomState) => void;
 }) => {
   const scheme = useScheme();
-  const blocks = groupRosterBlocks(franchiseRoster(franchise, mediumFilter));
+  const blocks = groupRosterBlocks(franchiseRoster(franchise, mediumFilter, entrySort));
   const crossMedia = franchise.media.length > 1;
+  const hasSeries = franchise.series.length > 0;
   const mediumOptions: SegmentOption<Medium | "all">[] = [
     { value: "all", label: "All" },
     ...franchise.media.map((medium) => ({ value: medium, label: mediumToLabel(medium) })),
@@ -1203,14 +1427,30 @@ const FranchiseRosterSection = ({
           >
             Entries · {visibleEntryCount}
           </Typography>
-          {crossMedia && (
-            <SegmentedControl
-              options={mediumOptions}
-              value={mediumFilter}
-              onChange={onMediumFilter}
-              tone={palette}
-              ariaLabel="Filter franchise entries by medium"
-            />
+          {(hasSeries || crossMedia) && (
+            <Stack
+              direction="row"
+              sx={{ alignItems: "center", flexWrap: "wrap", gap: 1 }}
+            >
+              {hasSeries && (
+                <SegmentedControl
+                  options={ENTRY_SORT_OPTIONS}
+                  value={entrySort}
+                  onChange={onEntrySort}
+                  tone={palette}
+                  ariaLabel="Sort franchise entries"
+                />
+              )}
+              {crossMedia && (
+                <SegmentedControl
+                  options={mediumOptions}
+                  value={mediumFilter}
+                  onChange={onMediumFilter}
+                  tone={palette}
+                  ariaLabel="Filter franchise entries by medium"
+                />
+              )}
+            </Stack>
           )}
         </Stack>
         <Stack spacing={1.5}>

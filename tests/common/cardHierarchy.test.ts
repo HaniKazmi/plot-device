@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildFranchiseStageSets,
   buildSameMediumFranchise,
+  buildSeriesStageTiles,
+  buildStandaloneGroups,
   cardBreadcrumbs,
+  findFranchiseSeries,
   franchiseRoster,
-  franchiseStripWorks,
   hasDistinctArt,
+  MAX_FRANCHISE_STAGE_LINES,
   orderedCardEntries,
+  orderEntriesChronologically,
   orderSeriesEntries,
   presentMedia,
   resolveInitialZoom,
+  sortSeriesEntries,
+  standaloneGroupId,
   stepCardZoom,
   tileArtworkRows,
   type CardEntryDescriptor,
@@ -106,40 +113,432 @@ describe("orderSeriesEntries", () => {
   });
 });
 
-describe("franchiseStripWorks & presentMedia", () => {
-  it("orders distinct works oldest-first by start date, deduplicating seasons by workKey and stepping back to workArtwork", () => {
-    const entries = [
-      makeEntry({
-        key: "andor-s2",
-        workKey: "Andor",
-        medium: "show",
-        artwork: "andor-s2.jpg",
-        workArtwork: "andor-show.jpg",
-        start: day(2025, 4, 1),
-        end: day(2025, 5, 1),
-      }),
-      makeEntry({
-        key: "andor-s1",
-        workKey: "Andor",
-        medium: "show",
-        artwork: "andor-s1.jpg",
-        workArtwork: "andor-show.jpg",
-        start: day(2022, 9, 1),
-        end: day(2022, 11, 1),
-      }),
-      makeEntry({ key: "rogue-one", medium: "movie", start: day(2024, 1, 1), end: day(2024, 1, 1) }),
-      makeEntry({ key: "jedi-1", medium: "game", start: day(2023, 5, 1), end: day(2023, 6, 1) }),
-      makeEntry({ key: "thrawn", medium: "book", start: day(2021, 1, 1), end: day(2021, 1, 10) }),
-    ];
+describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => {
+  it("shows clean poster-only tiles for distinct season posters and a season pill when falling back to the show-level poster", () => {
+    // Show A (SciAdv): all 3 seasons carry distinct season posters (!== workArtwork), plus a rewatch of S2.
+    const sciS1 = makeEntry({
+      key: "sci-s1",
+      workKey: "SciAdv",
+      franchise: "SciAdv",
+      seriesId: "show:SciAdv",
+      seriesNumber: 1,
+      badge: "S1",
+      medium: "show",
+      shape: "poster",
+      artwork: "chaos-head.jpg",
+      workArtwork: "sciadv-show.jpg",
+      start: day(2020, 1, 1),
+      end: day(2020, 1, 10),
+    });
+    const sciS2 = makeEntry({
+      key: "sci-s2",
+      workKey: "SciAdv",
+      franchise: "SciAdv",
+      seriesId: "show:SciAdv",
+      seriesNumber: 2,
+      badge: "S2",
+      medium: "show",
+      shape: "poster",
+      artwork: "steins-gate.jpg",
+      workArtwork: "sciadv-show.jpg",
+      start: day(2021, 1, 1),
+      end: day(2021, 1, 10),
+    });
+    const sciS2Rewatch = makeEntry({
+      key: "sci-s2-rewatch",
+      workKey: "SciAdv",
+      franchise: "SciAdv",
+      seriesId: "show:SciAdv",
+      seriesNumber: 2,
+      badge: "S2",
+      medium: "show",
+      shape: "poster",
+      artwork: "steins-gate.jpg",
+      workArtwork: "sciadv-show.jpg",
+      start: day(2024, 1, 1),
+      end: day(2024, 1, 10),
+    });
+    const sciSeries = makeSeries("show:SciAdv", "Science Adventure", [sciS1, sciS2, sciS2Rewatch], "show");
 
-    const works = franchiseStripWorks(entries);
-    expect(works.map((e) => [e.key, e.artwork])).toEqual([
-      ["thrawn", "thrawn.jpg"],
-      ["andor-s1", "andor-show.jpg"],
-      ["jedi-1", "jedi-1.jpg"],
-      ["rogue-one", "rogue-one.jpg"],
+    // Show B (Andor): S1 uses the show-level poster (artwork === workArtwork); S2 has a distinct poster.
+    const andorS1 = makeEntry({
+      key: "andor-s1",
+      workKey: "Andor",
+      franchise: "SciAdv",
+      seriesId: "show:Andor",
+      seriesNumber: 1,
+      badge: "S1",
+      medium: "show",
+      shape: "poster",
+      artwork: "andor-show.jpg",
+      workArtwork: "andor-show.jpg",
+      start: day(2022, 9, 1),
+      end: day(2022, 11, 1),
+    });
+    const andorS2 = makeEntry({
+      key: "andor-s2",
+      workKey: "Andor",
+      franchise: "SciAdv",
+      seriesId: "show:Andor",
+      seriesNumber: 2,
+      badge: "S2",
+      medium: "show",
+      shape: "poster",
+      artwork: "andor-s2.jpg",
+      workArtwork: "andor-show.jpg",
+      start: day(2025, 4, 1),
+      end: day(2025, 5, 1),
+    });
+    const andorSeries = makeSeries("show:Andor", "Andor", [andorS1, andorS2], "show");
+
+    // Show C (Mandalorian): all 3 seasons share the show-level poster (!distinctArt).
+    const mandoS1 = makeEntry({
+      key: "mando-s1",
+      workKey: "Mando",
+      franchise: "SciAdv",
+      seriesId: "show:Mando",
+      seriesNumber: 1,
+      badge: "S1",
+      medium: "show",
+      shape: "poster",
+      artwork: "mando-show.jpg",
+      workArtwork: "mando-show.jpg",
+      start: day(2021, 5, 1),
+      end: day(2021, 5, 10),
+    });
+    const mandoS2 = makeEntry({
+      key: "mando-s2",
+      workKey: "Mando",
+      franchise: "SciAdv",
+      seriesId: "show:Mando",
+      seriesNumber: 2,
+      badge: "S2",
+      medium: "show",
+      shape: "poster",
+      artwork: "mando-show.jpg",
+      workArtwork: "mando-show.jpg",
+      start: day(2022, 5, 1),
+      end: day(2022, 5, 10),
+    });
+    const mandoS3 = makeEntry({
+      key: "mando-s3",
+      workKey: "Mando",
+      franchise: "SciAdv",
+      seriesId: "show:Mando",
+      seriesNumber: 3,
+      badge: "S3",
+      medium: "show",
+      shape: "poster",
+      artwork: "mando-show.jpg",
+      workArtwork: "mando-show.jpg",
+      start: day(2023, 5, 1),
+      end: day(2023, 5, 10),
+    });
+    const mandoSeries = makeSeries("show:Mando", "The Mandalorian", [mandoS1, mandoS2, mandoS3], "show");
+
+    // 1-season standalone show (Obi-Wan): no parentSeries, clean poster-only tile.
+    const obiWan = makeEntry({
+      key: "obi-s1",
+      workKey: "ObiWan",
+      franchise: "SciAdv",
+      seriesNumber: 1,
+      badge: "S1",
+      medium: "show",
+      shape: "poster",
+      artwork: "obi-show.jpg",
+      workArtwork: "obi-show.jpg",
+      start: day(2023, 1, 1),
+      end: day(2023, 1, 5),
+    });
+
+    const entries = [sciS1, sciS2, mandoS1, mandoS2, andorS1, obiWan, mandoS3, sciS2Rewatch, andorS2];
+    const franchise = makeFranchise("SciAdv", entries, [sciSeries, mandoSeries, andorSeries]);
+
+    const sets = buildFranchiseStageSets(franchise, "series");
+    // 6 narrow 2:3 posters fit in 2 lines (<= MAX_FRANCHISE_STAGE_LINES = 3), so All art is default!
+    expect(sets.uncollapsedLines).toBeLessThanOrEqual(MAX_FRANCHISE_STAGE_LINES);
+    expect(sets.autoCollapse).toBe(false);
+    expect(sets.defaultMode).toBe("all");
+    expect(sets.canCollapse).toBe(true);
+
+    expect(sets.uncollapsed.map((t) => ({ src: t.src, badge: t.badge, scope: t.target.scope }))).toEqual([
+      { src: "chaos-head.jpg", badge: undefined, scope: "entry" },
+      { src: "steins-gate.jpg", badge: undefined, scope: "entry" },
+      { src: "mando-show.jpg", badge: "S1–S3", scope: "series" },
+      { src: "andor-show.jpg", badge: "S1", scope: "entry" },
+      { src: "andor-s2.jpg", badge: undefined, scope: "entry" },
+      { src: "obi-show.jpg", badge: undefined, scope: "entry" },
     ]);
-    expect(presentMedia(entries)).toEqual(["game", "show", "movie", "book"]);
+
+    // Series stage tiles for Andor and SciAdv obey the same distinct-vs-show-poster rule.
+    expect(buildSeriesStageTiles(sciSeries).map((t) => [t.src, t.badge])).toEqual([
+      ["chaos-head.jpg", undefined],
+      ["steins-gate.jpg", undefined],
+    ]);
+    expect(buildSeriesStageTiles(andorSeries).map((t) => [t.src, t.badge])).toEqual([
+      ["andor-show.jpg", "S1"],
+      ["andor-s2.jpg", undefined],
+    ]);
+
+    expect(presentMedia(entries)).toEqual(["show"]);
+  });
+
+  it("auto-collapses multi-entry series into Mock B stack decks only when uncollapsed lines exceed 3 lines", () => {
+    // 14 narrow book covers (2 trilogies + 2 quartets) fit in 2 lines (<= 3 lines) -> stays uncollapsed ("all").
+    const makeBookGroup = (prefix: string, count: number, year: number) => {
+      const books = Array.from({ length: count }, (_, idx) =>
+        makeEntry({
+          key: `${prefix}-${idx + 1}`,
+          franchise: "Books14",
+          seriesId: `book:${prefix}`,
+          seriesNumber: idx + 1,
+          badge: `#${idx + 1}`,
+          medium: "book",
+          shape: "cover",
+          start: day(year, idx + 1, 1),
+          end: day(year, idx + 1, 10),
+        }),
+      );
+      return { books, series: makeSeries(`book:${prefix}`, prefix, books, "book") };
+    };
+    const bGroups = [
+      makeBookGroup("A", 3, 2020),
+      makeBookGroup("B", 3, 2021),
+      makeBookGroup("C", 4, 2022),
+      makeBookGroup("D", 4, 2023),
+    ];
+    const booksFranchise = makeFranchise(
+      "Books14",
+      bGroups.flatMap((g) => g.books),
+      bGroups.map((g) => g.series),
+    );
+    const bookSets = buildFranchiseStageSets(booksFranchise);
+    expect(bookSets.uncollapsed).toHaveLength(14);
+    expect(bookSets.uncollapsedLines).toBe(2);
+    expect(bookSets.autoCollapse).toBe(false);
+    expect(bookSets.defaultMode).toBe("all");
+    expect(bookSets.canCollapse).toBe(true);
+
+    // The exact same item count (14 items) as wide 16:9 game banners needs 4 lines (> 3 lines) -> auto-collapses!
+    const makeGameGroup = (prefix: string, count: number, year: number) => {
+      const games = Array.from({ length: count }, (_, idx) =>
+        makeEntry({
+          key: `${prefix}-${idx + 1}`,
+          workKey: { id: `${prefix}-${idx + 1}` },
+          franchise: "Games14",
+          seriesId: `game:${prefix}`,
+          seriesNumber: idx + 1,
+          badge: `#${idx + 1}`,
+          medium: "game",
+          shape: "banner",
+          start: day(year, idx + 1, 1),
+          end: day(year, idx + 1, 10),
+        }),
+      );
+      return { games, series: makeSeries(`game:${prefix}`, prefix, games, "game") };
+    };
+    const gGroups = [
+      makeGameGroup("RE", 2, 2020),
+      makeGameGroup("RERemake", 4, 2021),
+      makeGameGroup("REVillage", 4, 2022),
+      makeGameGroup("RESpin", 3, 2023),
+    ];
+    const soloGame = makeEntry({
+      key: "re-solo",
+      workKey: { id: "re-solo" },
+      franchise: "Games14",
+      medium: "game",
+      shape: "banner",
+      start: day(2024, 1, 1),
+      end: day(2024, 1, 10),
+    });
+    const gamesFranchise = makeFranchise(
+      "Games14",
+      [...gGroups.flatMap((g) => g.games), soloGame],
+      gGroups.map((g) => g.series),
+    );
+
+    const gameSets = buildFranchiseStageSets(gamesFranchise);
+    expect(gameSets.uncollapsed).toHaveLength(14);
+    expect(gameSets.uncollapsedLines).toBe(4);
+    expect(gameSets.autoCollapse).toBe(true);
+    expect(gameSets.defaultMode).toBe("series");
+    expect(gameSets.collapsed).toHaveLength(5);
+    expect(gameSets.collapsedLines).toBe(2);
+
+    // 2-entry series gets 1 peeking back layer; 3+-entry series gets 2 peeking back layers; 1 standalone stays unstacked.
+    expect(gameSets.collapsed[0]).toMatchObject({
+      key: "series:game:RE",
+      stacked: true,
+      badge: "×2",
+      caption: "RE",
+      backSrcs: ["RE-2.jpg"],
+      target: { scope: "series", seriesId: "game:RE", entryKey: "RE-1" },
+    });
+    expect(gameSets.collapsed[1]).toMatchObject({
+      key: "series:game:RERemake",
+      stacked: true,
+      badge: "×4",
+      caption: "RERemake",
+      backSrcs: ["RERemake-2.jpg", "RERemake-3.jpg"],
+      target: { scope: "series", seriesId: "game:RERemake", entryKey: "RERemake-1" },
+    });
+    expect(gameSets.collapsed[4]).toMatchObject({
+      key: "re-solo",
+      caption: "re-solo",
+      target: { scope: "entry", entryKey: "re-solo" },
+    });
+    expect(gameSets.collapsed[4].stacked).toBeUndefined();
+    expect(gameSets.uncollapsed.every((tile) => tile.caption === undefined)).toBe(true);
+
+    // Tiling collapsed stack decks records stack counts in rowConstraints.
+    const collapsedLayout = tileArtworkRows(gameSets.collapsed);
+    expect(collapsedLayout.rowConstraints.some((c) => (c.stacks ?? 0) > 0)).toBe(true);
+  });
+
+  it("collapses 2+ standalone items per medium into 'Other <Media>' or '<Media>' stacks with captions, leaving 1-item media unstacked", () => {
+    const ot1 = makeEntry({
+      key: "anh",
+      franchise: "Star Wars",
+      seriesId: "movie:OT",
+      seriesNumber: 1,
+      badge: "#1",
+      medium: "movie",
+      shape: "banner",
+      start: day(2019, 1, 1),
+      end: day(2019, 1, 1),
+    });
+    const ot2 = makeEntry({
+      key: "esb",
+      franchise: "Star Wars",
+      seriesId: "movie:OT",
+      seriesNumber: 2,
+      badge: "#2",
+      medium: "movie",
+      shape: "banner",
+      start: day(2019, 1, 2),
+      end: day(2019, 1, 2),
+    });
+    const otSeries = makeSeries("movie:OT", "Original Trilogy", [ot1, ot2], "movie");
+
+    // Dated earlier than Original Trilogy (2016 < 2019), yet "Other Movies" still always stands at the end!
+    const rogue = makeEntry({
+      key: "rogue",
+      title: "Rogue One",
+      franchise: "Star Wars",
+      medium: "movie",
+      shape: "banner",
+      hours: 2.2,
+      score: 9,
+      start: day(2016, 12, 16),
+      end: day(2016, 12, 16),
+    });
+    const solo = makeEntry({
+      key: "solo",
+      title: "Solo",
+      franchise: "Star Wars",
+      medium: "movie",
+      shape: "banner",
+      hours: 2.3,
+      score: 7,
+      start: day(2018, 5, 25),
+      end: day(2018, 5, 25),
+    });
+
+    // 2 standalone books with NO book series in franchise -> collapses to "Books"
+    const thrawn = makeEntry({
+      key: "thrawn",
+      title: "Thrawn",
+      franchise: "Star Wars",
+      medium: "book",
+      shape: "cover",
+      hours: 14,
+      score: 8,
+      start: day(2021, 1, 1),
+      end: day(2021, 1, 10),
+    });
+    const kenobiBook = makeEntry({
+      key: "kenobi-book",
+      title: "Kenobi",
+      franchise: "Star Wars",
+      medium: "book",
+      shape: "cover",
+      hours: 12,
+      score: 8,
+      start: day(2021, 3, 1),
+      end: day(2021, 3, 10),
+    });
+
+    // Only 1 standalone 1-season show -> stays unstacked with its own standaloneTitle ("Obi-Wan Kenobi")
+    const obiShow = makeEntry({
+      key: "obi-s1",
+      title: "Obi-Wan Kenobi S1",
+      standaloneTitle: "Obi-Wan Kenobi",
+      badge: "S1",
+      franchise: "Star Wars",
+      medium: "show",
+      shape: "poster",
+      start: day(2022, 5, 1),
+      end: day(2022, 6, 1),
+    });
+
+    const sw = makeFranchise("Star Wars", [rogue, solo, ot1, ot2, thrawn, kenobiBook, obiShow], [otSeries]);
+    const groups = buildStandaloneGroups(sw);
+    expect(groups.map((g) => [g.id, g.title, g.unitLabel])).toEqual([
+      [standaloneGroupId("Star Wars", "movie"), "Other Movies", "2 films"],
+      [standaloneGroupId("Star Wars", "book"), "Books", "2 books"],
+    ]);
+
+    const sets = buildFranchiseStageSets(sw, "series");
+    expect(
+      sets.collapsed.map((t) => ({ caption: t.caption, badge: t.badge, stacked: t.stacked, scope: t.target.scope })),
+    ).toEqual([
+      { caption: "Original Trilogy", badge: "×2", stacked: true, scope: "series" },
+      { caption: "Books", badge: "×2", stacked: true, scope: "series" },
+      { caption: "Obi-Wan Kenobi", badge: undefined, stacked: undefined, scope: "entry" },
+      { caption: "Other Movies", badge: "×2", stacked: true, scope: "series" },
+    ]);
+    expect(buildFranchiseStageSets(sw, "chronological").collapsed.at(-1)?.caption).toBe("Other Movies");
+
+    // Zooming into "Other Movies" resolves its synthetic series descriptor, clean stage tiles, stats, and breadcrumbs.
+    const otherMovies = findFranchiseSeries(sw, standaloneGroupId("Star Wars", "movie"))!;
+    expect(otherMovies.standaloneGroup).toBe(true);
+    expect(otherMovies.stats("light")).toEqual([
+      { label: "Avg Score", value: "8/10", colour: expect.any(String) },
+      { label: "Films", value: 2 },
+      { label: "Hours", value: 4.5 },
+    ]);
+    const groupStage = buildSeriesStageTiles(otherMovies);
+    expect(groupStage.map((t) => [t.key, t.badge, t.target])).toEqual([
+      ["rogue", undefined, { scope: "entry", entryKey: "rogue", viaSeriesId: otherMovies.id }],
+      ["solo", undefined, { scope: "entry", entryKey: "solo", viaSeriesId: otherMovies.id }],
+    ]);
+
+    // Breadcrumbs inside a standalone group name the entry's full title (never an "S1" badge) and preserve back-nav.
+    const viaEntryState = { scope: "entry" as const, entryKey: "rogue", viaSeriesId: otherMovies.id };
+    const crumbs = cardBreadcrumbs(viaEntryState, sw, otherMovies, rogue, "light");
+    expect(crumbs.map((c) => [c.label, c.active])).toEqual([
+      ["Star Wars", false],
+      ["Other Movies", false],
+      ["Rogue One", true],
+    ]);
+
+    // Stepping inside "Other Movies" keeps viaSeriesId within the group and drops it once crossing outside.
+    const stepInside = stepCardZoom(viaEntryState, sw, otherMovies, rogue, "all", 1);
+    expect(stepInside).toEqual({ scope: "entry", entryKey: "solo", viaSeriesId: otherMovies.id });
+    const stepOut = stepCardZoom(
+      { scope: "entry", entryKey: "solo", viaSeriesId: otherMovies.id },
+      sw,
+      otherMovies,
+      solo,
+      "all",
+      1,
+    );
+    expect(stepOut).toEqual({ scope: "entry", entryKey: "anh" });
+
+    // A 1-medium 0-series franchise never wraps 100% of itself into a single redundant standalone stack.
+    const pureStandalones = makeFranchise("Ghibli", [rogue, solo], []);
+    expect(buildStandaloneGroups(pureStandalones)).toEqual([]);
   });
 });
 
@@ -356,6 +755,45 @@ describe("orderedCardEntries & stepCardZoom", () => {
       scope: "entry",
       entryKey: "andor-s2",
     });
+
+    // Under "chronological" sort, roster, stage tiles, series ordering, and ←/→ stepping follow start dates.
+    expect(orderEntriesChronologically([s2, rogue, s1]).map((e) => e.key)).toEqual([
+      "andor-s1",
+      "rogue-one",
+      "andor-s2",
+    ]);
+    expect(
+      franchiseRoster(franchise, "all", "chronological").map((item) => item.kind === "standalone" && item.entry.key),
+    ).toEqual(["andor-s1", "rogue-one", "andor-s2"]);
+    expect(orderedCardEntries(franchise, series, s1, "chronological").map((e) => e.key)).toEqual([
+      "andor-s1",
+      "rogue-one",
+      "andor-s2",
+    ]);
+    expect(
+      stepCardZoom({ scope: "entry", entryKey: "andor-s1" }, franchise, series, s1, "all", 1, "chronological"),
+    ).toEqual({
+      scope: "entry",
+      entryKey: "rogue-one",
+    });
+    expect(
+      stepCardZoom({ scope: "entry", entryKey: "rogue-one" }, franchise, undefined, rogue, "all", 1, "chronological"),
+    ).toEqual({
+      scope: "entry",
+      entryKey: "andor-s2",
+    });
+
+    const prequelFirst = makeSeries(
+      "movie:SW",
+      "Star Wars",
+      orderSeriesEntries([
+        makeEntry({ key: "ep1", seriesNumber: 1, start: day(2024, 5, 1) }),
+        makeEntry({ key: "ep4", seriesNumber: 4, start: day(2020, 5, 1) }),
+      ]),
+      "movie",
+    );
+    expect(sortSeriesEntries(prequelFirst, "series").map((e) => e.key)).toEqual(["ep1", "ep4"]);
+    expect(sortSeriesEntries(prequelFirst, "chronological").map((e) => e.key)).toEqual(["ep4", "ep1"]);
   });
 });
 
