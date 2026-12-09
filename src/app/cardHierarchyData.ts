@@ -222,8 +222,10 @@ export const buildCardHierarchy = (library: Library, items: OmniItem[], today: Y
       ],
       rows: () => franchiseLedgerRows(group, seriesList, today),
     };
+    const standaloneGroups = buildStandaloneGroups(descriptor);
+    descriptor.standaloneGroups = standaloneGroups;
     franchisesByName.set(franchise, descriptor);
-    for (const standaloneGroup of buildStandaloneGroups(descriptor)) {
+    for (const standaloneGroup of standaloneGroups) {
       seriesById.set(standaloneGroup.id, standaloneGroup);
     }
   }

@@ -23,13 +23,16 @@ import type { OmniItem } from "../common/medium";
 import OmniCardMediaImage from "../app/CardMediaImage";
 import { MIXED_CARD_SIZING, workLabels } from "../app/cardData";
 import { MEDIUM_LABEL_HEIGHT } from "../app/MediumLabel";
+import { moduleOf, omniWork } from "../app/media";
 import { mediumBand } from "../app/mediumBand";
 import {
   GALLERY_CATEGORIES,
   GALLERY_SORTS,
   galleryColour,
   galleryGroups,
+  shelfItemOpenLabel,
   shelfItemScope,
+  worksIn,
   type GalleryCategory,
   type GallerySort,
   type Shelf as ShelfGroup,
@@ -349,23 +352,32 @@ const ShelfPicture = ({
   band: MediaBand<OmniItem>;
 }) => {
   const grouped = card.members.length > 1;
+  const workCount = grouped ? worksIn(card.members) : 1;
+  const multiWork = workCount > 1;
+  const item = grouped ? omniWork(card.item) : card.item;
 
   return (
     <OmniCardMediaImage
-      item={card.item}
-      initialScope={grouped ? "franchise" : shelfItemScope(card.item)}
+      item={item}
+      initialScope={multiWork ? "franchise" : grouped ? moduleOf(item).workScope : shelfItemScope(card.item)}
       lazy
       // A band rather than a footer, so a card here names its medium the way one in the drill-down
       // does. With no words beside or beneath it the card is arranged by nothing, and the picture
       // keeps the whole of the height the row gives it beside or below the band.
-      mediaBand={{ node: band.render(card.item), height: band.height }}
+      mediaBand={{ node: band.render(item), height: band.height }}
       // The row fixes the height and each picture takes the width its medium's shape gives it, so
       // a banner and a poster stand at one height in their own shapes; the card holds that width
       // before the artwork arrives, which is what a wall's offsets are read in.
       rowSize={ROW_SIZE}
       sx={AUTO_WIDTH_SX}
-      chip={grouped ? { label: format(card.members.length), icon: <Collections /> } : undefined}
-      openLabel={grouped ? `Open ${card.item.franchise}, ${stated(card.members.length, "works")}` : undefined}
+      chip={multiWork ? { label: format(workCount), icon: <Collections /> } : undefined}
+      openLabel={
+        multiWork
+          ? `Open ${item.franchise}, ${stated(workCount, "works")}`
+          : grouped
+            ? item.name
+            : shelfItemOpenLabel(card.item)
+      }
     />
   );
 };

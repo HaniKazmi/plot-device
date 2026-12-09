@@ -401,12 +401,22 @@ describe("the medium is dispatched in one place", () => {
   // never the one somebody wrote with a default. The registry answers instead, so a surface asks
   // `MEDIA[item.medium]` and the four arms live in the four domain folders.
   const SWITCHES_ON_MEDIUM = /switch\s*\(\s*[\w.]*medium\s*\)/;
+  const LITERAL_MEDIUM_CHECK = /\b[\w.]*medium\s*[!=]==\s*["'](?:game|show|movie|book)["']/;
 
   const allFiles = [...sourceFilesUnder("common"), ...sourceFilesUnder("utils"), ...DOMAINS.flatMap(sourceFilesUnder)];
+  const sharedFiles = [...sourceFilesUnder("common"), ...sourceFilesUnder("utils")];
 
   it("has no switch on a medium outside app/", () => {
     const offenders = allFiles
       .filter((file) => SWITCHES_ON_MEDIUM.test(readFileSync(file, "utf8")))
+      .map((file) => file.replace(SRC, "src"));
+
+    expect(offenders).toEqual([]);
+  });
+
+  it("has no literal medium branch in common/ or utils/", () => {
+    const offenders = sharedFiles
+      .filter((file) => LITERAL_MEDIUM_CHECK.test(readFileSync(file, "utf8")))
       .map((file) => file.replace(SRC, "src"));
 
     expect(offenders).toEqual([]);
@@ -417,6 +427,8 @@ describe("the medium is dispatched in one place", () => {
     expect(SWITCHES_ON_MEDIUM.test("switch (medium) {")).toBe(true);
     // The other discriminants this codebase switches on are none of its business.
     expect(SWITCHES_ON_MEDIUM.test("switch (category) {")).toBe(false);
+    expect(LITERAL_MEDIUM_CHECK.test('medium === "show"')).toBe(true);
+    expect(LITERAL_MEDIUM_CHECK.test('item.medium !== "game"')).toBe(true);
   });
 });
 

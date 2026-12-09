@@ -3,6 +3,7 @@ import { YearMonthDay } from "../../src/common/date";
 import { bucketGroups, cardRuns, finishedItems, foldLabel, IN_PROGRESS } from "../../src/common/finishedData";
 import {
   asWork,
+  formatSeasonPill,
   seasonEntryDescriptor,
   seasonKey,
   seasonRows,
@@ -121,6 +122,18 @@ describe("asWork", () => {
     expect(asWork(custom).artwork).toBe("show.jpg");
     expect(asWork(shared)).toBe(shared);
     expect(asWork(seasonOnly)).toBe(seasonOnly);
+  });
+
+  it("falls back to an earlier season's poster on showSeriesDescriptor when showArtwork and the latest season are blank", () => {
+    const partial = showSeasons(
+      { showArtwork: "", artwork: "" },
+      { s: 1, artwork: "s1.jpg", endDate: YearMonthDay.get(2022, 6, 1) },
+      { s: 2, artwork: "", endDate: YearMonthDay.get(2023, 6, 1) },
+    );
+    const descriptor = showSeriesDescriptor(partial, YearMonthDay.get(2026, 1, 1));
+
+    expect(descriptor.artwork).toBe("s1.jpg");
+    expect(formatSeasonPill(descriptor.entries)).toBe("S1–S2");
   });
 });
 
