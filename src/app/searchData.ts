@@ -653,12 +653,8 @@ export const searchUnion = (index: SearchIndex, query: string, limit = HITS_PER_
 };
 
 /**
- * A set of the union's rows as one card per work, newest first — what a layer listing an arbitrary
- * slice of the library shows.
- *
- * The gallery's own collapse, asked for a shelving that cannot split anything: every row of a work
- * carries that work's franchise, so grouping by franchise before collapsing by work leaves each
- * work whole and the flattened result is one card apiece whatever the slice was chosen by.
+ * A set of the union's rows collapsed the way the gallery shelves them — per `(work, artwork)`,
+ * folding shared-poster seasons while keeping unique season posters distinct — newest first.
  */
 const worksOf = (items: OmniItem[], today: YearMonthDay): ShelfItem[] =>
   galleryStripOrder(galleryWorks(items, "franchise", today), "recent");

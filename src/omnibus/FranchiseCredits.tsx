@@ -13,10 +13,10 @@ import { FranchiseLink } from "../common/ValueLink";
 import { useScheme } from "../common/useScheme";
 import OmniCardMediaImage from "../app/CardMediaImage";
 import { MIXED_CARD_SIZING, workLabels } from "../app/cardData";
-import { galleryStripOrder, galleryWorks, shelfItemScope, worksIn } from "../app/galleryData";
+import { galleryStripOrder, galleryWholeWorks, shelfItemScope, worksIn } from "../app/galleryData";
 import { MediumDot } from "../app/MediaCounts";
 import { mediumBand } from "../app/mediumBand";
-import type { Medium } from "../utils/types";
+import { mediumWorkNoun } from "../utils/types";
 import { CREDIT_ROLES, creditColumn, creditIndex, selfPublished, type Maker } from "./franchiseData";
 
 /** How many names a column lists before its own cut. */
@@ -29,14 +29,6 @@ const GAME_ROLES: readonly SegmentOption<GameRole>[] = [
   { value: "developer", label: "Developer" },
   { value: "publisher", label: "Publisher" },
 ];
-
-/** What a column counts the franchise's works of its medium in: whole works, a show and not its seasons. */
-const WORK_UNITS: Record<Medium, [string, string]> = {
-  book: ["book", "books"],
-  movie: ["film", "films"],
-  game: ["game", "games"],
-  show: ["show", "shows"],
-};
 
 /**
  * Who made a franchise, a column per medium: who wrote the books, directed the films, made the
@@ -69,7 +61,7 @@ const FranchiseCredits = ({ items, library }: { items: OmniItem[]; library: Omni
     return {
       ...column,
       works,
-      unit: WORK_UNITS[column.medium][works === 1 ? 0 : 1],
+      unit: mediumWorkNoun(column.medium, works),
       makers: creditColumn(own, index, column.role),
     };
   });
@@ -145,7 +137,7 @@ const FranchiseCredits = ({ items, library }: { items: OmniItem[]; library: Omni
         <DrilldownDialog
           title={opened.name}
           onClose={() => setOpened(null)}
-          content={galleryStripOrder(galleryWorks(opened.everything, "franchise", CURRENT_PLAINDATE), "recent")}
+          content={galleryStripOrder(galleryWholeWorks(opened.everything, CURRENT_PLAINDATE), "recent")}
           cardKey={(item) => `maker-${item.key}`}
           labelComponent={workLabels}
           initialScopeOf={shelfItemScope}

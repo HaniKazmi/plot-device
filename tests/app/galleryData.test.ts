@@ -10,6 +10,8 @@ import {
   galleryItems,
   galleryStripOrder,
   galleryValue,
+  galleryWholeWorks,
+  shelfItemOpenLabel,
   shelfItemScope,
 } from "../../src/app/galleryData";
 import { omniArtwork } from "../../src/app/media";
@@ -138,6 +140,7 @@ describe("shelving", () => {
     expect(group.all).toHaveLength(1);
     expect(group.count).toBe(1);
     expect(shelfItemScope(group.all[0])).toBe("series");
+    expect(shelfItemOpenLabel(group.all[0])).toBe("Severance");
     expect(workLabels(group.all[0])[1]).toEqual(["Severance"]);
   });
 
@@ -154,7 +157,35 @@ describe("shelving", () => {
     expect(group.all.map(omniArtwork)).toEqual(["severance.jpg", "severance-s3.jpg"]);
     expect(group.all.map((item) => item.hours)).toEqual([15, 7.5]);
     expect(group.all.map(shelfItemScope)).toEqual(["series", undefined]);
+    expect(group.all.map(shelfItemOpenLabel)).toEqual(["Severance", undefined]);
     expect(group.all.map((item) => workLabels(item)[1])).toEqual([["Severance"], ["Severance S3"]]);
+    expect(galleryWholeWorks(items, TODAY)).toHaveLength(1);
+  });
+
+  it("keeps caption and scope consistent across When and Decade shelves when seasons split across buckets", () => {
+    const sharedAcrossYears = showSeasons(
+      { startDate: YearMonthDay.get(2019, 2, 18) },
+      { endDate: YearMonthDay.get(2019, 6, 1) },
+      { endDate: YearMonthDay.get(2023, 6, 1) },
+    );
+    const sharedDecades = galleryGroups(
+      toOmniItems(library({ show: sharedAcrossYears })),
+      "decade",
+      "Items",
+      "recent",
+      TODAY,
+    );
+    expect(sharedDecades.map((g) => shelfItemScope(g.all[0]))).toEqual(["series", "series"]);
+    expect(sharedDecades.map((g) => workLabels(g.all[0])[1])).toEqual([["Severance"], ["Severance"]]);
+
+    const uniqueAcrossYears = showSeasons(
+      { showArtwork: "" },
+      { artwork: "chaos-head.jpg", endDate: YearMonthDay.get(2021, 6, 1) },
+      { artwork: "steins-gate.jpg", endDate: YearMonthDay.get(2024, 6, 1) },
+    );
+    const byYear = galleryGroups(toOmniItems(library({ show: uniqueAcrossYears })), "when", "Items", "recent", TODAY);
+    expect(byYear.map((g) => shelfItemScope(g.all[0]))).toEqual([undefined, undefined]);
+    expect(byYear.map((g) => workLabels(g.all[0])[1])).toEqual([["Severance S2"], ["Severance S1"]]);
   });
 
   it("keeps a season whose only picture is on the season row itself", () => {

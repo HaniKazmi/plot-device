@@ -154,6 +154,35 @@ export const mediumUnit = (medium: Medium, count: number): string =>
   `${count} ${mediumUnits[medium][count === 1 ? 0 : 1]}`;
 
 /**
+ * Whole-work nouns per medium, where a show is counted as a show rather than by its seasons — used
+ * by franchise credits and standalone-medium groups.
+ */
+const mediumWorkUnits: Record<Medium, [string, string]> = {
+  game: ["game", "games"],
+  show: ["show", "shows"],
+  movie: ["film", "films"],
+  book: ["book", "books"],
+};
+
+export const mediumWorkNoun = (medium: Medium, count: number): string => mediumWorkUnits[medium][count === 1 ? 0 : 1];
+
+export const mediumWorkUnit = (medium: Medium, count: number): string => `${count} ${mediumWorkNoun(medium, count)}`;
+
+export const mediumWorkLabel = (medium: Medium, count: number): string => {
+  const noun = mediumWorkNoun(medium, count);
+  return noun[0].toUpperCase() + noun.slice(1);
+};
+
+const mediumWorkHoursFormat: Record<Medium, (hours: number) => number> = {
+  game: (hours) => Math.round(hours * 10) / 10,
+  show: (hours) => Math.floor(hours),
+  movie: (hours) => Math.round(hours * 10) / 10,
+  book: (hours) => Math.round(hours * 10) / 10,
+};
+
+export const mediumWorkHours = (medium: Medium, hours: number): number => mediumWorkHoursFormat[medium](hours);
+
+/**
  * Every certificate the sheets record.
  *
  * All four tabs write the bare age, whichever board issued it — so a certificate is one number and

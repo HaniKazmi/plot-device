@@ -17,7 +17,7 @@ import {
   type Scheme,
 } from "../utils/types";
 import { IN_PROGRESS } from "../common/finishedData";
-import { moduleOf, omniArtwork } from "./media";
+import { moduleOf, omniArtwork, omniWork } from "./media";
 import { measureOf } from "./library";
 import type { OmniItem } from "../common/medium";
 import type { Measure } from "./types";
@@ -138,22 +138,17 @@ export const galleryColour = (name: string, category: UnionKey, scheme: Scheme):
 export const galleryItems = (items: OmniItem[]): OmniItem[] => items.filter((item) => Boolean(omniArtwork(item)));
 
 /**
- * The work an item belongs to, which is what a shelf lists one picture of, asked of the item's own
- * module.
- *
- * A season is the unit the union counts in everywhere else — it is the thing actually watched in a
- * year — but a wall of pictures draws one picture per show, so a six-season show would stand on its
- * genre shelf as six copies of the same artwork and crowd every other show off the strip. Each
- * medium answers with whatever collapses its own rewatches and rereads without joining two works
- * that merely share a title.
+ * The work an item belongs to, asked of the item's own module: a show's seasons belong to one show,
+ * a rewatch or reread to the film or book once.
  */
 export const workOf = (item: OmniItem): unknown => moduleOf(item).work(item.source);
 
 /** How many works a set of rows holds: a show's seasons are one show, a rewatch is the film once. */
-export const worksIn = (items: OmniItem[]) => new Set(items.map(workOf)).size;
+export const worksIn = (items: readonly OmniItem[]) => new Set(items.map(workOf)).size;
 
 /**
- * A work as it stands on a shelf: the union's own item, plus when the reader was last in it.
+ * A shelf card: the union's own item, plus when the reader was last in it and whether this card
+ * stands for one specific season of a multi-poster show (`seasonEntry`).
  *
  * A date rather than the `year` the item already carries. Twelve genres over a library this size
  * nearly all hold something from the current year, so a recency read in years leaves almost every
@@ -167,19 +162,43 @@ export const worksIn = (items: OmniItem[]) => new Set(items.map(workOf)).size;
  */
 export interface ShelfItem extends OmniItem {
   metDate: YearMonthDay;
-  /** Whether multiple distinct numbered entries of this work folded into this shared-artwork card. */
-  folded?: boolean;
-  /** Whether this work stands as more than one distinct-artwork card on the shelf. */
-  splitWork?: boolean;
+  /** True when this card represents an individual season of a multi-poster show rather than a whole work. */
+  seasonEntry?: boolean;
 }
 
 /**
- * Zoom scope to open for a shelf card: the medium's whole-work scope (`"series"` for shows) when
- * multiple seasons folded into one shared poster, and `"entry"` (`undefined`) when a card stands
- * for an individual season with its own poster.
+ * Zoom scope to open for a shelf card: `"entry"` (`undefined`) when the card represents an
+ * individual season with a distinct poster (`seasonEntry`), and the medium's whole-work scope
+ * (`"series"` for shows) otherwise.
  */
 export const shelfItemScope = (item: ShelfItem): CardZoomScope | undefined =>
-  item.folded ? moduleOf(item).workScope : undefined;
+  item.seasonEntry ? undefined : moduleOf(item).workScope;
+
+/**
+ * Accessible button label for an ungrouped shelf picture: names the whole work (`"Severance"`)
+ * when a multi-season medium card opens its whole-work scope rather than the single representative
+ * season named in its `<img>` `alt` (`"Severance S1"`).
+ */
+export const shelfItemOpenLabel = (item: ShelfItem): string | undefined =>
+  !item.seasonEntry && moduleOf(item).workScope ? item.name : undefined;
+
+const collapseEntries = (
+  item: OmniItem,
+  entries: OmniItem[],
+  today: YearMonthDay,
+  seasonEntry: boolean,
+): ShelfItem => ({
+  ...item,
+  hours: entries.sum("hours"),
+  // The group's last date, not the representative's. The representative is the biggest entry, so
+  // a show that was huge in its first season and closed quietly years later would otherwise date
+  // from the season it was big in rather than from the one that ended it.
+  metDate: latestOf(entries, (entry) => entry.closeDate ?? today),
+  // The group's own close, not the representative's: absent while any entry is still going, else
+  // the latest, so a caption or a sort reading `closeDate` reads the folded group.
+  closeDate: entries.some((entry) => !entry.closeDate) ? undefined : latestOf(entries, (entry) => entry.closeDate!),
+  ...(seasonEntry ? { seasonEntry: true } : {}),
+});
 
 /**
  * One item per `(work, artwork)` per shelf, carrying that poster group's whole time on that shelf.
@@ -188,39 +207,47 @@ export const shelfItemScope = (item: ShelfItem): CardZoomScope | undefined =>
  * identical posters never repeat side by side, while keeping seasons that carry unique posters of
  * their own standing individually on the shelf. Collapsing per shelf rather than over the union
  * keeps a shelf's own meaning: a show whose seasons closed in two decades genuinely met the reader
- * in both, and stands on each. The representative is the biggest member, and its hours are the
- * group's sum — leaving both measures honest through `measureOf`.
+ * in both, and stands on each. Whether a single-season shelf card represents one season of a
+ * multi-poster show (`seasonEntry`) is answered across the work's posters in `items` as well as
+ * against `omniWork`, so `When` and `Decade Met` shelves agree on caption and zoom scope.
  */
 export const galleryWorks = (items: OmniItem[], category: GalleryCategory, today: YearMonthDay): ShelfItem[] => {
+  const artsByWork = new Map<unknown, Set<string>>();
   const shelves = new Map<string, Map<unknown, Map<string, OmniItem[]>>>();
+
   for (const item of items) {
+    const work = workOf(item);
+    const art = omniArtwork(item);
+    if (art) artsByWork.setIfAbsent(work, new Set()).add(art);
     shelves
       .setIfAbsent(galleryValue(item, category), new Map<unknown, Map<string, OmniItem[]>>())
-      .setIfAbsent(workOf(item), new Map<string, OmniItem[]>())
-      .setIfAbsent(omniArtwork(item) ?? "", [])
+      .setIfAbsent(work, new Map<string, OmniItem[]>())
+      .setIfAbsent(art ?? "", [])
       .push(item);
   }
 
   return [...shelves.values()].flatMap((works) =>
-    [...works.values()].flatMap((byPoster) => {
-      const splitWork = byPoster.size > 1;
-      return [...byPoster.values()].map((entries) => ({
-        ...galleryTop(entries),
-        hours: entries.sum("hours"),
-        // The group's last date, not the representative's. The representative is the biggest
-        // entry, so a show that was huge in its first season and closed quietly years later would
-        // otherwise date from the season it was big in rather than from the one that ended it.
-        metDate: latestOf(entries, (entry) => entry.closeDate ?? today),
-        // The group's own close, not the representative's: absent while any entry is still going,
-        // else the latest, so a caption or a sort reading `closeDate` reads the folded group.
-        closeDate: entries.some((entry) => !entry.closeDate)
-          ? undefined
-          : latestOf(entries, (entry) => entry.closeDate!),
-        folded: entries.some((entry) => entry.seriesNumber !== entries[0].seriesNumber),
-        splitWork,
-      }));
+    [...works.entries()].flatMap(([work, byPoster]) => {
+      const workHasMultiplePosters = (artsByWork.get(work)?.size ?? 0) > 1;
+      return [...byPoster.values()].map((entries) => {
+        const top = galleryTop(entries);
+        const folded = entries.some((entry) => entry.seriesNumber !== entries[0].seriesNumber);
+        const hasCustomSeasonPoster = omniArtwork(top) !== omniArtwork(omniWork(top));
+        const seasonEntry = !folded && (workHasMultiplePosters || hasCustomSeasonPoster);
+        return collapseEntries(top, entries, today, seasonEntry);
+      });
     }),
   );
+};
+
+/**
+ * One card per whole work across `items` (`workOf`, fronted via `omniWork`), for credit drill-downs
+ * whose link states the maker's exact whole-work count (`All N ›` via `worksIn`).
+ */
+export const galleryWholeWorks = (items: OmniItem[], today: YearMonthDay): ShelfItem[] => {
+  const works = new Map<unknown, OmniItem[]>();
+  for (const item of items) works.setIfAbsent(workOf(item), []).push(item);
+  return [...works.values()].map((entries) => collapseEntries(omniWork(galleryTop(entries)), entries, today, false));
 };
 
 /**

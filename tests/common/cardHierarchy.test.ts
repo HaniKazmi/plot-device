@@ -51,6 +51,15 @@ const makeEntry = (overrides: Partial<CardEntryDescriptor> & { key: string }): C
   ...overrides,
 });
 
+const testGroupBadge = (entries: readonly CardEntryDescriptor[]): string | undefined => {
+  const nums = [
+    ...new Set(entries.map((entry) => entry.seriesNumber).filter((n): n is number => n !== undefined)),
+  ].toSorted((a, b) => a - b);
+  if (nums.length === 0) return entries[0]?.badge;
+  if (nums.length === 1) return entries[0]?.badge ?? `S${nums[0]}`;
+  return `S${nums[0]}–S${nums[nums.length - 1]}`;
+};
+
 const makeSeries = (
   id: string,
   title: string,
@@ -65,6 +74,7 @@ const makeSeries = (
   kindLabel: medium === "show" ? "Show" : "Series",
   entriesHeading: medium === "show" ? "Seasons" : "Series entries",
   collapsesToWork: medium === "show" || undefined,
+  groupBadge: medium === "show" ? testGroupBadge : undefined,
   unitLabel: `${entries.length} entries`,
   artwork: entries[0].workArtwork,
   distinctArt: hasDistinctArt(entries),
@@ -286,7 +296,7 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
     expect(presentMedia(entries)).toEqual(["show"]);
   });
 
-  it("auto-collapses multi-entry series into Mock B stack decks only when uncollapsed lines exceed 3 lines", () => {
+  it("auto-collapses multi-entry series into fanned stack decks only when uncollapsed lines exceed 3 lines", () => {
     // 14 narrow book covers (2 trilogies + 2 quartets) fit in 2 lines (<= 3 lines) -> stays uncollapsed ("all").
     const makeBookGroup = (prefix: string, count: number, year: number) => {
       const books = Array.from({ length: count }, (_, idx) =>
@@ -534,7 +544,9 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
       },
     ]);
     expect(sets.uncollapsed.every((t) => t.medium !== undefined && t.hoverCaption !== undefined)).toBe(true);
-    expect(sets.uncollapsed[0].hoverCaption).toEqual({ title: "Rogue One", sub: "Film" });
+    expect(sets.uncollapsed[0].hoverCaption).toEqual({ title: "Rogue One", sub: "Movie" });
+    expect(sets.uncollapsed[0].label).toBe("Rogue One (Movie)");
+    expect(sets.collapsed.find((t) => t.key === "obi-s1")?.label).toBe("Obi-Wan Kenobi (Show)");
     expect(buildFranchiseStageSets(sw, "chronological").collapsed.at(-1)?.caption).toBe("Other Movies");
 
     // Single-medium franchises omit `tile.medium` and `hoverCaption` on uncollapsed tiles.
@@ -582,6 +594,59 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
     // A 1-medium 0-series franchise never wraps 100% of itself into a single redundant standalone stack.
     const pureStandalones = makeFranchise("Ghibli", [rogue, solo], []);
     expect(buildStandaloneGroups(pureStandalones)).toEqual([]);
+
+    // Stepping inside a standalone group visits every group member contiguously even when another
+    // series or medium sits chronologically between its members.
+    const lateSolo = makeEntry({
+      ...solo,
+      start: day(2024, 5, 25),
+      end: day(2024, 5, 25),
+    });
+    const interleaved = makeFranchise("Star Wars", [rogue, ot1, ot2, thrawn, kenobiBook, lateSolo], [otSeries]);
+    const interleavedMovies = findFranchiseSeries(interleaved, standaloneGroupId("Star Wars", "movie"))!;
+    expect(
+      stepCardZoom(
+        { scope: "entry", entryKey: "rogue", viaSeriesId: interleavedMovies.id },
+        interleaved,
+        interleavedMovies,
+        rogue,
+        "all",
+        1,
+      ),
+    ).toEqual({ scope: "entry", entryKey: "solo", viaSeriesId: interleavedMovies.id });
+    expect(
+      stepCardZoom(
+        { scope: "entry", entryKey: "solo", viaSeriesId: interleavedMovies.id },
+        interleaved,
+        interleavedMovies,
+        lateSolo,
+        "all",
+        1,
+      ),
+    ).toEqual({ scope: "entry", entryKey: "anh" });
+
+    // Rewatching 1 standalone film does not collapse it into a 1-poster group; rewatching 1 of 2
+    // standalone films still counts 2 distinct films and 1 peeking back layer.
+    const rogueRewatch = makeEntry({
+      ...rogue,
+      key: "rogue-2",
+      workKey: "rogue",
+      artwork: "rogue.jpg",
+      workArtwork: "rogue.jpg",
+      start: day(2023, 12, 16),
+      end: day(2023, 12, 16),
+    });
+    const oneFilmRewatched = makeFranchise("Star Wars", [rogue, rogueRewatch, thrawn, kenobiBook], []);
+    expect(buildStandaloneGroups(oneFilmRewatched).map((g) => g.medium)).toEqual(["book"]);
+
+    const twoFilmsWithRewatch = makeFranchise("Star Wars", [rogue, rogueRewatch, solo, ot1, ot2], [otSeries]);
+    const rewatchedOtherMovies = findFranchiseSeries(twoFilmsWithRewatch, standaloneGroupId("Star Wars", "movie"))!;
+    expect(rewatchedOtherMovies.unitLabel).toBe("2 films");
+    expect(rewatchedOtherMovies.stats("light").find((s) => s.label === "Films")?.value).toBe(2);
+    const rewatchedStack = buildFranchiseStageSets(twoFilmsWithRewatch).collapsed.find(
+      (t) => t.key === `series:${rewatchedOtherMovies.id}`,
+    )!;
+    expect(rewatchedStack.backSrcs).toEqual(["solo.jpg"]);
   });
 });
 

@@ -201,6 +201,17 @@ export const showSeriesRows = (seasons: readonly Season[], scheme: Scheme): Ledg
   return rows;
 };
 
+export const formatSeasonPill = (entries: readonly CardEntryDescriptor[]): string | undefined => {
+  const nums = [
+    ...new Set(entries.map((entry) => entry.seriesNumber).filter((n): n is number => n !== undefined)),
+  ].toSorted((a, b) => a - b);
+  if (nums.length === 0) return entries[0]?.badge;
+  if (nums.length === 1) return entries[0]?.badge ?? `S${nums[0]}`;
+  const contiguous = nums.every((n, idx) => idx === 0 || n === nums[idx - 1] + 1);
+  if (contiguous) return `S${nums[0]}–S${nums[nums.length - 1]}`;
+  return nums.length <= 3 ? nums.map((n) => `S${n}`).join(", ") : `${nums.length} seasons`;
+};
+
 export const showSeriesDescriptor = (seasons: readonly Season[], today: YearMonthDay): CardSeriesDescriptor => {
   const sortedSeasons = seasons.toSorted((a, b) => a.s - b.s || byDate(a.startDate, b.startDate));
   const entries = orderSeriesEntries(sortedSeasons.map((s) => seasonEntryDescriptor(s, today)));
@@ -216,8 +227,9 @@ export const showSeriesDescriptor = (seasons: readonly Season[], today: YearMont
     kindLabel: "Show",
     entriesHeading: "Seasons",
     collapsesToWork: true,
+    groupBadge: formatSeasonPill,
     unitLabel: `${entries.length} ${entries.length === 1 ? "season" : "seasons"}`,
-    artwork: latest.showArtwork || latest.artwork,
+    artwork: latest.showArtwork || latest.artwork || entries.find((e) => e.artwork)?.artwork || "",
     distinctArt: hasDistinctArt(entries),
     entries,
     subjectKeys: new Set(entries.map((entry) => entry.key)),
