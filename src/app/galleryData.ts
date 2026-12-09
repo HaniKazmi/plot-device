@@ -162,17 +162,17 @@ export const worksIn = (items: readonly OmniItem[]) => new Set(items.map(workOf)
  */
 export interface ShelfItem extends OmniItem {
   metDate: YearMonthDay;
-  /** True when this card represents an individual season of a multi-poster show rather than a whole work. */
-  seasonEntry?: boolean;
+  /** True when this card represents one distinct-poster entry of a multi-poster work rather than a whole work. */
+  posterEntry?: boolean;
 }
 
 /**
  * Zoom scope to open for a shelf card: `"entry"` (`undefined`) when the card represents an
- * individual season with a distinct poster (`seasonEntry`), and the medium's whole-work scope
- * (`"series"` for shows) otherwise.
+ * individual distinct-poster entry (`posterEntry`), and the medium's whole-work scope (`"series"`
+ * for shows) otherwise.
  */
 export const shelfItemScope = (item: ShelfItem): CardZoomScope | undefined =>
-  item.seasonEntry ? undefined : moduleOf(item).workScope;
+  item.posterEntry ? undefined : moduleOf(item).workScope;
 
 /**
  * Accessible button label for an ungrouped shelf picture: names the whole work (`"Severance"`)
@@ -180,13 +180,13 @@ export const shelfItemScope = (item: ShelfItem): CardZoomScope | undefined =>
  * season named in its `<img>` `alt` (`"Severance S1"`).
  */
 export const shelfItemOpenLabel = (item: ShelfItem): string | undefined =>
-  !item.seasonEntry && moduleOf(item).workScope ? item.name : undefined;
+  !item.posterEntry && moduleOf(item).workScope ? item.name : undefined;
 
 const collapseEntries = (
   item: OmniItem,
   entries: OmniItem[],
   today: YearMonthDay,
-  seasonEntry: boolean,
+  posterEntry: boolean,
 ): ShelfItem => ({
   ...item,
   hours: entries.sum("hours"),
@@ -197,7 +197,7 @@ const collapseEntries = (
   // The group's own close, not the representative's: absent while any entry is still going, else
   // the latest, so a caption or a sort reading `closeDate` reads the folded group.
   closeDate: entries.some((entry) => !entry.closeDate) ? undefined : latestOf(entries, (entry) => entry.closeDate!),
-  ...(seasonEntry ? { seasonEntry: true } : {}),
+  ...(posterEntry ? { posterEntry: true } : {}),
 });
 
 /**
@@ -207,9 +207,11 @@ const collapseEntries = (
  * identical posters never repeat side by side, while keeping seasons that carry unique posters of
  * their own standing individually on the shelf. Collapsing per shelf rather than over the union
  * keeps a shelf's own meaning: a show whose seasons closed in two decades genuinely met the reader
- * in both, and stands on each. Whether a single-season shelf card represents one season of a
- * multi-poster show (`seasonEntry`) is answered across the work's posters in `items` as well as
- * against `omniWork`, so `When` and `Decade Met` shelves agree on caption and zoom scope.
+ * in both, and stands on each. The per-poster split is for display alone — `galleryGroups` still
+ * measures `Items` in whole works (`worksIn`) while `Hours` sums every season. Whether a card
+ * represents one distinct-poster entry of a multi-poster work (`posterEntry`) is answered across
+ * the work's posters in `items` as well as against `omniWork`, so `When` and `Decade Met` shelves
+ * agree on caption and zoom scope.
  */
 export const galleryWorks = (items: OmniItem[], category: GalleryCategory, today: YearMonthDay): ShelfItem[] => {
   const artsByWork = new Map<unknown, Set<string>>();
@@ -232,9 +234,9 @@ export const galleryWorks = (items: OmniItem[], category: GalleryCategory, today
       return [...byPoster.values()].map((entries) => {
         const top = galleryTop(entries);
         const folded = entries.some((entry) => entry.seriesNumber !== entries[0].seriesNumber);
-        const hasCustomSeasonPoster = omniArtwork(top) !== omniArtwork(omniWork(top));
-        const seasonEntry = !folded && (workHasMultiplePosters || hasCustomSeasonPoster);
-        return collapseEntries(top, entries, today, seasonEntry);
+        const hasCustomEntryPoster = omniArtwork(top) !== omniArtwork(omniWork(top));
+        const posterEntry = !folded && (workHasMultiplePosters || hasCustomEntryPoster);
+        return collapseEntries(top, entries, today, posterEntry);
       });
     }),
   );
@@ -269,7 +271,7 @@ export const galleryGroups = (
   groupByCategory(
     galleryWorks(items, category, today),
     (item) => galleryValue(item, category),
-    (group) => measureOf(group, measure),
+    (group) => (measure === "Items" ? worksIn(group) : measureOf(group, measure)),
     // No picker: the shelf reorders its own members below and fronts itself with the first of
     // them, so one chosen here would be reduced over every group and then thrown away.
     undefined,

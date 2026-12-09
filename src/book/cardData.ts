@@ -138,6 +138,7 @@ export const bookEntryDescriptor = (book: Book, today: YearMonthDay, epoch: Year
         ? `${format(roundHours(book.hours))} hrs`
         : undefined,
   hours: book.hours,
+  formatHours: roundHours,
   score: book.score,
   open: !book.endDate,
   artwork: book.artwork,

@@ -12,7 +12,7 @@ import {
   mediumToColour,
   mediumToLabel,
   mediumToName,
-  mediumWorkHours,
+  mediumUnit,
   mediumWorkLabel,
   mediumWorkUnit,
   scoreBand,
@@ -103,6 +103,8 @@ export interface CardEntryDescriptor {
   secondaryFigure?: string;
   /** Hours contributed by this entry, for rolling up synthetic standalone-medium group stats. */
   hours?: number;
+  /** Domain hours formatter for standalone-medium group stats (`Math.floor` on shows, 1-dp default). */
+  formatHours?: (hours: number) => number;
   /** Numeric `/10` rating where the medium records one, for rolling up standalone-medium group averages. */
   score?: number;
   open?: boolean;
@@ -412,11 +414,10 @@ export const tileArtworkRows = <T extends { shape: ArtworkShape; stacked?: boole
     scaleSum += stageShapeHeightScale(shape);
   }
   const avgScale = scaleSum / n;
-  const minScale = items.some((item) => item.shape === "banner") ? BANNER_STAGE_HEIGHT_SCALE : 1;
 
   const maxRows = Math.min(n, Math.max(4, Math.ceil(Math.sqrt(n))));
   let bestRows: T[][] = [items.slice()];
-  let bestMinTilePx = -1;
+  let bestTileHeight = -1;
 
   for (let r = 1; r <= maxRows; r++) {
     const { padSpacing, gapSpacing } = stageSpacingForRows(r);
@@ -446,9 +447,8 @@ export const tileArtworkRows = <T extends { shape: ArtworkShape; stacked?: boole
       if (hHoriz < tileHeight) tileHeight = hHoriz;
     }
 
-    const minTilePx = tileHeight * minScale;
-    if (minTilePx > bestMinTilePx + 0.25) {
-      bestMinTilePx = minTilePx;
+    if (tileHeight > bestTileHeight + 0.25) {
+      bestTileHeight = tileHeight;
       bestRows = rows;
     }
   }
@@ -652,7 +652,8 @@ export const buildStandaloneGroups = (franchise: CardFranchiseDescriptor): CardS
     const lastEnd = ordered.reduce((latest, entry) => (entry.end > latest ? entry.end : latest), ordered[0].end);
     const earliestEpoch = ordered.reduce((min, entry) => (entry.epoch < min ? entry.epoch : min), ordered[0].epoch);
     const leadArt = ordered.map((entry) => entry.artwork || entry.workArtwork).find(Boolean) ?? "";
-    const roundedHours = mediumWorkHours(medium, ordered.sum("hours"));
+    const formatGroupHours = ordered[0].formatHours ?? ((hours: number) => Math.round(hours * 10) / 10);
+    const roundedHours = formatGroupHours(ordered.sum("hours"));
     const scored = ordered.filter(
       (entry): entry is CardEntryDescriptor & { score: number } => entry.score !== undefined,
     );
@@ -741,9 +742,10 @@ export const buildSeriesStageTiles = (
       const multiSeasonGroup = distinctSeasons.size > 1;
       const usesWorkPoster = !first.artwork || first.artwork === first.workArtwork || multiSeasonGroup;
       const pill = series.groupBadge?.(group);
+      const groupSummary = pill ?? mediumUnit(series.medium, distinctSeasons.size);
       tiles.push({
         key: first.key,
-        label: multiSeasonGroup ? `${series.title} (${pill ?? series.unitLabel})` : first.title,
+        label: multiSeasonGroup ? `${series.title} (${groupSummary})` : first.title,
         src: art,
         shape: series.shape,
         badge: usesWorkPoster ? pill : undefined,
@@ -820,8 +822,9 @@ export const buildFranchiseStageSets = (
       const usesWorkPoster =
         !first.artwork || first.artwork === first.workArtwork || !parentSeries.distinctArt || opensSeries;
       const pill = usesWorkPoster ? parentSeries.groupBadge?.(group) : undefined;
+      const groupSummary = pill ?? mediumUnit(first.medium, distinctSeasons.size);
       const mediumName = mediumToName(first.medium);
-      const baseLabel = opensSeries ? `${parentSeries.title} (${pill ?? parentSeries.unitLabel})` : first.title;
+      const baseLabel = opensSeries ? `${parentSeries.title} (${groupSummary})` : first.title;
 
       uncollapsed.push({
         key: opensSeries ? `series:${parentSeries.id}:${art}` : first.key,
@@ -834,7 +837,7 @@ export const buildFranchiseStageSets = (
               hoverCaption: opensSeries
                 ? {
                     title: parentSeries.title,
-                    sub: `${mediumName} · ${parentSeries.unitLabel}`,
+                    sub: `${mediumName} · ${groupSummary}`,
                   }
                 : { title: first.title, sub: mediumName },
             }
@@ -848,15 +851,16 @@ export const buildFranchiseStageSets = (
     }
 
     const mediumName = mediumToName(entry.medium);
+    const displayTitle = parentSeries ? entry.title : (entry.standaloneTitle ?? entry.title);
     uncollapsed.push({
       key: entry.key,
-      label: crossMedia ? `${entry.title} (${mediumName})` : entry.title,
+      label: crossMedia ? `${displayTitle} (${mediumName})` : displayTitle,
       src: art,
       shape: entry.shape,
       ...(crossMedia
         ? {
             medium: entry.medium,
-            hoverCaption: { title: entry.title, sub: mediumName },
+            hoverCaption: { title: displayTitle, sub: mediumName },
           }
         : {}),
       target: { scope: "entry", entryKey: entry.key },
@@ -890,8 +894,7 @@ export const buildFranchiseStageSets = (
     const distinctCount = group.collapsesToWork
       ? new Set(members.map((m) => m.seriesNumber ?? m.key)).size
       : new Set(members.map((m) => m.workKey)).size;
-    const firstBack = otherArts[0] ?? leadSrc;
-    const secondBack = distinctCount >= 3 ? (otherArts[1] ?? otherArts[0] ?? leadSrc) : undefined;
+    const backSrcs = otherArts.slice(0, distinctCount >= 3 ? 2 : 1);
 
     targetList.push({
       key: `series:${group.id}`,
@@ -901,8 +904,7 @@ export const buildFranchiseStageSets = (
       ...(crossMedia ? { medium: group.medium } : {}),
       caption: group.title,
       captionSub: group.unitLabel,
-      stacked: true,
-      backSrcs: secondBack ? [firstBack, secondBack] : [firstBack],
+      ...(backSrcs.length > 0 ? { stacked: true, backSrcs } : {}),
       target: { scope: "series", seriesId: group.id, entryKey: members[0].key },
     });
   };

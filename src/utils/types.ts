@@ -173,15 +173,6 @@ export const mediumWorkLabel = (medium: Medium, count: number): string => {
   return noun[0].toUpperCase() + noun.slice(1);
 };
 
-const mediumWorkHoursFormat: Record<Medium, (hours: number) => number> = {
-  game: (hours) => Math.round(hours * 10) / 10,
-  show: (hours) => Math.floor(hours),
-  movie: (hours) => Math.round(hours * 10) / 10,
-  book: (hours) => Math.round(hours * 10) / 10,
-};
-
-export const mediumWorkHours = (medium: Medium, hours: number): number => mediumWorkHoursFormat[medium](hours);
-
 /**
  * Every certificate the sheets record.
  *

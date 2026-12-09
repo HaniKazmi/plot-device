@@ -137,6 +137,7 @@ export const seasonEntryDescriptor = (season: Season, today: YearMonthDay): Card
   primaryFigure: `${format(season.e)} ${season.e === 1 ? "ep" : "eps"}`,
   secondaryFigure: season.minutes ? `${format(seasonHours(season.minutes))} hrs` : undefined,
   hours: season.minutes / 60,
+  formatHours: Math.floor,
   open: !season.endDate,
   artwork: season.artwork,
   workArtwork: season.showArtwork,
