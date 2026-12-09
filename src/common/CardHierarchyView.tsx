@@ -18,7 +18,7 @@ import { cachedColour, extractColourFrom } from "../utils/colourUtils";
 import { franchiseToColour, mediumToColour, mediumToLabel, type Colour, type Medium } from "../utils/types";
 import { ArtworkAccent, artworkPalette } from "./artworkPalette";
 import { ArtworkStandIn, HeroStatRow, MetadataLedger } from "./Card";
-import { shapeRatioValues, type ArtworkShape } from "./cardArrangement";
+import { type ArtworkShape } from "./cardArrangement";
 import {
   buildFranchiseStageSets,
   buildSeriesStageTiles,
@@ -33,6 +33,8 @@ import {
   sortSeriesEntries,
   STACK_TILE_EXTRA_HEIGHT,
   STACK_TILE_EXTRA_WIDTH,
+  stageEffectiveTileAspect,
+  stageShapeHeightScale,
   stepCardZoom,
   StripSelectContext,
   tileArtworkRows,
@@ -262,15 +264,25 @@ const tiledStageOuterSx = (palette: Palette, padSpacing: number) => (theme: Them
 });
 
 const tiledStageInnerSx =
-  <T extends { stacked?: boolean }>(layout: TiledArtworkLayout<T>) =>
+  <T extends { shape: ArtworkShape; stacked?: boolean }>(layout: TiledArtworkLayout<T>) =>
   (theme: Theme) => {
     const rowCount = layout.rows.length;
-    const stackRows = layout.rows.filter((row) => row.some((tile) => tile.stacked)).length;
+    let totalHeightScale = 0;
+    let stackRows = 0;
+    for (const row of layout.rows) {
+      const rowScale = row.reduce((max, tile) => Math.max(max, stageShapeHeightScale(tile.shape)), 0);
+      totalHeightScale += rowScale;
+      if (row.some((tile) => tile.stacked && stageShapeHeightScale(tile.shape) === rowScale)) {
+        stackRows += 1;
+      }
+    }
+    const roundedScale = Number(totalHeightScale.toFixed(4));
     const stackVert = stackRows > 0 ? ` - ${stackRows * STACK_TILE_EXTRA_HEIGHT}px` : "";
+    const gapVert = rowCount > 1 ? ` - ${rowCount - 1} * var(--tile-gap)` : "";
     const vertExpr =
-      rowCount <= 1
-        ? `(100cqh - 1px${stackVert})`
-        : `((100cqh - 1px${stackVert} - ${rowCount - 1} * var(--tile-gap)) / ${rowCount})`;
+      roundedScale === 1
+        ? `(100cqh - 1px${stackVert}${gapVert})`
+        : `((100cqh - 1px${stackVert}${gapVert}) / ${roundedScale})`;
     const horizExprs = layout.rowConstraints.map((c) => {
       const stackHoriz = c.stacks ? ` - ${c.stacks * STACK_TILE_EXTRA_WIDTH}px` : "";
       return c.gaps === 0
@@ -302,54 +314,72 @@ const TILED_STAGE_ROW_SX = {
 
 const tileRadius = (rowCount: number) => (rowCount <= 2 ? 1.5 : rowCount === 3 ? 1 : 0.75);
 
-const tiledItemSx = (palette: Palette, shape: ArtworkShape, rowCount: number) => (theme: Theme) => ({
-  position: "relative",
-  flex: "0 0 auto",
-  height: "var(--tile-height)",
-  width: `calc(var(--tile-height) * ${shapeRatioValues[shape]})`,
-  borderRadius: tileRadius(rowCount),
-  overflow: "hidden",
-  border: `1px solid ${palette.line}`,
-  boxShadow: rowCount <= 3 ? "0 12px 28px rgba(0, 0, 0, 0.34)" : "0 6px 14px rgba(0, 0, 0, 0.28)",
-  textAlign: "left",
-  ...focusRingSx(theme, -2),
-  "@media (hover: hover)": {
-    transition: "transform 140ms ease, border-color 140ms ease",
-    "&:hover": { borderColor: palette.onGround, transform: "scale(1.025)", zIndex: 1 },
-  },
-});
+const tileHeightExpr = (shape: ArtworkShape): string => {
+  const scale = stageShapeHeightScale(shape);
+  return scale === 1 ? "var(--tile-height)" : `calc(var(--tile-height) * ${scale})`;
+};
 
-const stackedTileButtonSx = (palette: Palette, shape: ArtworkShape) => (theme: Theme) => ({
-  position: "relative",
-  flex: "0 0 auto",
-  height: `calc(var(--tile-height) + ${STACK_TILE_EXTRA_HEIGHT}px)`,
-  width: `calc(var(--tile-height) * ${shapeRatioValues[shape]} + ${STACK_TILE_EXTRA_WIDTH}px)`,
-  paddingTop: `${STACK_TILE_EXTRA_HEIGHT}px`,
-  paddingRight: `${STACK_TILE_EXTRA_WIDTH}px`,
-  overflow: "visible",
-  textAlign: "left",
-  ...focusRingSx(theme, -2),
-  "@media (hover: hover)": {
-    "&:hover": { zIndex: 2 },
-    "&:hover .pd-stack-front": {
-      borderColor: palette.onGround,
+const tileWidthFactor = (shape: ArtworkShape): number => Number(stageEffectiveTileAspect(shape).toFixed(6));
+
+const tiledItemSx =
+  (palette: Palette, shape: ArtworkShape, rowCount: number, hoverBorderColour: Colour) => (theme: Theme) => ({
+    position: "relative",
+    flex: "0 0 auto",
+    height: tileHeightExpr(shape),
+    width: `calc(var(--tile-height) * ${tileWidthFactor(shape)})`,
+    borderRadius: tileRadius(rowCount),
+    overflow: "hidden",
+    border: `1px solid ${palette.line}`,
+    boxShadow: rowCount <= 3 ? "0 12px 28px rgba(0, 0, 0, 0.34)" : "0 6px 14px rgba(0, 0, 0, 0.28)",
+    textAlign: "left",
+    ...focusRingSx(theme, -2),
+    "&:focus-visible .pd-tile-hover-caption": {
+      opacity: 1,
     },
-    "&:hover .pd-stack-back-1": {
-      transform: "translate(7px, -6px) rotate(3deg)",
+    "@media (hover: hover)": {
+      transition: "transform 140ms ease, border-color 140ms ease",
+      "&:hover": { borderColor: hoverBorderColour, transform: "scale(1.025)", zIndex: 1 },
+      "&:hover .pd-tile-hover-caption": { opacity: 1 },
     },
-    "&:hover .pd-stack-back-2": {
-      transform: "translate(12px, -9px) rotate(5.5deg)",
+  });
+
+const stackedTileButtonSx = (shape: ArtworkShape, hoverBorderColour: Colour) => (theme: Theme) => {
+  const scale = stageShapeHeightScale(shape);
+  return {
+    position: "relative",
+    flex: "0 0 auto",
+    height:
+      scale === 1
+        ? `calc(var(--tile-height) + ${STACK_TILE_EXTRA_HEIGHT}px)`
+        : `calc(var(--tile-height) * ${scale} + ${STACK_TILE_EXTRA_HEIGHT}px)`,
+    width: `calc(var(--tile-height) * ${tileWidthFactor(shape)} + ${STACK_TILE_EXTRA_WIDTH}px)`,
+    paddingTop: `${STACK_TILE_EXTRA_HEIGHT}px`,
+    paddingRight: `${STACK_TILE_EXTRA_WIDTH}px`,
+    overflow: "visible",
+    textAlign: "left",
+    ...focusRingSx(theme, -2),
+    "@media (hover: hover)": {
+      "&:hover": { zIndex: 2 },
+      "&:hover .pd-stack-front": {
+        borderColor: hoverBorderColour,
+      },
+      "&:hover .pd-stack-back-1": {
+        transform: "translate(7px, -6px) rotate(3deg)",
+      },
+      "&:hover .pd-stack-back-2": {
+        transform: "translate(12px, -9px) rotate(5.5deg)",
+      },
     },
-  },
-});
+  };
+};
 
 const stackedBackLayerSx = (palette: Palette, shape: ArtworkShape, rowCount: number, layer: 1 | 2) => ({
   pointerEvents: "none",
   position: "absolute",
   left: 0,
   top: `${STACK_TILE_EXTRA_HEIGHT}px`,
-  height: "var(--tile-height)",
-  width: `calc(var(--tile-height) * ${shapeRatioValues[shape]})`,
+  height: tileHeightExpr(shape),
+  width: `calc(var(--tile-height) * ${tileWidthFactor(shape)})`,
   borderRadius: tileRadius(rowCount),
   overflow: "hidden",
   border: `1px solid ${palette.line}`,
@@ -392,7 +422,7 @@ const tileCaptionBarSx = (dense: boolean) => (theme: Theme) => ({
   paddingTop: dense ? 1.75 : 2.5,
   paddingBottom: dense ? 0.5 : 0.75,
   paddingInline: dense ? 0.75 : 1,
-  backgroundImage: "linear-gradient(to top, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.58) 62%, rgba(0, 0, 0, 0) 100%)",
+  backgroundImage: "linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.58) 64%, rgba(0, 0, 0, 0) 100%)",
   color: "#fff",
   [theme.breakpoints.down("sm")]: {
     paddingTop: 1.5,
@@ -416,6 +446,48 @@ const tileCaptionTextSx = (dense: boolean) => (theme: Theme) => ({
     fontSize: 10.5,
   },
 });
+
+const tileCaptionSubSx = (dense: boolean) => (theme: Theme) => ({
+  display: "block",
+  marginTop: 0.125,
+  fontSize: dense ? 10 : 10.5,
+  fontWeight: 500,
+  lineHeight: 1.15,
+  color: "rgba(255, 255, 255, 0.7)",
+  fontVariantNumeric: "tabular-nums",
+  textShadow: "0 1px 2px rgba(0, 0, 0, 0.85)",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  [theme.breakpoints.down("sm")]: {
+    fontSize: 9.5,
+  },
+});
+
+const tileHoverCaptionBarSx = (dense: boolean) => ({
+  pointerEvents: "none",
+  position: "absolute",
+  insetInline: 0,
+  bottom: 0,
+  paddingTop: dense ? 1.5 : 2,
+  paddingBottom: dense ? 0.5 : 0.625,
+  paddingInline: dense ? 0.75 : 1,
+  backgroundImage: "linear-gradient(to top, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.52) 65%, rgba(0, 0, 0, 0) 100%)",
+  color: "#fff",
+  opacity: 0,
+  transition: "opacity 140ms ease",
+});
+
+const TILE_HOVER_TITLE_SX = {
+  display: "block",
+  fontSize: 11.5,
+  fontWeight: 600,
+  lineHeight: 1.2,
+  textShadow: "0 1px 3px rgba(0, 0, 0, 0.85)",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+} as const;
 
 const TILED_MEDIA_SX = {
   display: "block",
@@ -1117,6 +1189,7 @@ const TiledArtworkStage = ({
   onImageError: (src: string) => void;
   onSelect: (next: CardZoomState) => void;
 }) => {
+  const scheme = useScheme();
   const layout = tileArtworkRows(tiles);
   const rowCount = layout.rows.length;
   const dense = rowCount >= 4;
@@ -1131,6 +1204,7 @@ const TiledArtworkStage = ({
           >
             {row.map((tile) => {
               const missing = !tile.src || failed.has(tile.src);
+              const hoverBorder = tile.medium ? mediumToColour(tile.medium, scheme) : (palette.onGround as Colour);
               if (tile.stacked) {
                 const back1 = tile.backSrcs?.[0];
                 const back2 = tile.backSrcs?.[1];
@@ -1139,7 +1213,7 @@ const TiledArtworkStage = ({
                     key={tile.key}
                     aria-label={tile.label}
                     onClick={() => onSelect(tile.target)}
-                    sx={stackedTileButtonSx(palette, tile.shape)}
+                    sx={stackedTileButtonSx(tile.shape, hoverBorder)}
                   >
                     {back2 !== undefined && (
                       <Box
@@ -1210,6 +1284,14 @@ const TiledArtworkStage = ({
                           >
                             {tile.caption}
                           </Box>
+                          {tile.captionSub && (
+                            <Box
+                              component="span"
+                              sx={tileCaptionSubSx(dense)}
+                            >
+                              {tile.captionSub}
+                            </Box>
+                          )}
                         </Box>
                       )}
                     </Box>
@@ -1222,7 +1304,7 @@ const TiledArtworkStage = ({
                   key={tile.key}
                   aria-label={tile.label}
                   onClick={() => onSelect(tile.target)}
-                  sx={tiledItemSx(palette, tile.shape, rowCount)}
+                  sx={tiledItemSx(palette, tile.shape, rowCount, hoverBorder)}
                 >
                   {missing ? (
                     <ArtworkStandIn
@@ -1250,6 +1332,33 @@ const TiledArtworkStage = ({
                         sx={tileCaptionTextSx(dense)}
                       >
                         {tile.caption}
+                      </Box>
+                      {tile.captionSub && (
+                        <Box
+                          component="span"
+                          sx={tileCaptionSubSx(dense)}
+                        >
+                          {tile.captionSub}
+                        </Box>
+                      )}
+                    </Box>
+                  )}
+                  {!tile.caption && tile.hoverCaption && (
+                    <Box
+                      className="pd-tile-hover-caption"
+                      sx={tileHoverCaptionBarSx(dense)}
+                    >
+                      <Box
+                        component="span"
+                        sx={TILE_HOVER_TITLE_SX}
+                      >
+                        {tile.hoverCaption.title}
+                      </Box>
+                      <Box
+                        component="span"
+                        sx={tileCaptionSubSx(dense)}
+                      >
+                        {tile.hoverCaption.sub}
                       </Box>
                     </Box>
                   )}

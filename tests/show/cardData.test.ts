@@ -113,12 +113,14 @@ describe("seasonStats & seasonRows", () => {
 });
 
 describe("asWork", () => {
-  it("steps a season's custom poster back to the show's poster when fronting the show", () => {
+  it("steps a season's custom poster back to the show's poster when the show has one", () => {
     const custom = season({ artwork: "s2.jpg", showArtwork: "show.jpg" });
     const shared = season({ artwork: "show.jpg", showArtwork: "show.jpg" });
+    const seasonOnly = season({ artwork: "s1.jpg", showArtwork: "" });
 
     expect(asWork(custom).artwork).toBe("show.jpg");
     expect(asWork(shared)).toBe(shared);
+    expect(asWork(seasonOnly)).toBe(seasonOnly);
   });
 });
 

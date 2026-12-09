@@ -82,10 +82,10 @@ export type Measure = "Seasons" | "Episodes" | "Hours";
 
 /**
  * A season as it fronts its whole show, where a surface draws one picture per show: a season
- * carrying a picture of its own steps it aside for the show's poster.
+ * carrying a picture of its own steps it aside for the show's poster when the show has one.
  */
 export const asWork = (season: Season): Season =>
-  season.artwork !== season.showArtwork ? { ...season, artwork: season.showArtwork } : season;
+  season.showArtwork && season.artwork !== season.showArtwork ? { ...season, artwork: season.showArtwork } : season;
 
 /**
  * The broadcasters and streamers with a colour, as fills built the way `game/types.ts` builds its

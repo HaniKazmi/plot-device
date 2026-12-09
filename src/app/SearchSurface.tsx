@@ -32,6 +32,7 @@ import { Dot, MediumDot } from "./MediaCounts";
 import { MEDIA as MEDIA_MODULES, moduleOf, omniArtwork } from "./media";
 import OmniCardMediaImage from "./CardMediaImage";
 import { MIXED_CARD_SIZING, workLabels } from "./cardData";
+import { shelfItemScope } from "./galleryData";
 import { useLibrary, type Library } from "./library";
 import { mediumBand } from "./mediumBand";
 import { usePage } from "./page";
@@ -824,7 +825,7 @@ const AttributeShelf = ({
       content={works}
       cardKey={(item) => `attribute-${item.key}`}
       labelComponent={workLabels}
-      initialScopeOf={(item) => moduleOf(item).workScope}
+      initialScopeOf={shelfItemScope}
       band={mediumBand(scheme)}
       rowSizing={MIXED_CARD_SIZING}
       MediaComponent={OmniCardMediaImage}

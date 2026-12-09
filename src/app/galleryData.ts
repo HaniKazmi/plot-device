@@ -1,3 +1,4 @@
+import type { CardZoomScope } from "../common/cardHierarchy";
 import { groupByCategory, type DrilldownGroup } from "../common/statsData";
 import { latestOf, type YearMonthDay } from "../common/date";
 import { byDate } from "../common/finishedData";
@@ -16,7 +17,7 @@ import {
   type Scheme,
 } from "../utils/types";
 import { IN_PROGRESS } from "../common/finishedData";
-import { moduleOf, omniArtwork, omniWork } from "./media";
+import { moduleOf, omniArtwork } from "./media";
 import { measureOf } from "./library";
 import type { OmniItem } from "../common/medium";
 import type { Measure } from "./types";
@@ -134,10 +135,7 @@ export const galleryColour = (name: string, category: UnionKey, scheme: Scheme):
  * domain's library grid already applies. Answered once and handed to both the section and the
  * rail's chip, so a chip cannot offer a shelf with nothing on it.
  */
-export const galleryItems = (items: OmniItem[]): OmniItem[] =>
-  // Asked of the work, since that is the picture a shelf draws: a season's own would admit a show
-  // the shelf then draws with none.
-  items.filter((item) => omniArtwork(omniWork(item)));
+export const galleryItems = (items: OmniItem[]): OmniItem[] => items.filter((item) => Boolean(omniArtwork(item)));
 
 /**
  * The work an item belongs to, which is what a shelf lists one picture of, asked of the item's own
@@ -169,40 +167,59 @@ export const worksIn = (items: OmniItem[]) => new Set(items.map(workOf)).size;
  */
 export interface ShelfItem extends OmniItem {
   metDate: YearMonthDay;
+  /** Whether multiple distinct numbered entries of this work folded into this shared-artwork card. */
+  folded?: boolean;
+  /** Whether this work stands as more than one distinct-artwork card on the shelf. */
+  splitWork?: boolean;
 }
 
 /**
- * One item per work per shelf, carrying the work's whole time on that shelf.
+ * Zoom scope to open for a shelf card: the medium's whole-work scope (`"series"` for shows) when
+ * multiple seasons folded into one shared poster, and `"entry"` (`undefined`) when a card stands
+ * for an individual season with its own poster.
+ */
+export const shelfItemScope = (item: ShelfItem): CardZoomScope | undefined =>
+  item.folded ? moduleOf(item).workScope : undefined;
+
+/**
+ * One item per `(work, artwork)` per shelf, carrying that poster group's whole time on that shelf.
  *
- * Collapsing per shelf rather than over the union is what keeps a shelf's own meaning: a show whose
- * seasons closed in two decades genuinely met the reader in both, and stands once on each. The
- * representative is the biggest member, so the picture is the one the reader spent most of, and its
- * hours are the bucket's sum — which is what leaves both measures honest through `measureOf`, Items
- * counting works and Hours still counting every season.
+ * Collapsing by work *and* artwork folds seasons of a show that share a poster into one card so
+ * identical posters never repeat side by side, while keeping seasons that carry unique posters of
+ * their own standing individually on the shelf. Collapsing per shelf rather than over the union
+ * keeps a shelf's own meaning: a show whose seasons closed in two decades genuinely met the reader
+ * in both, and stands on each. The representative is the biggest member, and its hours are the
+ * group's sum — leaving both measures honest through `measureOf`.
  */
 export const galleryWorks = (items: OmniItem[], category: GalleryCategory, today: YearMonthDay): ShelfItem[] => {
-  const shelves = new Map<string, Map<unknown, OmniItem[]>>();
+  const shelves = new Map<string, Map<unknown, Map<string, OmniItem[]>>>();
   for (const item of items) {
     shelves
-      .setIfAbsent(galleryValue(item, category), new Map<unknown, OmniItem[]>())
-      .setIfAbsent(workOf(item), [])
+      .setIfAbsent(galleryValue(item, category), new Map<unknown, Map<string, OmniItem[]>>())
+      .setIfAbsent(workOf(item), new Map<string, OmniItem[]>())
+      .setIfAbsent(omniArtwork(item) ?? "", [])
       .push(item);
   }
 
   return [...shelves.values()].flatMap((works) =>
-    [...works.values()].map((entries) => ({
-      // Fronted as the work, so a show whose biggest season has a picture of its own still stands
-      // on the shelf as the show.
-      ...omniWork(galleryTop(entries)),
-      hours: entries.sum("hours"),
-      // The whole work's last date, not the representative's. The representative is the biggest
-      // entry, so a show that was huge in its first season and closed quietly years later would
-      // otherwise date from the season it was big in rather than from the one that ended it.
-      metDate: latestOf(entries, (entry) => entry.closeDate ?? today),
-      // The work's own close, not the representative's: absent while any entry is still going,
-      // else the latest, so a caption or a sort reading `closeDate` off a work reads the work.
-      closeDate: entries.some((entry) => !entry.closeDate) ? undefined : latestOf(entries, (entry) => entry.closeDate!),
-    })),
+    [...works.values()].flatMap((byPoster) => {
+      const splitWork = byPoster.size > 1;
+      return [...byPoster.values()].map((entries) => ({
+        ...galleryTop(entries),
+        hours: entries.sum("hours"),
+        // The group's last date, not the representative's. The representative is the biggest
+        // entry, so a show that was huge in its first season and closed quietly years later would
+        // otherwise date from the season it was big in rather than from the one that ended it.
+        metDate: latestOf(entries, (entry) => entry.closeDate ?? today),
+        // The group's own close, not the representative's: absent while any entry is still going,
+        // else the latest, so a caption or a sort reading `closeDate` reads the folded group.
+        closeDate: entries.some((entry) => !entry.closeDate)
+          ? undefined
+          : latestOf(entries, (entry) => entry.closeDate!),
+        folded: entries.some((entry) => entry.seriesNumber !== entries[0].seriesNumber),
+        splitWork,
+      }));
+    }),
   );
 };
 
