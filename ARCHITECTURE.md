@@ -225,9 +225,9 @@ Converters do real modelling work, not just field renaming:
   common case; an inverted date pair, a non-numeric episode count or seasons listed out of order
   are rejected by row, as the other converters reject theirs. A season row's own `Artwork` cell,
   blank on most, overrides its show's poster in `artwork` wherever a card is about that season —
-  the hero, the watching strips, the timeline, the franchise page's shelves — while `showArtwork`
-  retains the show's poster so `asWork` (`show/types.ts`) can step back to it wherever one card
-  stands for the whole show (the Omnibus library, a search hit, a combined show bar, a series or
+  the hero, the watching strips, the timeline, the Omnibus library and the franchise page's shelves —
+  while `showArtwork` retains the show's poster so `asWork` (`show/types.ts`) can step back to it
+  wherever one card stands for the whole show (a search hit, a combined show bar, a series or
   franchise mark on the union's timeline). A link naming no object, the bucket's own address a
   dragged-down show-row formula leaves on a season row, is read as no picture.
 - **`movie/`** reads both its dates as full ones, a blank runtime as `0` and a blank Score as
@@ -1006,8 +1006,10 @@ biggest. Recency is a `metDate` and not the `year` an item carries: twelve genre
 this size nearly all hold something from the current year, leaving almost every shelf tied. It rides
 beside `year` rather than over it, because the decade category reads `year` and a show whose seasons
 closed in two decades stands once on each shelf — written over, both copies would claim the later
-one. Works are collapsed per shelf with the biggest entry as representative, dated by the last entry
-collapsed in; an item with no close is dated today.
+one. Shelf cards collapse per `(work, artwork)` per shelf — folding seasons that share a show poster
+into one `"series"`-scoped card while keeping seasons with unique posters standing individually as
+`"entry"`-scoped cards — with the biggest entry in each group as representative, dated by the last
+entry collapsed in; an item with no close is dated today.
 
 **Genres by medium** (`omnibus/GenreBridge.tsx`, `omnibus/genreBridgeData.ts`) asks the composition
 question of the union: one proportional bar per row, split by how it divides between the four
@@ -1875,11 +1877,14 @@ per distinct value set, and a stack of years draws hundreds of bands to share on
 consistent vertical order across `Franchise`, `Series`, `Entry` and standalone works: a `16:9`
 viewport-sized stage over a radial spotlight mat (framing portrait covers, tiling series/franchise
 works across balanced aspect-preserving rows at the exact same `var(--stage-height)` with no `+N`
-truncation, showing distinct season posters as clean poster-only tiles while tagging seasons using the
-show-level poster with their season pill, and auto-collapsing multi-entry series — plus `2+`
-standalone works per medium as `"<Media>"` or trailing `"Other <Media>"` — into fanned `×N` stack decks
-with overlaid bottom caption bars whenever the uncollapsed stage exceeds `MAX_FRANCHISE_STAGE_LINES` = `3`
-lines, with a `Series | All art` toggle next to `Full page ↗`), a sticky breadcrumb/step/`Full page ↗`
+truncation, scaling `16:9` banners to `BANNER_STAGE_HEIGHT_SCALE` = `0.68×` portrait height on mixed
+stages so wide banners match portrait posters in optical area, showing distinct season posters as clean
+poster-only tiles while tagging seasons using the show-level poster with their season pill, revealing a
+title + medium caption and medium-tinted border on hover across cross-media `All art` tiles, and
+auto-collapsing multi-entry series — plus `2+` standalone works per medium as `"<Media>"` or trailing
+`"Other <Media>"` — into fanned stack decks with overlaid bottom title + unit-count caption bars
+whenever the uncollapsed stage exceeds `MAX_FRANCHISE_STAGE_LINES` = `3` lines, with a `Series | All art`
+toggle next to `Full page ↗`), a sticky breadcrumb/step/`Full page ↗`
 bar below the stage on desktop (`order: -1` pinned at the top on `< sm`), `FranchiseStrip`, `HeroStatRow`, a
 3-column Bento `MetadataLedger` (`2` columns below `md`, `3` from `md` up), and an always-expanded
 2-column entry roster (`By series | Chronological`, driving stage order and `←`/`→` stepping in step)

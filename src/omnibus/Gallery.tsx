@@ -22,7 +22,6 @@ import { usePhone } from "../common/breakpoints";
 import type { OmniItem } from "../common/medium";
 import OmniCardMediaImage from "../app/CardMediaImage";
 import { MIXED_CARD_SIZING, workLabels } from "../app/cardData";
-import { moduleOf } from "../app/media";
 import { MEDIUM_LABEL_HEIGHT } from "../app/MediumLabel";
 import { mediumBand } from "../app/mediumBand";
 import {
@@ -30,6 +29,7 @@ import {
   GALLERY_SORTS,
   galleryColour,
   galleryGroups,
+  shelfItemScope,
   type GalleryCategory,
   type GallerySort,
   type Shelf as ShelfGroup,
@@ -325,7 +325,7 @@ const Gallery = ({ data, measure }: { data: OmniItem[]; measure: Measure }) => {
           content={drilldown.items}
           cardKey={(item) => `${category}-${item.key}`}
           labelComponent={workLabels}
-          initialScopeOf={(item) => moduleOf(item).workScope}
+          initialScopeOf={shelfItemScope}
           band={band}
           // One card size for a shelf's mixed shapes, as Recently Finished sizes its run.
           rowSizing={MIXED_CARD_SIZING}
@@ -353,7 +353,7 @@ const ShelfPicture = ({
   return (
     <OmniCardMediaImage
       item={card.item}
-      initialScope={grouped ? "franchise" : moduleOf(card.item).workScope}
+      initialScope={grouped ? "franchise" : shelfItemScope(card.item)}
       lazy
       // A band rather than a footer, so a card here names its medium the way one in the drill-down
       // does. With no words beside or beneath it the card is arranged by nothing, and the picture

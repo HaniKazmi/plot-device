@@ -40,10 +40,16 @@ export interface StageArtworkTile {
   label: string;
   src: string;
   shape: ArtworkShape;
+  /** Set on cross-media franchise stages (`franchise.media.length > 1`) for hover border tinting. */
+  medium?: Medium;
   badge?: string;
   /** Bottom caption bar overlaid inside each tile when the franchise stage is in collapsed mode. */
   caption?: string;
-  /** True when this tile is a collapsed multi-entry series stack deck (`×N` badge + peeking layers). */
+  /** Muted unit/medium subtitle under `caption` on collapsed tiles (`"3 films"`, `"2 games"`, `"Game"`). */
+  captionSub?: string;
+  /** Hover-only bottom caption revealed on cross-media uncollapsed (`All art`) tiles. */
+  hoverCaption?: { title: string; sub: string };
+  /** True when this tile is a collapsed multi-entry series stack deck (with peeking layers). */
   stacked?: boolean;
   /** Up to two backing artwork URLs peeking behind `src` when `stacked` is true. */
   backSrcs?: readonly string[];
@@ -306,6 +312,19 @@ export interface TiledArtworkLayout<T> {
 export const STACK_TILE_EXTRA_WIDTH = 10;
 export const STACK_TILE_EXTRA_HEIGHT = 8;
 
+/**
+ * Optical height multiplier for `16:9` banners relative to portrait posters/covers on a tiled stage,
+ * bringing banner surface area (~`1.25×`) close to portrait area instead of `2.6×–2.74×` at equal height.
+ * Pure-banner stages cancel this factor out and remain full-bleed.
+ */
+export const BANNER_STAGE_HEIGHT_SCALE = 0.68;
+
+export const stageShapeHeightScale = (shape: ArtworkShape): number =>
+  shape === "banner" ? BANNER_STAGE_HEIGHT_SCALE : 1;
+
+export const stageEffectiveTileAspect = (shape: ArtworkShape): number =>
+  stageShapeHeightScale(shape) * shapeRatioValues[shape];
+
 const NOMINAL_STAGE_HEIGHT = 500;
 const NOMINAL_STAGE_WIDTH = (NOMINAL_STAGE_HEIGHT * 16) / 9;
 
@@ -387,13 +406,18 @@ export const tileArtworkRows = <T extends { shape: ArtworkShape; stacked?: boole
   }
 
   const prefix = [0];
+  let scaleSum = 0;
   for (let i = 0; i < n; i++) {
-    prefix.push(prefix[i] + shapeRatioValues[items[i].shape]);
+    const shape = items[i].shape;
+    prefix.push(prefix[i] + stageEffectiveTileAspect(shape));
+    scaleSum += stageShapeHeightScale(shape);
   }
+  const avgScale = scaleSum / n;
+  const minScale = items.some((item) => item.shape === "banner") ? BANNER_STAGE_HEIGHT_SCALE : 1;
 
   const maxRows = Math.min(n, Math.max(4, Math.ceil(Math.sqrt(n))));
   let bestRows: T[][] = [items.slice()];
-  let bestTileHeight = -1;
+  let bestMinTilePx = -1;
 
   for (let r = 1; r <= maxRows; r++) {
     const { padSpacing, gapSpacing } = stageSpacingForRows(r);
@@ -401,21 +425,31 @@ export const tileArtworkRows = <T extends { shape: ArtworkShape; stacked?: boole
     const gapPx = gapSpacing * 8;
     const availW = NOMINAL_STAGE_WIDTH - 2 * padPx;
     const availH = NOMINAL_STAGE_HEIGHT - 2 * padPx;
-    const hVertNominal = (availH - (r - 1) * gapPx) / r;
+    const hVertNominal = (availH - (r - 1) * gapPx) / (r * avgScale);
     const rows = partitionForRowCount(items, prefix, r, gapPx / hVertNominal);
-    const stackRowCount = rows.filter((row) => row.some((item) => item.stacked)).length;
-    const hVert = (availH - (r - 1) * gapPx - stackRowCount * STACK_TILE_EXTRA_HEIGHT) / r;
+
+    let totalHeightScale = 0;
+    let stackRowCount = 0;
+    for (const row of rows) {
+      const rowScale = row.reduce((max, item) => Math.max(max, stageShapeHeightScale(item.shape)), 0);
+      totalHeightScale += rowScale;
+      if (row.some((item) => item.stacked && stageShapeHeightScale(item.shape) === rowScale)) {
+        stackRowCount += 1;
+      }
+    }
+    const hVert = (availH - (r - 1) * gapPx - stackRowCount * STACK_TILE_EXTRA_HEIGHT) / totalHeightScale;
 
     let tileHeight = hVert;
     for (const row of rows) {
-      const rowAspect = row.reduce((sum, item) => sum + shapeRatioValues[item.shape], 0);
+      const rowAspect = row.reduce((sum, item) => sum + stageEffectiveTileAspect(item.shape), 0);
       const rowStacks = row.filter((item) => item.stacked).length;
       const hHoriz = (availW - (row.length - 1) * gapPx - rowStacks * STACK_TILE_EXTRA_WIDTH) / rowAspect;
       if (hHoriz < tileHeight) tileHeight = hHoriz;
     }
 
-    if (tileHeight > bestTileHeight + 0.25) {
-      bestTileHeight = tileHeight;
+    const minTilePx = tileHeight * minScale;
+    if (minTilePx > bestMinTilePx + 0.25) {
+      bestMinTilePx = minTilePx;
       bestRows = rows;
     }
   }
@@ -425,7 +459,7 @@ export const tileArtworkRows = <T extends { shape: ArtworkShape; stacked?: boole
     const stacks = row.filter((item) => item.stacked).length;
     return {
       gaps: row.length - 1,
-      aspect: Number(row.reduce((sum, item) => sum + shapeRatioValues[item.shape], 0).toFixed(4)),
+      aspect: Number(row.reduce((sum, item) => sum + stageEffectiveTileAspect(item.shape), 0).toFixed(4)),
       ...(stacks > 0 ? { stacks } : {}),
     };
   });
@@ -765,6 +799,7 @@ export const buildFranchiseStageSets = (
   const standaloneGroups = buildStandaloneGroups(franchise);
   const standaloneByMedium = new Map(standaloneGroups.map((group) => [group.medium, group]));
   const franchiseEntryKeys = new Set(franchise.entries.map((entry) => entry.key));
+  const crossMedia = franchise.media.length > 1;
   const ordered = franchiseRoster(franchise, "all", sort).flatMap((item) =>
     item.kind === "series" ? item.members : [item.entry],
   );
@@ -802,6 +837,17 @@ export const buildFranchiseStageSets = (
         label: opensSeries ? `${parentSeries.title} (${pill ?? parentSeries.unitLabel})` : first.title,
         src: art,
         shape: first.shape,
+        ...(crossMedia
+          ? {
+              medium: first.medium,
+              hoverCaption: opensSeries
+                ? {
+                    title: parentSeries.title,
+                    sub: `${STANDALONE_COUNT_LABELS[first.medium][0]} · ${parentSeries.unitLabel}`,
+                  }
+                : { title: first.title, sub: STANDALONE_COUNT_LABELS[first.medium][0] },
+            }
+          : {}),
         badge: pill,
         target: opensSeries
           ? { scope: "series", seriesId: parentSeries.id, entryKey: first.key }
@@ -815,6 +861,12 @@ export const buildFranchiseStageSets = (
       label: entry.title,
       src: art,
       shape: entry.shape,
+      ...(crossMedia
+        ? {
+            medium: entry.medium,
+            hoverCaption: { title: entry.title, sub: STANDALONE_COUNT_LABELS[entry.medium][0] },
+          }
+        : {}),
       target: { scope: "entry", entryKey: entry.key },
     });
   }
@@ -851,8 +903,9 @@ export const buildFranchiseStageSets = (
       label: `${group.title} (${group.unitLabel})`,
       src: leadSrc,
       shape: group.shape,
-      badge: `×${members.length}`,
+      ...(crossMedia ? { medium: group.medium } : {}),
       caption: group.title,
+      captionSub: group.unitLabel,
       stacked: true,
       backSrcs: secondBack ? [firstBack, secondBack] : [firstBack],
       target: { scope: "series", seriesId: group.id, entryKey: members[0].key },
@@ -891,6 +944,12 @@ export const buildFranchiseStageSets = (
       label: entry.title,
       src: art,
       shape: entry.shape,
+      ...(crossMedia
+        ? {
+            medium: entry.medium,
+            captionSub: STANDALONE_COUNT_LABELS[entry.medium][0],
+          }
+        : {}),
       caption: entry.standaloneTitle ?? entry.title,
       target: { scope: "entry", entryKey: entry.key },
     });

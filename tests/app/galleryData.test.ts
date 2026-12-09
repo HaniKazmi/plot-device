@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CURRENT_PLAINDATE, YearMonthDay } from "../../src/common/date";
 import { toOmniItems } from "../../src/app/library";
+import { workLabels } from "../../src/app/cardData";
 import {
   GALLERY_CATEGORIES,
   GALLERY_SORTS,
@@ -9,6 +10,7 @@ import {
   galleryItems,
   galleryStripOrder,
   galleryValue,
+  shelfItemScope,
 } from "../../src/app/galleryData";
 import { omniArtwork } from "../../src/app/media";
 import { certificateBand, certificateToColour, genreToColour } from "../../src/utils/types";
@@ -125,7 +127,7 @@ describe("shelving", () => {
     expect(groups.find((group) => group.name === "Arrival")?.all.map((item) => item.name)).toEqual(["Arrival"]);
   });
 
-  it("stands a show on a shelf once, however many seasons of it there are", () => {
+  it("stands a show on a shelf once when its seasons share a poster", () => {
     const seasons = showSeasons(
       {},
       { endDate: YearMonthDay.get(2022, 6, 1), minutes: 600 },
@@ -135,25 +137,35 @@ describe("shelving", () => {
 
     expect(group.all).toHaveLength(1);
     expect(group.count).toBe(1);
+    expect(shelfItemScope(group.all[0])).toBe("series");
+    expect(workLabels(group.all[0])[1]).toEqual(["Severance"]);
   });
 
-  it("fronts that card with the show's own picture, where its biggest season carries another", () => {
+  it("stands seasons with unique posters individually while folding those that share a poster", () => {
     const seasons = showSeasons(
       {},
-      { endDate: YearMonthDay.get(2022, 6, 1), minutes: 600, artwork: "severance-s1.jpg" },
+      { endDate: YearMonthDay.get(2022, 6, 1), minutes: 600 },
       { endDate: YearMonthDay.get(2023, 6, 1), minutes: 300 },
+      { endDate: YearMonthDay.get(2024, 6, 1), minutes: 450, artwork: "severance-s3.jpg" },
     );
     const items = toOmniItems(library({ show: seasons }));
     const [group] = galleryGroups(items, "genre", "Items", "size", TODAY);
 
-    expect(omniArtwork(group.all[0])).toBe("severance.jpg");
-    expect(items.map(omniArtwork)).toEqual(["severance-s1.jpg", "severance.jpg"]);
+    expect(group.all.map(omniArtwork)).toEqual(["severance.jpg", "severance-s3.jpg"]);
+    expect(group.all.map((item) => item.hours)).toEqual([15, 7.5]);
+    expect(group.all.map(shelfItemScope)).toEqual(["series", undefined]);
+    expect(group.all.map((item) => workLabels(item)[1])).toEqual([["Severance"], ["Severance S3"]]);
   });
 
-  it("leaves off a show whose only picture is one season's own, the shelf drawing the show's", () => {
-    const s = season({ showArtwork: "", artwork: "severance-s1.jpg", endDate: YearMonthDay.get(2022, 6, 1) });
+  it("keeps a season whose only picture is on the season row itself", () => {
+    const withSeasonPoster = season({
+      showArtwork: "",
+      artwork: "severance-s1.jpg",
+      endDate: YearMonthDay.get(2022, 6, 1),
+    });
+    const withoutAnyPoster = season({ showArtwork: "", artwork: "", endDate: YearMonthDay.get(2022, 6, 1) });
 
-    expect(galleryItems(toOmniItems(library({ show: [s] })))).toEqual([]);
+    expect(galleryItems(toOmniItems(library({ show: [withSeasonPoster, withoutAnyPoster] })))).toHaveLength(1);
   });
 
   it("still counts every season's hours behind that one card", () => {

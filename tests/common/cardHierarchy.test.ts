@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BANNER_STAGE_HEIGHT_SCALE,
   buildFranchiseStageSets,
   buildSameMediumFranchise,
   buildSeriesStageTiles,
@@ -15,6 +16,8 @@ import {
   presentMedia,
   resolveInitialZoom,
   sortSeriesEntries,
+  stageEffectiveTileAspect,
+  stageShapeHeightScale,
   standaloneGroupId,
   stepCardZoom,
   tileArtworkRows,
@@ -370,16 +373,17 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
     expect(gameSets.collapsed[0]).toMatchObject({
       key: "series:game:RE",
       stacked: true,
-      badge: "×2",
       caption: "RE",
+      captionSub: "2 entries",
       backSrcs: ["RE-2.jpg"],
       target: { scope: "series", seriesId: "game:RE", entryKey: "RE-1" },
     });
+    expect(gameSets.collapsed[0].badge).toBeUndefined();
     expect(gameSets.collapsed[1]).toMatchObject({
       key: "series:game:RERemake",
       stacked: true,
-      badge: "×4",
       caption: "RERemake",
+      captionSub: "4 entries",
       backSrcs: ["RERemake-2.jpg", "RERemake-3.jpg"],
       target: { scope: "series", seriesId: "game:RERemake", entryKey: "RERemake-1" },
     });
@@ -388,8 +392,11 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
       caption: "re-solo",
       target: { scope: "entry", entryKey: "re-solo" },
     });
+    expect(gameSets.collapsed[4].captionSub).toBeUndefined();
     expect(gameSets.collapsed[4].stacked).toBeUndefined();
-    expect(gameSets.uncollapsed.every((tile) => tile.caption === undefined)).toBe(true);
+    expect(gameSets.uncollapsed.every((tile) => tile.caption === undefined && tile.hoverCaption === undefined)).toBe(
+      true,
+    );
 
     // Tiling collapsed stack decks records stack counts in rowConstraints.
     const collapsedLayout = tileArtworkRows(gameSets.collapsed);
@@ -491,14 +498,50 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
 
     const sets = buildFranchiseStageSets(sw, "series");
     expect(
-      sets.collapsed.map((t) => ({ caption: t.caption, badge: t.badge, stacked: t.stacked, scope: t.target.scope })),
+      sets.collapsed.map((t) => ({
+        caption: t.caption,
+        captionSub: t.captionSub,
+        medium: t.medium,
+        badge: t.badge,
+        stacked: t.stacked,
+        scope: t.target.scope,
+      })),
     ).toEqual([
-      { caption: "Original Trilogy", badge: "×2", stacked: true, scope: "series" },
-      { caption: "Books", badge: "×2", stacked: true, scope: "series" },
-      { caption: "Obi-Wan Kenobi", badge: undefined, stacked: undefined, scope: "entry" },
-      { caption: "Other Movies", badge: "×2", stacked: true, scope: "series" },
+      {
+        caption: "Original Trilogy",
+        captionSub: "2 entries",
+        medium: "movie",
+        badge: undefined,
+        stacked: true,
+        scope: "series",
+      },
+      { caption: "Books", captionSub: "2 books", medium: "book", badge: undefined, stacked: true, scope: "series" },
+      {
+        caption: "Obi-Wan Kenobi",
+        captionSub: "Show",
+        medium: "show",
+        badge: undefined,
+        stacked: undefined,
+        scope: "entry",
+      },
+      {
+        caption: "Other Movies",
+        captionSub: "2 films",
+        medium: "movie",
+        badge: undefined,
+        stacked: true,
+        scope: "series",
+      },
     ]);
+    expect(sets.uncollapsed.every((t) => t.medium !== undefined && t.hoverCaption !== undefined)).toBe(true);
+    expect(sets.uncollapsed[0].hoverCaption).toEqual({ title: "Rogue One", sub: "Film" });
     expect(buildFranchiseStageSets(sw, "chronological").collapsed.at(-1)?.caption).toBe("Other Movies");
+
+    // Single-medium franchises omit `tile.medium` and `hoverCaption` on uncollapsed tiles.
+    const singleMediumSets = buildFranchiseStageSets(makeFranchise("Ghibli", [rogue, solo], []));
+    expect(singleMediumSets.uncollapsed.every((t) => t.medium === undefined && t.hoverCaption === undefined)).toBe(
+      true,
+    );
 
     // Zooming into "Other Movies" resolves its synthetic series descriptor, clean stage tiles, stats, and breadcrumbs.
     const otherMovies = findFranchiseSeries(sw, standaloneGroupId("Star Wars", "movie"))!;
@@ -839,5 +882,25 @@ describe("tileArtworkRows", () => {
     expect(largeLayout.rows.flat()).toHaveLength(54);
     expect(largeLayout.rows).toHaveLength(5);
     expect(largeLayout.rows.map((row) => row.length)).toEqual([11, 11, 11, 11, 10]);
+
+    // Optical banner scaling keeps banner surface area close to portrait covers/posters (~1.21–1.26× instead of 2.74×).
+    expect(stageShapeHeightScale("banner")).toBe(BANNER_STAGE_HEIGHT_SCALE);
+    expect(stageShapeHeightScale("poster")).toBe(1);
+    expect(stageShapeHeightScale("cover")).toBe(1);
+    const bannerArea = stageEffectiveTileAspect("banner") * stageShapeHeightScale("banner");
+    const posterArea = stageEffectiveTileAspect("poster") * stageShapeHeightScale("poster");
+    expect(bannerArea / posterArea).toBeCloseTo(1.21, 1);
+
+    const pairMixed = tileArtworkRows([
+      { id: "game", shape: "banner" as const },
+      { id: "book", shape: "cover" as const },
+    ]);
+    expect(pairMixed.rows.map((row) => row.length)).toEqual([2]);
+    expect(pairMixed.rowConstraints).toEqual([
+      {
+        gaps: 1,
+        aspect: Number((stageEffectiveTileAspect("banner") + stageEffectiveTileAspect("cover")).toFixed(4)),
+      },
+    ]);
   });
 });

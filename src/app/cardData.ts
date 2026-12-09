@@ -2,6 +2,7 @@ import { formatDate } from "../common/date";
 import { shapeRatioValues } from "../common/cardArrangement";
 import type { CardRowSizing } from "../common/Stats";
 import type { ShelfItem } from "./galleryData";
+import { moduleOf } from "./media";
 
 /**
  * How a card is sized in a mixed-media list — Recently Finished, the gallery's drill-downs, a
@@ -31,15 +32,11 @@ export const MIXED_CARD_SIZING: CardRowSizing = {
 };
 
 /**
- * The strip under a card standing for a whole work — a show collapsed to one card however many
- * seasons it ran, as the gallery's drill-downs list them.
- *
- * The name and not `omniTitle`: the representative behind the card is one season, and a card for
- * the whole show captioned "S2" claims to be about that season. The date is the work's own close,
- * which `galleryWorks` states as the latest of its entries' and withholds while any is still
- * going: a show with a season running is not finished whichever season the picture came from.
+ * The strip under a shelf card in a drill-down: the work's name when the card stands for the whole
+ * work (or a folded shared-poster run), and the entry's own disambiguated title (`Show S2`) when a
+ * show's seasons carry unique posters and stand individually beside one another.
  */
 export const workLabels = (item: ShelfItem): string[][] => [
   [item.closeDate ? formatDate(item.closeDate) : "In progress"],
-  [item.name],
+  [item.splitWork && !item.folded ? moduleOf(item).title(item.source) : item.name],
 ];
