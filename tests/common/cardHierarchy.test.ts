@@ -293,6 +293,15 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
       ["andor-s2.jpg", undefined],
     ]);
 
+    // Single-poster multi-season show ("mando-show.jpg" on all 3 seasons) has no other posters to peek behind itself.
+    const mandoCollapsed = sets.collapsed.find((t) => t.key === "series:show:Mando")!;
+    expect(mandoCollapsed.stacked).toBeUndefined();
+    expect(mandoCollapsed.backSrcs).toBeUndefined();
+    // Multi-poster show ("chaos-head.jpg", "steins-gate.jpg") fans its distinct season poster behind the front card.
+    const sciCollapsed = sets.collapsed.find((t) => t.key === "series:show:SciAdv")!;
+    expect(sciCollapsed.stacked).toBe(true);
+    expect(sciCollapsed.backSrcs).toEqual(["chaos-head.jpg"]);
+
     expect(presentMedia(entries)).toEqual(["show"]);
   });
 
@@ -546,6 +555,10 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
     expect(sets.uncollapsed.every((t) => t.medium !== undefined && t.hoverCaption !== undefined)).toBe(true);
     expect(sets.uncollapsed[0].hoverCaption).toEqual({ title: "Rogue One", sub: "Movie" });
     expect(sets.uncollapsed[0].label).toBe("Rogue One (Movie)");
+    expect(sets.uncollapsed.find((t) => t.key === "obi-s1")?.hoverCaption).toEqual({
+      title: "Obi-Wan Kenobi",
+      sub: "Show",
+    });
     expect(sets.collapsed.find((t) => t.key === "obi-s1")?.label).toBe("Obi-Wan Kenobi (Show)");
     expect(buildFranchiseStageSets(sw, "chronological").collapsed.at(-1)?.caption).toBe("Other Movies");
 

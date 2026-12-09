@@ -38,5 +38,5 @@ export const MIXED_CARD_SIZING: CardRowSizing = {
  */
 export const workLabels = (item: ShelfItem): string[][] => [
   [item.closeDate ? formatDate(item.closeDate) : "In progress"],
-  [item.seasonEntry ? moduleOf(item).title(item.source) : item.name],
+  [item.posterEntry ? moduleOf(item).title(item.source) : item.name],
 ];

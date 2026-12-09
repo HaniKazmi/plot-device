@@ -1008,8 +1008,9 @@ beside `year` rather than over it, because the decade category reads `year` and 
 closed in two decades stands once on each shelf — written over, both copies would claim the later
 one. Shelf cards collapse per `(work, artwork)` per shelf — folding seasons that share a show poster
 into one `"series"`-scoped card while keeping seasons with unique posters standing individually as
-`"entry"`-scoped cards — with the biggest entry in each group as representative, dated by the last
-entry collapsed in; an item with no close is dated today.
+`"entry"`-scoped cards (a visual split only: `Items` still counts whole works via `worksIn`, while
+`Hours` sums every season) — with the biggest entry in each group as representative, dated by the
+last entry collapsed in; an item with no close is dated today.
 
 **Genres by medium** (`omnibus/GenreBridge.tsx`, `omnibus/genreBridgeData.ts`) asks the composition
 question of the union: one proportional bar per row, split by how it divides between the four
@@ -1874,21 +1875,27 @@ per distinct value set, and a stack of years draws hundreds of bands to share on
 ### The expanded card — `CardHierarchyView`, `HeroStatRow` and `MetadataLedger`
 
 `CardHierarchyDialogContent` (`common/CardHierarchyView.tsx`) composes every opened card in one
-consistent vertical order across `Franchise`, `Series`, `Entry` and standalone works: a `16:9`
-viewport-sized stage over a radial spotlight mat (framing portrait covers, tiling series/franchise
-works across balanced aspect-preserving rows at the exact same `var(--stage-height)` with no `+N`
-truncation, scaling `16:9` banners to `BANNER_STAGE_HEIGHT_SCALE` = `0.68×` portrait height on mixed
-stages so wide banners match portrait posters in optical area, showing distinct season posters as clean
-poster-only tiles while tagging seasons using the show-level poster with their season pill, revealing a
-title + medium caption and medium-tinted border on hover across cross-media `All art` tiles, and
-auto-collapsing multi-entry series — plus `2+` standalone works per medium as `"<Media>"` or trailing
-`"Other <Media>"` — into fanned stack decks with overlaid bottom title + unit-count caption bars
-whenever the uncollapsed stage exceeds `MAX_FRANCHISE_STAGE_LINES` = `3` lines, with a `Series | All art`
-toggle next to `Full page ↗`), a sticky breadcrumb/step/`Full page ↗`
-bar below the stage on desktop (`order: -1` pinned at the top on `< sm`), `FranchiseStrip`, `HeroStatRow`, a
-3-column Bento `MetadataLedger` (`2` columns below `md`, `3` from `md` up), and an always-expanded
-2-column entry roster (`By series | Chronological`, driving stage order and `←`/`→` stepping in step)
-with mini thumbnails below the ledger.
+consistent vertical order across `Franchise`, `Series`, `Entry` and standalone works:
+
+- **`16:9` viewport-sized stage** over a radial spotlight mat:
+  - Frames portrait covers on single-work views and tiles multi-entry series/franchise works across
+    balanced aspect-preserving rows at `var(--stage-height)` with no `+N` truncation.
+  - Scales `16:9` banners to `BANNER_STAGE_HEIGHT_SCALE` = `0.68×` portrait height on mixed stages so
+    wide banners match portrait posters in optical area (cancelling out on pure-banner stages).
+  - Shows distinct season posters as clean poster-only tiles while tagging seasons that fall back to
+    the show-level poster with their season pill (`groupBadge`).
+  - Reveals a title + medium caption and medium-tinted border on hover / keyboard focus across
+    cross-media `All art` tiles.
+  - Auto-collapses multi-entry series — plus `2+` distinct standalone works per medium as `"<Media>"`
+    or trailing `"Other <Media>"` — into fanned stack decks with overlaid bottom title + unit-count
+    caption bars whenever the uncollapsed stage exceeds `MAX_FRANCHISE_STAGE_LINES` = `3` lines,
+    offering a `Series | All art` toggle next to `Full page ↗`.
+- **Sticky zoom bar** below the stage on desktop (`order: -1` pinned at the top on `< sm`), carrying
+  breadcrumbs, `←`/`→` stepping, `Series | All art` (when collapsible), `Full page ↗`, and `✕`.
+- **`FranchiseStrip`**, **`HeroStatRow`**, and a 3-column Bento **`MetadataLedger`** (`2` columns below
+  `md`, `3` from `md` up).
+- **Always-expanded 2-column entry roster** (`By series | Chronological`, driving stage order and
+  `←`/`→` stepping in lockstep) with mini thumbnails below the ledger.
 
 `HeroStatRow` (`common/Card.tsx`) renders the headline figures via `StatTileGrid` at the `hero` size,
 and `StatTile` paints its own ground where the field has a colour (`status` or `scoreBand`).

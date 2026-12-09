@@ -1,7 +1,8 @@
-import { alpha } from "@mui/material/styles";
+import { alpha, getContrastRatio } from "@mui/material/styles";
 import { useTheme, type Theme } from "@mui/material";
 import { createContext, useContext } from "react";
-import type { Colour } from "../utils/types";
+import type { Colour, Scheme } from "../utils/types";
+import { useScheme } from "./useScheme";
 
 /**
  * The seam's own width, exported because a surface that states its height in pixels has to count
@@ -13,7 +14,8 @@ const MUTED_ALPHA = 0.72;
 const SEAM_ALPHA = 0.22;
 const TILE_ALPHA = 0.1;
 
-export const artworkPalette = (accent: Colour | undefined, theme: Theme) => buildPalette(accent || undefined, theme);
+export const artworkPalette = (accent: Colour | undefined, theme: Theme, fallbackScheme?: Scheme) =>
+  buildPalette(accent || undefined, theme, fallbackScheme ?? "light");
 
 /**
  * One hue in three tones, derived from a colour sampled off artwork. Every surface that carries a
@@ -30,7 +32,7 @@ export const artworkPalette = (accent: Colour | undefined, theme: Theme) => buil
  * against a coloured surface reads as dead where the surface's own hue reads as chosen. Mixing the
  * two by hand lands in the same place and has to be told which way to mix.
  */
-const buildPalette = (accent: Colour | undefined, theme: Theme) => {
+const buildPalette = (accent: Colour | undefined, theme: Theme, fallbackScheme: Scheme) => {
   // Extraction arrives seconds after the page, and sometimes not until a reload, so the
   // colourless state is the one every card paints first. Filling the same shape from the theme
   // keeps it inside the recipe: a surface reads `palette.muted` and never asks whether there is a
@@ -43,10 +45,16 @@ const buildPalette = (accent: Colour | undefined, theme: Theme) => {
   // white paper in dark mode — the one state every card is in until its artwork has been sampled.
   const onGround = accent ? theme.palette.getContrastText(accent) : theme.vars.palette.text.primary;
   const line = accent ? alpha(onGround, SEAM_ALPHA) : theme.vars.palette.divider;
+  const scheme: Scheme = accent
+    ? getContrastRatio(accent, "#fff") >= theme.palette.contrastThreshold
+      ? "dark"
+      : "light"
+    : fallbackScheme;
 
   return {
     ground: accent ?? theme.vars.palette.background.paper,
     onGround,
+    scheme,
     muted: accent ? alpha(onGround, MUTED_ALPHA) : theme.vars.palette.text.secondary,
     /** Rules and hairlines drawn on the ground: a gridline, an empty track, a seam. */
     line,
@@ -74,4 +82,4 @@ export const seamEdge = (palette: ReturnType<typeof artworkPalette>, beside: boo
  */
 export const ArtworkAccent = createContext<Colour | undefined>(undefined);
 
-export const useArtworkPalette = () => artworkPalette(useContext(ArtworkAccent), useTheme());
+export const useArtworkPalette = () => artworkPalette(useContext(ArtworkAccent), useTheme(), useScheme());

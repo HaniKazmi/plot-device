@@ -15,14 +15,7 @@ import {
 } from "@mui/material";
 import { Fragment, useContext, useEffect, useEffectEvent, useRef, useState, type SyntheticEvent } from "react";
 import { cachedColour, extractColourFrom } from "../utils/colourUtils";
-import {
-  franchiseToColour,
-  mediumToColour,
-  mediumToLabel,
-  type Colour,
-  type Medium,
-  type Scheme,
-} from "../utils/types";
+import { franchiseToColour, mediumToColour, mediumToLabel, type Colour, type Medium } from "../utils/types";
 import { ArtworkAccent, artworkPalette } from "./artworkPalette";
 import { ArtworkStandIn, HeroStatRow, MetadataLedger } from "./Card";
 import { type ArtworkShape } from "./cardArrangement";
@@ -816,7 +809,7 @@ const ZoomableCardBody = ({
         ? (colourOf(activeSeries.artwork) ?? colourOf(activeSeries.entries[0]?.artwork) ?? dialogProps.colour)
         : (colourOf(activeEntry.artwork) ?? colourOf(activeEntry.workArtwork) ?? dialogProps.colour);
 
-  const dialogPalette = artworkPalette(activeColour, theme);
+  const dialogPalette = artworkPalette(activeColour, theme, scheme);
 
   const sampleTileColour = (event: SyntheticEvent<HTMLImageElement>, src: string) => {
     const img = event.currentTarget;
@@ -955,8 +948,7 @@ const ZoomableCardBody = ({
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : undefined;
     if (!delta || inEditableField(event.target)) return;
-    if (event.target instanceof Element && event.target.closest('[role="radiogroup"], .MuiToggleButtonGroup-root'))
-      return;
+    if (event.target instanceof Element && event.target.closest('[role="radiogroup"]')) return;
     const modal = cardRef.current?.closest(".MuiModal-root");
     const openModals = document.querySelectorAll(".MuiModal-root:not(.MuiModal-hidden)");
     if (!modal || openModals[openModals.length - 1] !== modal) return;
@@ -1291,12 +1283,9 @@ const TiledArtworkStage = ({
   onImageError: (src: string) => void;
   onSelect: (next: CardZoomState) => void;
 }) => {
-  const scheme = useScheme();
   const layout = precomputedLayout ?? tileArtworkRows(tiles);
   const rowCount = layout.rows.length;
   const dense = rowCount >= 4;
-  const matScheme: Scheme =
-    palette.onGround === "#fff" ? "dark" : palette.onGround.startsWith("rgba(0") ? "light" : scheme;
   const frontCardSx = stackedFrontCardSx(palette, rowCount);
   const badgeSx = tileBadgeSx(dense);
   const hoverBarSx = tileHoverCaptionBarSx(dense);
@@ -1314,7 +1303,9 @@ const TiledArtworkStage = ({
             {row.map((tile) => {
               const missing = !tile.src || failed.has(tile.src);
               const compactCaption = dense || (tile.shape === "banner" && rowCount >= 3);
-              const hoverBorder = tile.medium ? mediumToColour(tile.medium, matScheme) : (palette.onGround as Colour);
+              const hoverBorder = tile.medium
+                ? mediumToColour(tile.medium, palette.scheme)
+                : (palette.onGround as Colour);
               const shouldSample = sampleSrc !== undefined && tile.src === sampleSrc;
 
               const frontContent = (

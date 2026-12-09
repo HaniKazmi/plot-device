@@ -155,6 +155,7 @@ describe("shelving", () => {
     const [group] = galleryGroups(items, "genre", "Items", "size", TODAY);
 
     expect(group.all.map(omniArtwork)).toEqual(["severance.jpg", "severance-s3.jpg"]);
+    expect(group.count).toBe(1);
     expect(group.all.map((item) => item.hours)).toEqual([15, 7.5]);
     expect(group.all.map(shelfItemScope)).toEqual(["series", undefined]);
     expect(group.all.map(shelfItemOpenLabel)).toEqual(["Severance", undefined]);
