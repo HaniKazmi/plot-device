@@ -26,6 +26,7 @@ import {
   CardFallbackContext,
   CardFranchiseSelectContext,
   CardHierarchyContext,
+  CardSeriesSelectContext,
   findFranchiseSeries,
   franchiseRoster,
   orderedCardEntries,
@@ -38,12 +39,14 @@ import {
   stepCardZoom,
   StripSelectContext,
   tileArtworkRows,
+  zoomCardVertically,
   type CardBreadcrumb,
   type CardEntryDescriptor,
   type CardEntrySort,
   type CardFranchiseDescriptor,
   type CardFranchiseSelect,
   type CardSeriesDescriptor,
+  type CardSeriesSelect,
   type CardZoomScope,
   type CardZoomState,
   type FranchiseRosterItem,
@@ -882,6 +885,28 @@ const ZoomableCardBody = ({
     },
   };
 
+  const seriesSelect: CardSeriesSelect = {
+    status: (seriesTitle) =>
+      effectiveZoom.scope === "entry" &&
+      activeSeries !== undefined &&
+      !activeSeries.standaloneGroup &&
+      activeSeries.entries.length > 1 &&
+      activeSeries.title === seriesTitle
+        ? "zoom"
+        : "current",
+    select: (seriesTitle) => {
+      if (
+        effectiveZoom.scope !== "entry" ||
+        !activeSeries ||
+        activeSeries.standaloneGroup ||
+        activeSeries.entries.length <= 1 ||
+        activeSeries.title !== seriesTitle
+      )
+        return;
+      changeZoom({ scope: "series", seriesId: activeSeries.id, entryKey: activeEntry.key });
+    },
+  };
+
   const breadcrumbs = cardBreadcrumbs(effectiveZoom, activeFranchise, activeSeries, activeEntry, scheme);
   const fullPageFranchise =
     effectiveZoom.scope === "series"
@@ -942,18 +967,44 @@ const ZoomableCardBody = ({
     1,
     entrySort,
   );
+  const zoomOutTarget = zoomCardVertically(
+    effectiveZoom,
+    activeFranchise,
+    activeSeries,
+    activeEntry,
+    effectiveMedium,
+    "out",
+    entrySort,
+  );
+  const zoomInTarget = zoomCardVertically(
+    effectiveZoom,
+    activeFranchise,
+    activeSeries,
+    activeEntry,
+    effectiveMedium,
+    "in",
+    entrySort,
+  );
 
   const onArrowKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (!isMultiEntry) return;
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-    const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : undefined;
-    if (!delta || inEditableField(event.target)) return;
-    if (event.target instanceof Element && event.target.closest('[role="radiogroup"]')) return;
+    const target =
+      event.key === "ArrowRight"
+        ? nextTarget
+        : event.key === "ArrowLeft"
+          ? prevTarget
+          : event.key === "ArrowUp"
+            ? zoomOutTarget
+            : event.key === "ArrowDown"
+              ? zoomInTarget
+              : undefined;
+    if (!target || inEditableField(event.target)) return;
+    if (event.target instanceof Element && event.target.closest('[role="radiogroup"], [role="listbox"], [role="menu"]'))
+      return;
     const modal = cardRef.current?.closest(".MuiModal-root");
     const openModals = document.querySelectorAll(".MuiModal-root:not(.MuiModal-hidden)");
     if (!modal || openModals[openModals.length - 1] !== modal) return;
-    const target = delta === 1 ? nextTarget : prevTarget;
-    if (!target) return;
     event.preventDefault();
     changeZoom(target);
   });
@@ -1112,51 +1163,39 @@ const ZoomableCardBody = ({
         <Box sx={zoomBodyWrapSx(dialogPalette)}>
           <Box sx={{ flexGrow: 1, width: 0, minWidth: 0 }}>
             <CardFranchiseSelectContext.Provider value={franchiseSelect}>
-              <StripSelectContext.Provider value={selectEntryByKey}>
-                <CardContent>
-                  {stripEntries && stripEntries.length >= 2 && (
-                    <FranchiseStrip
-                      entries={stripEntries}
-                      subject={effectiveZoom.scope === "entry" && !activeSeries ? activeEntry.subject : undefined}
-                      subjectKeys={
-                        effectiveZoom.scope !== "franchise" && activeSeries ? activeSeries.subjectKeys : undefined
-                      }
-                      focus={effectiveZoom.scope === "entry" ? activeEntry.key : undefined}
-                      franchise={activeEntry.franchise}
-                      epoch={
-                        effectiveZoom.scope === "franchise" && activeFranchise
-                          ? activeFranchise.epoch
-                          : effectiveZoom.scope === "series" && activeSeries
-                            ? activeSeries.epoch
-                            : activeEntry.epoch
-                      }
-                      today={CURRENT_PLAINDATE}
-                    />
-                  )}
-                  <Grid
-                    container
-                    spacing={1.5}
-                  >
-                    <HeroStatRow stats={activeStats} />
-                    <MetadataLedger rows={activeRows} />
-                    {effectiveZoom.scope === "franchise" && activeFranchise && activeFranchise.entries.length > 1 ? (
-                      <FranchiseRosterSection
-                        franchise={activeFranchise}
-                        mediumFilter={effectiveMedium}
-                        onMediumFilter={setMediumFilter}
-                        entrySort={entrySort}
-                        onEntrySort={setEntrySort}
-                        failed={failed}
-                        onImageError={markFailed}
-                        palette={dialogPalette}
-                        onSelect={changeZoom}
+              <CardSeriesSelectContext.Provider value={seriesSelect}>
+                <StripSelectContext.Provider value={selectEntryByKey}>
+                  <CardContent>
+                    {stripEntries && stripEntries.length >= 2 && (
+                      <FranchiseStrip
+                        entries={stripEntries}
+                        subject={effectiveZoom.scope === "entry" && !activeSeries ? activeEntry.subject : undefined}
+                        subjectKeys={
+                          effectiveZoom.scope !== "franchise" && activeSeries ? activeSeries.subjectKeys : undefined
+                        }
+                        focus={effectiveZoom.scope === "entry" ? activeEntry.key : undefined}
+                        franchise={activeEntry.franchise}
+                        epoch={
+                          effectiveZoom.scope === "franchise" && activeFranchise
+                            ? activeFranchise.epoch
+                            : effectiveZoom.scope === "series" && activeSeries
+                              ? activeSeries.epoch
+                              : activeEntry.epoch
+                        }
+                        today={CURRENT_PLAINDATE}
                       />
-                    ) : (
-                      activeSeries &&
-                      activeSeries.entries.length > 1 && (
-                        <SeriesRosterSection
-                          series={activeSeries}
-                          activeEntryKey={effectiveZoom.scope === "entry" ? activeEntry.key : undefined}
+                    )}
+                    <Grid
+                      container
+                      spacing={1.5}
+                    >
+                      <HeroStatRow stats={activeStats} />
+                      <MetadataLedger rows={activeRows} />
+                      {effectiveZoom.scope === "franchise" && activeFranchise && activeFranchise.entries.length > 1 ? (
+                        <FranchiseRosterSection
+                          franchise={activeFranchise}
+                          mediumFilter={effectiveMedium}
+                          onMediumFilter={setMediumFilter}
                           entrySort={entrySort}
                           onEntrySort={setEntrySort}
                           failed={failed}
@@ -1164,11 +1203,25 @@ const ZoomableCardBody = ({
                           palette={dialogPalette}
                           onSelect={changeZoom}
                         />
-                      )
-                    )}
-                  </Grid>
-                </CardContent>
-              </StripSelectContext.Provider>
+                      ) : (
+                        activeSeries &&
+                        activeSeries.entries.length > 1 && (
+                          <SeriesRosterSection
+                            series={activeSeries}
+                            activeEntryKey={effectiveZoom.scope === "entry" ? activeEntry.key : undefined}
+                            entrySort={entrySort}
+                            onEntrySort={setEntrySort}
+                            failed={failed}
+                            onImageError={markFailed}
+                            palette={dialogPalette}
+                            onSelect={changeZoom}
+                          />
+                        )
+                      )}
+                    </Grid>
+                  </CardContent>
+                </StripSelectContext.Provider>
+              </CardSeriesSelectContext.Provider>
             </CardFranchiseSelectContext.Provider>
           </Box>
         </Box>
@@ -1514,12 +1567,35 @@ const SeriesRosterSection = ({
           direction="row"
           sx={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1 }}
         >
-          <Typography
-            variant="caption"
-            sx={{ color: palette.muted, ...LABEL_SX }}
-          >
-            {series.entriesHeading} · {series.title} ({series.unitLabel})
-          </Typography>
+          {activeEntryKey !== undefined ? (
+            <Link
+              component="button"
+              type="button"
+              color="inherit"
+              underline="always"
+              onClick={() => onSelect({ scope: "series", seriesId: series.id, entryKey: activeEntryKey })}
+              sx={{
+                color: palette.muted,
+                ...LABEL_SX,
+                fontSize: "0.75rem",
+                textAlign: "left",
+                verticalAlign: "baseline",
+                textDecorationColor: "color-mix(in srgb, currentColor 35%, transparent)",
+                "@media (hover: hover)": {
+                  "&:hover": { color: palette.onGround, textDecorationColor: "currentColor" },
+                },
+              }}
+            >
+              {series.entriesHeading} · {series.title} ({series.unitLabel})
+            </Link>
+          ) : (
+            <Typography
+              variant="caption"
+              sx={{ color: palette.muted, ...LABEL_SX }}
+            >
+              {series.entriesHeading} · {series.title} ({series.unitLabel})
+            </Typography>
+          )}
           {(!series.standaloneGroup || activeEntryKey !== undefined) && (
             <Stack
               direction="row"

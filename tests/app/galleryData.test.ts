@@ -223,12 +223,15 @@ describe("shelving", () => {
     expect(groups.every((group) => group.all.length === 1)).toBe(true);
   });
 
-  it("shows a rewatched film once, where two viewings are two rows of one work", () => {
-    const rewatched = library({
-      movie: [movie({ startDate: YearMonthDay.get(2017, 1, 14) }), movie({ startDate: YearMonthDay.get(2021, 9, 2) })],
+  it("keeps remakes sharing a title as distinct works on a shelf", () => {
+    const remakes = library({
+      movie: [
+        movie({ name: "The Lion King", releaseDate: YearMonthDay.get(1994, 6, 15) }),
+        movie({ name: "The Lion King", releaseDate: YearMonthDay.get(2019, 7, 19) }),
+      ],
     });
 
-    expect(galleryGroups(toOmniItems(rewatched), "genre", "Items", "size", TODAY)[0].count).toBe(1);
+    expect(galleryGroups(toOmniItems(remakes), "genre", "Items", "size", TODAY)[0].count).toBe(2);
   });
 
   it("keeps a shelf whose members it does group", () => {
@@ -372,15 +375,15 @@ describe("books on the wall", () => {
     expect(galleryValue(item, "certificate")).toBe(certificateBand("15"));
   });
 
-  it("stands a reread book on a shelf once, where two reads are two rows of one work", () => {
+  it("places each book row on its shelf as its own work", () => {
     const items = toOmniItems(
       library({
-        book: [book({ startDate: YearMonthDay.get(2020, 1, 1), endDate: YearMonthDay.get(2020, 1, 9) }), book()],
+        book: [book({ name: "Dune", releaseDate: YearMonthDay.get(1965, 8, 1) }), book()],
       }),
     );
 
     const [shelf] = galleryGroups(galleryItems(items), "genre", "Hours", "size", TODAY);
 
-    expect(shelf.all).toHaveLength(1);
+    expect(shelf.all).toHaveLength(2);
   });
 });

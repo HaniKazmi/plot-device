@@ -139,11 +139,11 @@ export const galleryItems = (items: OmniItem[]): OmniItem[] => items.filter((ite
 
 /**
  * The work an item belongs to, asked of the item's own module: a show's seasons belong to one show,
- * a rewatch or reread to the film or book once.
+ * while every game, film and book is a work of its own.
  */
 export const workOf = (item: OmniItem): unknown => moduleOf(item).work(item.source);
 
-/** How many works a set of rows holds: a show's seasons are one show, a rewatch is the film once. */
+/** How many works a set of rows holds: a show's seasons count as one show. */
 export const worksIn = (items: readonly OmniItem[]) => new Set(items.map(workOf)).size;
 
 /**
@@ -182,13 +182,18 @@ export const shelfItemScope = (item: ShelfItem): CardZoomScope | undefined =>
 export const shelfItemOpenLabel = (item: ShelfItem): string | undefined =>
   !item.posterEntry && moduleOf(item).workScope ? item.name : undefined;
 
-const collapseEntries = (
-  item: OmniItem,
+/**
+ * Collapses a non-empty group of union rows into one `ShelfItem`: biggest member as representative
+ * (or an explicit `front` override), summed hours, `metDate` as the latest activity date, and
+ * `closeDate` withheld while any member is still open.
+ */
+export const collapseShelfEntries = (
   entries: OmniItem[],
   today: YearMonthDay,
-  posterEntry: boolean,
+  front: OmniItem = galleryTop(entries),
+  posterEntry = false,
 ): ShelfItem => ({
-  ...item,
+  ...front,
   hours: entries.sum("hours"),
   // The group's last date, not the representative's. The representative is the biggest entry, so
   // a show that was huge in its first season and closed quietly years later would otherwise date
@@ -236,7 +241,7 @@ export const galleryWorks = (items: OmniItem[], category: GalleryCategory, today
         const folded = entries.some((entry) => entry.seriesNumber !== entries[0].seriesNumber);
         const hasCustomEntryPoster = omniArtwork(top) !== omniArtwork(omniWork(top));
         const posterEntry = !folded && (workHasMultiplePosters || hasCustomEntryPoster);
-        return collapseEntries(top, entries, today, posterEntry);
+        return collapseShelfEntries(entries, today, top, posterEntry);
       });
     }),
   );
@@ -249,7 +254,7 @@ export const galleryWorks = (items: OmniItem[], category: GalleryCategory, today
 export const galleryWholeWorks = (items: OmniItem[], today: YearMonthDay): ShelfItem[] => {
   const works = new Map<unknown, OmniItem[]>();
   for (const item of items) works.setIfAbsent(workOf(item), []).push(item);
-  return [...works.values()].map((entries) => collapseEntries(omniWork(galleryTop(entries)), entries, today, false));
+  return [...works.values()].map((entries) => collapseShelfEntries(entries, today, omniWork(galleryTop(entries))));
 };
 
 /**
@@ -318,5 +323,5 @@ const byMeasure = (a: { count: number }, b: { count: number }) => b.count - a.co
  * The biggest of a set, read in one pass rather than by sorting the whole of it to look at the
  * front. `>` keeps the first of equals, which is the order a stable sort would have left them in.
  */
-const galleryTop = <T extends OmniItem>(items: T[]): T =>
+const galleryTop = <T extends OmniItem>(items: readonly T[]): T =>
   items.reduce((best, item) => (item.hours > best.hours ? item : best));

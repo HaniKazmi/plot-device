@@ -21,6 +21,7 @@ import {
   standaloneGroupId,
   stepCardZoom,
   tileArtworkRows,
+  zoomCardVertically,
   type CardEntryDescriptor,
   type CardFranchiseDescriptor,
   type CardSeriesDescriptor,
@@ -157,21 +158,7 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
       start: day(2021, 1, 1),
       end: day(2021, 1, 10),
     });
-    const sciS2Rewatch = makeEntry({
-      key: "sci-s2-rewatch",
-      workKey: "SciAdv",
-      franchise: "SciAdv",
-      seriesId: "show:SciAdv",
-      seriesNumber: 2,
-      badge: "S2",
-      medium: "show",
-      shape: "poster",
-      artwork: "steins-gate.jpg",
-      workArtwork: "sciadv-show.jpg",
-      start: day(2024, 1, 1),
-      end: day(2024, 1, 10),
-    });
-    const sciSeries = makeSeries("show:SciAdv", "Science Adventure", [sciS1, sciS2, sciS2Rewatch], "show");
+    const sciSeries = makeSeries("show:SciAdv", "Science Adventure", [sciS1, sciS2], "show");
 
     // Show B (Andor): S1 uses the show-level poster (artwork === workArtwork); S2 has a distinct poster.
     const andorS1 = makeEntry({
@@ -264,7 +251,7 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
       end: day(2023, 1, 5),
     });
 
-    const entries = [sciS1, sciS2, mandoS1, mandoS2, andorS1, obiWan, mandoS3, sciS2Rewatch, andorS2];
+    const entries = [sciS1, sciS2, mandoS1, mandoS2, andorS1, obiWan, mandoS3, andorS2];
     const franchise = makeFranchise("SciAdv", entries, [sciSeries, mandoSeries, andorSeries]);
 
     const sets = buildFranchiseStageSets(franchise, "series");
@@ -637,29 +624,6 @@ describe("buildFranchiseStageSets, buildSeriesStageTiles & presentMedia", () => 
         1,
       ),
     ).toEqual({ scope: "entry", entryKey: "anh" });
-
-    // Rewatching 1 standalone film does not collapse it into a 1-poster group; rewatching 1 of 2
-    // standalone films still counts 2 distinct films and 1 peeking back layer.
-    const rogueRewatch = makeEntry({
-      ...rogue,
-      key: "rogue-2",
-      workKey: "rogue",
-      artwork: "rogue.jpg",
-      workArtwork: "rogue.jpg",
-      start: day(2023, 12, 16),
-      end: day(2023, 12, 16),
-    });
-    const oneFilmRewatched = makeFranchise("Star Wars", [rogue, rogueRewatch, thrawn, kenobiBook], []);
-    expect(buildStandaloneGroups(oneFilmRewatched).map((g) => g.medium)).toEqual(["book"]);
-
-    const twoFilmsWithRewatch = makeFranchise("Star Wars", [rogue, rogueRewatch, solo, ot1, ot2], [otSeries]);
-    const rewatchedOtherMovies = findFranchiseSeries(twoFilmsWithRewatch, standaloneGroupId("Star Wars", "movie"))!;
-    expect(rewatchedOtherMovies.unitLabel).toBe("2 films");
-    expect(rewatchedOtherMovies.stats("light").find((s) => s.label === "Films")?.value).toBe(2);
-    const rewatchedStack = buildFranchiseStageSets(twoFilmsWithRewatch).collapsed.find(
-      (t) => t.key === `series:${rewatchedOtherMovies.id}`,
-    )!;
-    expect(rewatchedStack.backSrcs).toEqual(["solo.jpg"]);
   });
 });
 
@@ -980,5 +944,121 @@ describe("tileArtworkRows", () => {
         aspect: Number((stageEffectiveTileAspect("banner") + stageEffectiveTileAspect("cover")).toFixed(4)),
       },
     ]);
+  });
+});
+
+describe("zoomCardVertically", () => {
+  const s1 = makeEntry({
+    key: "andor-s1",
+    franchise: "Star Wars",
+    seriesId: "show:Andor",
+    seriesNumber: 1,
+    medium: "show",
+    start: day(2022, 9, 21),
+    end: day(2022, 11, 23),
+  });
+  const s2 = makeEntry({
+    key: "andor-s2",
+    franchise: "Star Wars",
+    seriesId: "show:Andor",
+    seriesNumber: 2,
+    medium: "show",
+    start: day(2025, 4, 22),
+    end: day(2025, 5, 13),
+  });
+  const rogue = makeEntry({
+    key: "rogue",
+    franchise: "Star Wars",
+    medium: "movie",
+    start: day(2016, 12, 16),
+    end: day(2016, 12, 16),
+  });
+  const andor = makeSeries("show:Andor", "Andor", [s1, s2], "show");
+  const starWars = makeFranchise("Star Wars", [rogue, s1, s2], [andor]);
+
+  it("zooms out from entry -> series -> franchise and stops at the top", () => {
+    expect(zoomCardVertically({ scope: "entry", entryKey: "andor-s2" }, starWars, andor, s2, "all", "out")).toEqual({
+      scope: "series",
+      seriesId: "show:Andor",
+      entryKey: "andor-s2",
+    });
+    expect(
+      zoomCardVertically(
+        { scope: "series", seriesId: "show:Andor", entryKey: "andor-s2" },
+        starWars,
+        andor,
+        s2,
+        "all",
+        "out",
+      ),
+    ).toEqual({
+      scope: "franchise",
+      entryKey: "andor-s2",
+    });
+    expect(
+      zoomCardVertically({ scope: "franchise", entryKey: "andor-s2" }, starWars, andor, s2, "all", "out"),
+    ).toBeUndefined();
+  });
+
+  it("zooms in from franchise -> series -> entry and preserves the remembered entry", () => {
+    expect(zoomCardVertically({ scope: "franchise", entryKey: "andor-s2" }, starWars, andor, s2, "all", "in")).toEqual({
+      scope: "series",
+      seriesId: "show:Andor",
+      entryKey: "andor-s2",
+    });
+    expect(
+      zoomCardVertically(
+        { scope: "series", seriesId: "show:Andor", entryKey: "andor-s2" },
+        starWars,
+        andor,
+        s2,
+        "all",
+        "in",
+      ),
+    ).toEqual({
+      scope: "entry",
+      entryKey: "andor-s2",
+    });
+    expect(
+      zoomCardVertically({ scope: "entry", entryKey: "andor-s2" }, starWars, andor, s2, "all", "in"),
+    ).toBeUndefined();
+  });
+
+  it("skips series for standalone entries inside a franchise and honours medium filters when zooming in", () => {
+    expect(zoomCardVertically({ scope: "entry", entryKey: "rogue" }, starWars, undefined, rogue, "all", "out")).toEqual(
+      {
+        scope: "franchise",
+        entryKey: "rogue",
+      },
+    );
+    expect(
+      zoomCardVertically({ scope: "franchise", entryKey: "rogue" }, starWars, undefined, rogue, "all", "in"),
+    ).toEqual({
+      scope: "entry",
+      entryKey: "rogue",
+    });
+    // Filtering the franchise to Shows zooms down into Andor rather than the hidden movie.
+    expect(
+      zoomCardVertically({ scope: "franchise", entryKey: "rogue" }, starWars, undefined, rogue, "show", "in"),
+    ).toEqual({
+      scope: "series",
+      seriesId: "show:Andor",
+      entryKey: "andor-s1",
+    });
+  });
+
+  it("stops at series when franchise.singleSeriesOnly collapses Franchise and Series", () => {
+    const soloShow = makeFranchise("Andor", [s1, s2], [andor]);
+    expect(soloShow.singleSeriesOnly).toBe(true);
+    expect(
+      zoomCardVertically(
+        { scope: "series", seriesId: "show:Andor", entryKey: "andor-s1" },
+        soloShow,
+        andor,
+        s1,
+        "all",
+        "out",
+      ),
+    ).toBeUndefined();
   });
 });

@@ -1,8 +1,7 @@
 import { YearMonthDay, formatDate, formatDateRange } from "../common/date";
 import {
-  buildSameMediumFranchise,
-  hasDistinctArt,
-  orderSeriesEntries,
+  buildDomainFallbackHierarchy,
+  buildSeriesDescriptor,
   seriesIdentifier,
   type CardEntryDescriptor,
   type CardFallbackHierarchy,
@@ -17,7 +16,6 @@ import type { ReactNode } from "react";
 import type { CardStat, LedgerRow, PanelSubtitlePart } from "../common/Card";
 import { franchiseToColour, genreToColour, statusToColour, type Scheme } from "../utils/types";
 import "../utils/arrayUtils";
-import "../utils/mapUtils";
 import { format } from "../utils/mathUtils";
 import {
   certificateColour,
@@ -229,29 +227,18 @@ export const gameSeriesDescriptor = (
   seriesName: string,
   games: readonly VideoGame[],
   today: YearMonthDay,
-): CardSeriesDescriptor => {
-  const entries = orderSeriesEntries(games.map((g) => gameEntryDescriptor(g, today)));
-  const leadArtwork = entries.find((e) => e.artwork)?.artwork ?? "";
-  const sharedFranchise = games.every((g) => g.franchise === games[0].franchise) ? games[0].franchise : "";
-
-  return {
+): CardSeriesDescriptor =>
+  buildSeriesDescriptor({
     id: gameSeriesId(seriesName),
     medium: "game",
     shape: "banner",
-    franchise: sharedFranchise,
     title: seriesName,
-    kindLabel: "Series",
-    entriesHeading: "Series entries",
-    unitLabel: `${entries.length} ${entries.length === 1 ? "game" : "games"}`,
-    artwork: leadArtwork,
-    distinctArt: hasDistinctArt(entries),
-    entries,
-    subjectKeys: new Set(entries.map((e) => e.key)),
+    items: games,
+    toEntry: (g) => gameEntryDescriptor(g, today),
     epoch: VG_EPOCH,
     stats: (scheme) => gameSeriesStats(games, scheme),
     rows: (scheme) => gameSeriesRows(games, scheme),
-  };
-};
+  });
 
 export const gameFallbackHierarchy = (
   game: VideoGame,
@@ -259,30 +246,15 @@ export const gameFallbackHierarchy = (
   seriesOwn: readonly VideoGame[],
   today: YearMonthDay,
   hoverCard: (g: VideoGame) => ReactNode,
-): CardFallbackHierarchy => {
-  const combined = [...new Set([...own, ...seriesOwn])];
-  const bySeries = new Map<string, VideoGame[]>();
-  for (const g of combined) {
-    if (g.series) bySeries.setIfAbsent(g.series, []).push(g);
-  }
-
-  const entry = gameEntryDescriptor(game, today);
-  const allSeries = [...bySeries.entries()]
-    .filter(([, group]) => group.length > 1)
-    .map(([name, group]) => gameSeriesDescriptor(name, group, today));
-  const series = entry.seriesId ? allSeries.find((s) => s.id === entry.seriesId) : undefined;
-  const franchiseSeries = allSeries.filter((s) => s.franchise === game.franchise);
-  const allEntries = own.map((g) => gameEntryDescriptor(g, today));
-  const totalHours = own.map((g) => g.hours ?? 0).sum();
-  const franchise =
-    own.length > 1
-      ? buildSameMediumFranchise(game.franchise, allEntries, franchiseSeries, VG_EPOCH, totalHours)
-      : undefined;
-
-  return {
-    entry,
-    series,
-    franchise,
-    stripEntries: own.length > 1 ? own.map((g) => gameEntry(g, today, () => hoverCard(g))) : undefined,
-  };
-};
+): CardFallbackHierarchy =>
+  buildDomainFallbackHierarchy({
+    item: game,
+    own,
+    seriesOwn,
+    seriesKey: (g) => g.series,
+    toEntry: (g) => gameEntryDescriptor(g, today),
+    toSeries: (name, group) => gameSeriesDescriptor(name, group, today),
+    toStripEntry: (g) => gameEntry(g, today, () => hoverCard(g)),
+    hoursOf: (g) => g.hours ?? 0,
+    epoch: VG_EPOCH,
+  });

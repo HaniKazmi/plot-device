@@ -65,8 +65,29 @@ export type FinishedExtraSort<U> = FinishedFigureSort<U> | FinishedWordSort<U>;
 export interface FinishedFigureSort<U> {
   label: string;
   value: (item: U) => number | undefined;
+  /**
+   * How a folded series combines its members' figures (e.g. average score, total pages). Left off,
+   * a folded card reads `value` off its fronting entry.
+   */
+  groupValue?: (members: readonly U[]) => number | undefined;
   bucket?: (value: number) => string;
 }
+
+/** Average of a numeric figure across a folded group's defined members. */
+export const averageFigure =
+  <U>(value: (item: U) => number | undefined) =>
+  (members: readonly U[]): number | undefined => {
+    const defined = members.map(value).filter((figure): figure is number => figure !== undefined);
+    return defined.length > 0 ? defined.sum() / defined.length : undefined;
+  };
+
+/** Sum of a numeric figure across a folded group's defined members. */
+export const sumFigure =
+  <U>(value: (item: U) => number | undefined) =>
+  (members: readonly U[]): number | undefined => {
+    const defined = members.map(value).filter((figure): figure is number => figure !== undefined);
+    return defined.length > 0 ? defined.sum() : undefined;
+  };
 
 export interface FinishedWordSort<U> {
   label: string;
@@ -186,10 +207,16 @@ const collator = new Intl.Collator();
 const franchiseKey = (item: FinishedItem) => item.franchise.trim() || item.name;
 
 /**
- * The franchise a work groups under for a card per franchise (`FinishedUnit.of`), or none where its
- * cell is blank: a standalone work names itself there and keeps a card of its own.
+ * The franchise a work groups under for a card per franchise, or none where its cell is blank: a
+ * standalone work names itself there and keeps a card of its own.
  */
 export const franchiseGroup = (item: { franchise: string }) => item.franchise.trim() || undefined;
+
+/**
+ * The series a work groups under for a card per series (`FinishedFold.of`), or none where its cell
+ * is blank: a standalone work keeps a card of its own.
+ */
+export const seriesGroup = (item: { series: string }) => item.series.trim() || undefined;
 
 /**
  * Two dates in calendar order, with an undated item last.
@@ -203,6 +230,18 @@ export const byDate = (a?: PlainDate, b?: PlainDate) => {
   if (!b) return -1;
   return a < b ? -1 : a > b ? 1 : 0;
 };
+
+/** Two dates newest first, with an undated item still last rather than jumping ahead of dated ones. */
+const byDateDesc = (a?: PlainDate, b?: PlainDate) => {
+  if (a === b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  return a > b ? -1 : a < b ? 1 : 0;
+};
+
+/** When the reader first met an item: its start date, falling back to its close if start is absent. */
+const firstMetOf = <U extends FinishedItem>(item: U, closeOf: CloseOf<U>): YearMonthDay | undefined =>
+  item.startDate ?? closeOf(item);
 
 /**
  * A stable identity for one card on the wall.
@@ -438,15 +477,19 @@ export const bucketGroups = <U extends FinishedItem>(
 };
 
 /**
- * One card per franchise, series or show rather than one per item. `of` names the group key an
- * item folds under (`undefined` for one that stands alone and stays a card of its own); `labelOf`
- * supplies the human-readable name where the group key carries extra disambiguation (such as a
- * poster URL), falling back to `of`. `defaultFolded` opens the wall folded rather than unfolded.
+ * One card per series or show rather than one per item. `of` names the group key an item folds
+ * under (`undefined` for one that stands alone and stays a card of its own); `labelOf` supplies
+ * the human-readable name where the group key carries an identifier (such as a `showId`), falling
+ * back to `of`. `workOf` transforms the displayed item in folded mode (such as swapping a season's
+ * poster for its show's poster), `hasDedicatedArtwork` marks folded units that carry their own
+ * series poster and therefore need no inline caption, and `defaultFolded` opens the wall folded.
  */
 export interface FinishedFold<U> {
   labels: readonly [string, string];
   of: (item: U) => string | undefined;
   labelOf?: (item: U) => string;
+  workOf?: (item: U) => U;
+  hasDedicatedArtwork?: (item: U) => boolean;
   defaultFolded?: boolean;
   scope?: "series" | "franchise";
 }
@@ -458,7 +501,7 @@ export const foldLabel = <U>(fold: FinishedFold<U>, item: U): string | undefined
 /** One card on the wall or a shelf: the item whose picture it wears, and everything it stands for. */
 export interface FinishedCard<U> {
   item: U;
-  /** The item alone, or the group it fronts in the run's own order, the fronting item first. */
+  /** The item alone, or the group it fronts, the fronting item first. */
   members: readonly U[];
 }
 
@@ -486,14 +529,164 @@ export const cardsOf = <U>(items: readonly U[], groupOf?: (item: U) => string | 
 
 /**
  * The runs as the cards drawn in them (`cardsOf`), one per group per run.
- *
- * Collapsed within each run rather than over the library, the gallery's own rule: a series finished
- * across three years genuinely belongs to each of those years' shelves, and folded into one card it
- * would stand under one year and vanish from the other two. Under When a series is therefore
- * fronted by the entry finished last.
  */
 export const cardRuns = <U>(
   groups: readonly FinishedBucketGroup<U>[],
   groupOf?: (item: U) => string | undefined,
 ): FinishedBucketGroup<FinishedCard<U>>[] =>
   groups.map((group) => ({ label: group.label, items: cardsOf(group.items, groupOf) }));
+
+/** Earliest-met order inside a folded series, so the first entry met fronts the series card. */
+const earliestMetOrder =
+  <U extends FinishedItem>(closeOf: CloseOf<U>) =>
+  (a: U, b: U): number =>
+    byDate(firstMetOf(a, closeOf), firstMetOf(b, closeOf)) ||
+    byDate(closeOf(a), closeOf(b)) ||
+    byDate(a.releaseDate, b.releaseDate);
+
+/**
+ * Fold items with artwork globally into one card per series (or one per standalone item), fronted
+ * by the earliest entry the reader met.
+ */
+const foldCardsGlobally = <U extends FinishedItem>(
+  data: readonly U[],
+  groupOf: (item: U) => string | undefined,
+  closeOf: CloseOf<U>,
+): FinishedCard<U>[] => {
+  const grouped = new Map<string, U[]>();
+  const cards: FinishedCard<U>[] = [];
+  for (const item of data) {
+    if (!hasArtwork(item)) continue;
+    const key = groupOf(item);
+    if (key === undefined) {
+      cards.push({ item, members: [item] });
+      continue;
+    }
+    const existing = grouped.get(key);
+    if (existing) existing.push(item);
+    else grouped.set(key, [item]);
+  }
+  const earliest = earliestMetOrder(closeOf);
+  for (const members of grouped.values()) {
+    const ordered = members.length > 1 ? members.toSorted(earliest) : members;
+    cards.push({ item: ordered[0], members: ordered });
+  }
+  return cards;
+};
+
+/** The figure a card sorts and buckets by: aggregated across a folded series where supported. */
+const cardFigure = <U>(card: FinishedCard<U>, extra: FinishedFigureSort<U>, folded: boolean): number | undefined =>
+  folded && extra.groupValue ? extra.groupValue(card.members) : extra.value(card.item);
+
+/**
+ * Where a card falls in the current sort, sharing every rule with `finishedCardRuns` so the scroll
+ * marker, phone headings and shelves cannot disagree about a card's bucket.
+ *
+ * In folded (Series / Shows) mode, `When` places every card strictly by when it was first met
+ * (earliest start date, with no `In progress` run), and figure sorts read the series aggregate
+ * (average score, total pages). Word sorts and `Franchise` read the fronting (earliest-met) entry.
+ */
+export const cardBucketFor = <U extends FinishedItem>(
+  sort: string,
+  extras: readonly FinishedExtraSort<U>[] = [],
+  closeOf: CloseOf<U> = endDateOf,
+  folded = false,
+): ((card: FinishedCard<U>) => string | null) => {
+  const extra = resolveExtra(sort, extras);
+  if (extra && isWordSort(extra)) return (card) => extra.word(card.item) || null;
+  if (extra) {
+    return (card) => {
+      const figure = cardFigure(card, extra, folded);
+      return figure === undefined ? null : extra.bucket ? extra.bucket(figure) : String(figure);
+    };
+  }
+  if (sort === "When") {
+    if (folded) {
+      return (card) => {
+        const met = firstMetOf(card.item, closeOf);
+        return met ? String(met.year) : null;
+      };
+    }
+    return (card) => {
+      const close = closeOf(card.item);
+      return close ? String(close.year) : IN_PROGRESS;
+    };
+  }
+  return (card) => franchiseKey(card.item).charAt(0).toUpperCase() || null;
+};
+
+/**
+ * The library's cards cut into ordered runs for both layouts:
+ *
+ * - Entry mode (`fold` omitted): filters to items with artwork, orders them through `finishedItems`,
+ *   and cuts runs through `bucketGroups`, wrapping each item in a 1-member card.
+ * - Series / Shows mode (`fold` provided): folds globally across the whole library first — one card
+ *   per series, fronted by the earliest entry met — then orders and buckets the folded cards. Under
+ *   `When`, every card stands strictly at when it was first met (newest first, no `In progress`
+ *   run); figure sorts (`Score`, `Pages`) aggregate across the series' members; word sorts and
+ *   `Franchise` read the fronting entry.
+ */
+export const finishedCardRuns = <U extends FinishedItem>(
+  data: readonly U[],
+  sort: string,
+  extras: readonly FinishedExtraSort<U>[] = [],
+  closeOf: CloseOf<U> = endDateOf,
+  shelves = false,
+  fold?: FinishedFold<U>,
+): FinishedBucketGroup<FinishedCard<U>>[] => {
+  if (!fold) {
+    const items = finishedItems(data, sort, extras, closeOf);
+    return cardRuns(bucketGroups(items, sort, extras, closeOf, shelves));
+  }
+
+  const cards = foldCardsGlobally(data, fold.of, closeOf);
+  const when = (a: FinishedCard<U>, b: FinishedCard<U>): number =>
+    byDateDesc(firstMetOf(a.item, closeOf), firstMetOf(b.item, closeOf)) ||
+    byDateDesc(closeOf(a.item), closeOf(b.item));
+
+  let ordered: FinishedCard<U>[];
+  if (sort === "When") {
+    ordered = cards.toSorted(when);
+  } else {
+    const extra = resolveExtra(sort, extras);
+    if (extra && isWordSort(extra)) {
+      const sizes = new Map<string, number>();
+      for (const card of cards) sizes.set(extra.word(card.item), (sizes.get(extra.word(card.item)) ?? 0) + 1);
+      ordered = cards.toSorted((a, b) => {
+        const [x, y] = [extra.word(a.item), extra.word(b.item)];
+        return Number(!x) - Number(!y) || sizes.get(y)! - sizes.get(x)! || collator.compare(x, y) || when(a, b);
+      });
+    } else if (extra) {
+      // Pre-evaluate aggregated figures once per card rather than re-summing inside every comparison.
+      const figures = new Map<FinishedCard<U>, number | undefined>();
+      for (const card of cards) figures.set(card, cardFigure(card, extra, true));
+      ordered = cards.toSorted((a, b) => {
+        const [x, y] = [figures.get(a), figures.get(b)];
+        if (x === undefined || y === undefined)
+          return (x === undefined ? 1 : 0) - (y === undefined ? 1 : 0) || when(a, b);
+        return y - x || when(a, b);
+      });
+    } else {
+      ordered = cards.toSorted(
+        (a, b) =>
+          collator.compare(franchiseKey(a.item), franchiseKey(b.item)) ||
+          byDate(a.item.releaseDate, b.item.releaseDate) ||
+          byDate(firstMetOf(a.item, closeOf), firstMetOf(b.item, closeOf)),
+      );
+    }
+  }
+
+  const bucket =
+    shelves && sort === "Franchise"
+      ? (card: FinishedCard<U>) => franchiseKey(card.item)
+      : cardBucketFor(sort, extras, closeOf, true);
+  const unbucketed = unbucketedLabel(sort, extras);
+  const groups: FinishedBucketGroup<FinishedCard<U>>[] = [];
+  for (const card of ordered) {
+    const label = bucket(card) ?? unbucketed;
+    const open = groups.at(-1);
+    if (open?.label === label) open.items.push(card);
+    else groups.push({ label, items: [card] });
+  }
+  return groups;
+};

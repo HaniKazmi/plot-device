@@ -329,10 +329,9 @@ export const groupToColour = (group: keyof VideoGame | "none" | "decade", game: 
 };
 
 /**
- * What makes one span distinct. Name and platform alone collide on a replay, which would stack two
- * bands under one key.
+ * What makes one span distinct: title, platform, and release date (separating ports and remakes).
  */
-export const spanKey = (game: VideoGame) => `${game.name}-${game.platform}-${game.startDate}`;
+export const spanKey = (game: VideoGame) => `${game.name}-${game.platform}-${game.releaseDate}`;
 
 /**
  * The same tuple under the medium's name, which is what identifies a game among the union of the

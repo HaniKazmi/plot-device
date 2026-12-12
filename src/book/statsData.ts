@@ -228,15 +228,9 @@ export const lastEnd = (books: Book[]): YearMonthDay | undefined => {
 export const seriesSpans = (data: Book[]): SeriesSpan[] => {
   const groups = new Map<string, Book[]>();
 
-  // A book with no series carries `""`, so it is keyed on its own row rather than pooled with
-  // every other book the sheet named no series for; `bookKey` separates a standalone's reread
-  // from the read before it.
-  //
-  // A book that does name a series is keyed on that name alone, so every read of the series —
-  // a reread included — is one span from the first start to the last end. That is the reading
-  // this chart wants: a series is one thing whatever order and however many sittings it was read
-  // in. It costs a span that covers the gap between two bursts, which holds a packing row for the
-  // whole stretch, and a `books` count that counts reads rather than distinct titles.
+  // A book with no series carries `""`, so it is keyed on its own `bookKey` rather than pooled with
+  // every other standalone book. A book that names a series is keyed on that name alone, combining
+  // its entries into one span from the first start to the last end.
   for (const book of data) groups.setIfAbsent(book.series || bookKey(book), []).push(book);
 
   return [...groups.entries()].map(([key, books]) => {

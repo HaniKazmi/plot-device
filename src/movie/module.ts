@@ -8,7 +8,6 @@ import { MOVIE_EPOCH, movieEntry, movieItemKey, movieSpan, watchedOn, type Measu
 const movieItems = (movies: Movie[]): OmniItem[] =>
   movies.map((movie): OmniItem => ({
     medium: "movie",
-    // A rewatch is a second row with the same title, and the day it was seen separates the two.
     key: movieItemKey(movie),
     name: movie.name,
     // A film's watch date is both when it happened and when it closed, so it is one date wearing
@@ -41,9 +40,8 @@ export const movieModule: MediumModule<Movie, Measure> = {
   span: movieSpan,
   artwork: (movie) => movie.artwork,
   title: (movie) => movie.name,
-  // Title and release, so a rewatch joins the first viewing while a remake of the same name stays
-  // a work of its own.
-  work: (movie) => `${movie.name}-${movie.releaseDate}`,
+  /** A film is already one row per work, so the row itself is the work. */
+  work: (movie) => movie,
   // Every row carries its work's one picture, so a row fronts its work as itself.
   asWork: (item) => item,
   secondaryText: (movie) => [movie.director, movie.series],

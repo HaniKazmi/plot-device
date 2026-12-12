@@ -166,10 +166,10 @@ export const daysWatching = (season: Season, today: YearMonthDay) =>
   daysSince(season.startDate, season.endDate ?? today);
 
 /**
- * The strip key carries the show's id, season number, and start date so two shows with the same
- * title, their first seasons, and a rewatched season of the same show never collide.
+ * The strip key carries the show's id and season number so sibling shows with the same title and
+ * their individual seasons never collide.
  */
-export const spanKey = (season: Season) => `${season.showId}-S${season.s}-${season.startDate}`;
+export const spanKey = (season: Season) => `${season.showId}-S${season.s}`;
 
 /**
  * The same tuple under the medium's name, identifying a season among the union of the four libraries.

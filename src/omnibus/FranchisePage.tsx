@@ -21,7 +21,6 @@ import { useReadingKeys } from "../common/readingKeys";
 import { earliestYear } from "./filterUtils";
 import { useScheme } from "../common/useScheme";
 import { franchiseToColour, MEDIA, mediumToColour, mediumToLabel, mediumUnit } from "../utils/types";
-import type { Library } from "../app/library";
 import { measureOf } from "../app/library";
 import { galleryColour, worksIn } from "../app/galleryData";
 import { MediaCounts } from "../app/MediaCounts";
@@ -30,7 +29,6 @@ import { barColour, useChromeTab } from "../tabs";
 import OmnibusBarchart from "./Barchart";
 import FranchiseCredits from "./FranchiseCredits";
 import FranchiseLibrary from "./FranchiseLibrary";
-import FranchiseProviders from "./FranchiseProviders";
 import FranchiseSunburst from "./FranchiseSunburst";
 import { hasBreakdown } from "./franchiseSunburstData";
 import OmniTimeline from "./Timeline";
@@ -106,7 +104,7 @@ const TOP_ICONS: Record<FranchiseTop, ReactNode> = {
  * scope rather than the Omnibus's: the rail's filters narrow the whole union, and a franchise
  * reached from search is not a narrowing of whatever the Omnibus was last left showing.
  */
-const FranchisePage = ({ franchise, library, items }: { franchise: string; library: Library; items: OmniItem[] }) => {
+const FranchisePage = ({ franchise, items }: { franchise: string; items: OmniItem[] }) => {
   const scheme = useScheme();
   const tab = useChromeTab();
   const [measure, setMeasure] = useState<Measure>("Hours");
@@ -153,173 +151,171 @@ const FranchisePage = ({ franchise, library, items }: { franchise: string; libra
   const dispatch: YearDispatch = (action) => setScope({ yearType: action.yearType, yearTo: action.yearTo });
 
   return (
-    <FranchiseProviders library={library}>
-      <Stack spacing={2}>
-        <Stack spacing={1}>
-          <Link
-            component={RouterLink}
-            to="/omnibus"
-            variant="body2"
-            underline="hover"
-          >
-            ‹ Omnibus
-          </Link>
-          <Box sx={HEADER_STRIP_SX}>
-            {franchiseWorks(own)
-              .slice(0, HEADER_PICTURES)
-              .map((work) => (
-                <PictureCell
-                  key={work.key}
-                  medium={work.medium}
-                  item={work}
-                  initialScope={work.medium === "show" ? "series" : undefined}
-                  sx={HEADER_CELL_SX}
-                />
-              ))}
-          </Box>
-          <Stack
-            direction="row"
-            spacing={1.5}
-            sx={{ alignItems: "center" }}
-          >
-            {colour && (
-              <Swatch
-                colour={colour}
-                size={20}
+    <Stack spacing={2}>
+      <Stack spacing={1}>
+        <Link
+          component={RouterLink}
+          to="/omnibus"
+          variant="body2"
+          underline="hover"
+        >
+          ‹ Omnibus
+        </Link>
+        <Box sx={HEADER_STRIP_SX}>
+          {franchiseWorks(own)
+            .slice(0, HEADER_PICTURES)
+            .map((work) => (
+              <PictureCell
+                key={work.key}
+                medium={work.medium}
+                item={work}
+                initialScope={work.medium === "show" ? "series" : undefined}
+                sx={HEADER_CELL_SX}
               />
-            )}
-            <Typography
-              variant="h4"
-              component="h1"
-            >
-              {franchise}
-            </Typography>
-          </Stack>
-          <MediaCounts
-            counts={counts}
-            wordFor={mediumUnit}
-            scheme={scheme}
-          />
+            ))}
+        </Box>
+        <Stack
+          direction="row"
+          spacing={1.5}
+          sx={{ alignItems: "center" }}
+        >
+          {colour && (
+            <Swatch
+              colour={colour}
+              size={20}
+            />
+          )}
+          <Typography
+            variant="h4"
+            component="h1"
+          >
+            {franchise}
+          </Typography>
         </Stack>
-        <SectionRail
-          sections={FRANCHISE_CHIPS}
-          measure={
-            <SegmentedControl
-              options={MEASURES}
-              value={measure}
-              onChange={setMeasure}
-              ariaLabel="Count in"
-            />
-          }
-          phoneGround={barColour(tab, scheme)}
+        <MediaCounts
+          counts={counts}
+          wordFor={mediumUnit}
+          scheme={scheme}
         />
-        <Section id={FRANCHISE_SECTIONS.vitals}>
-          <StatBand>
-            <StatCard
-              icon={<History />}
-              title="All time"
-              content={[
-                ["Hours", measureOf(own, "Hours")],
-                ["Works", worksIn(own)],
-                ["Years", franchiseYears(own, CURRENT_PLAINDATE)],
-                [`Rank of ${of}`, rank],
-              ]}
-              span={{ xs: 12, sm: 12, md: mixed ? 6 : 12 }}
-            />
-            {mixed && (
-              <Grid size={{ xs: 12, md: 6 }}>
-                <Card sx={{ height: "100%" }}>
-                  <CardContent>
-                    <TotalsBand
-                      title="Media"
-                      icon={<Layers />}
-                      data={own}
-                      measureFunc={(rows) => measureOf(rows, measure)}
-                      group={MEDIA}
-                      groupOf={(item) => item.medium}
-                      groupToColour={(medium) => mediumToColour(medium, scheme)}
-                      groupToLabel={mediumToLabel}
-                      measureLabel={measure}
-                    />
-                  </CardContent>
-                </Card>
-              </Grid>
-            )}
-            <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+      </Stack>
+      <SectionRail
+        sections={FRANCHISE_CHIPS}
+        measure={
+          <SegmentedControl
+            options={MEASURES}
+            value={measure}
+            onChange={setMeasure}
+            ariaLabel="Count in"
+          />
+        }
+        phoneGround={barColour(tab, scheme)}
+      />
+      <Section id={FRANCHISE_SECTIONS.vitals}>
+        <StatBand>
+          <StatCard
+            icon={<History />}
+            title="All time"
+            content={[
+              ["Hours", measureOf(own, "Hours")],
+              ["Works", worksIn(own)],
+              ["Years", franchiseYears(own, CURRENT_PLAINDATE)],
+              [`Rank of ${of}`, rank],
+            ]}
+            span={{ xs: 12, sm: 12, md: mixed ? 6 : 12 }}
+          />
+          {mixed && (
+            <Grid size={{ xs: 12, md: 6 }}>
               <Card sx={{ height: "100%" }}>
-                <SectionHeader
-                  icon={<Article />}
-                  title="Dossier"
-                />
                 <CardContent>
-                  <LedgerList
-                    rows={dossierRows(own, franchiseLines(own, CURRENT_PLAINDATE), CURRENT_PLAINDATE)}
-                    columns={{ xs: 1, md: 1 }}
+                  <TotalsBand
+                    title="Media"
+                    icon={<Layers />}
+                    data={own}
+                    measureFunc={(rows) => measureOf(rows, measure)}
+                    group={MEDIA}
+                    groupOf={(item) => item.medium}
+                    groupToColour={(medium) => mediumToColour(medium, scheme)}
+                    groupToLabel={mediumToLabel}
+                    measureLabel={measure}
                   />
                 </CardContent>
               </Card>
             </Grid>
-            <TopCategoryBand
-              defaults={DEFAULT_TOPS.filter((top) => tops.includes(top))}
-              options={tops}
-              icons={TOP_ICONS}
-              groups={(top) => franchiseTop(own, top, measure)}
-              colourOf={(top, name: string) => (top === "where" ? "" : (galleryColour(name, top, scheme) ?? ""))}
-              measureLabel={measure}
-              categories={LINKED_TOPS}
-            />
-          </StatBand>
-        </Section>
-        <Section id={FRANCHISE_SECTIONS.when}>
-          <OmniTimeline
-            data={scoped}
-            yearType={scope.yearType}
-            yearTo={scope.yearTo}
-            grouping="series"
-            // Opening on Pictures: a franchise is few enough works for every one to be its own
-            // picture at full size, which a tab's library reaches only by scrolling sideways.
-            layouts={FRANCHISE_LAYOUTS}
-            initialLayout="Pictures"
-            // A franchise is a few dozen works at most, which all fit on a desktop card at once and
-            // read five years at a time on a phone's.
-            spans={{ desktop: "All", phone: "5" }}
-            dispatch={dispatch}
-            title="When"
+          )}
+          <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+            <Card sx={{ height: "100%" }}>
+              <SectionHeader
+                icon={<Article />}
+                title="Dossier"
+              />
+              <CardContent>
+                <LedgerList
+                  rows={dossierRows(own, franchiseLines(own, CURRENT_PLAINDATE), CURRENT_PLAINDATE)}
+                  columns={{ xs: 1, md: 1 }}
+                />
+              </CardContent>
+            </Card>
+          </Grid>
+          <TopCategoryBand
+            defaults={DEFAULT_TOPS.filter((top) => tops.includes(top))}
+            options={tops}
+            icons={TOP_ICONS}
+            groups={(top) => franchiseTop(own, top, measure)}
+            colourOf={(top, name: string) => (top === "where" ? "" : (galleryColour(name, top, scheme) ?? ""))}
+            measureLabel={measure}
+            categories={LINKED_TOPS}
           />
-        </Section>
-        {/* Its own section rather than a second reading behind a switch in When: a switch there
+        </StatBand>
+      </Section>
+      <Section id={FRANCHISE_SECTIONS.when}>
+        <OmniTimeline
+          data={scoped}
+          yearType={scope.yearType}
+          yearTo={scope.yearTo}
+          grouping="series"
+          // Opening on Pictures: a franchise is few enough works for every one to be its own
+          // picture at full size, which a tab's library reaches only by scrolling sideways.
+          layouts={FRANCHISE_LAYOUTS}
+          initialLayout="Pictures"
+          // A franchise is a few dozen works at most, which all fit on a desktop card at once and
+          // read five years at a time on a phone's.
+          spans={{ desktop: "All", phone: "5" }}
+          dispatch={dispatch}
+          title="When"
+        />
+      </Section>
+      {/* Its own section rather than a second reading behind a switch in When: a switch there
             hides one of the two, and the timeline's header already holds what a mark is and how
             the marks are laid out. */}
-        <ChartPair
-          chartHeight={FRANCHISE_CHART_HEIGHT}
-          left={
-            <Section id={FRANCHISE_SECTIONS.years}>
-              <OmnibusBarchart
-                data={own}
-                measure={measure}
-              />
-            </Section>
-          }
-          right={
-            hasBreakdown(own) && (
-              <FranchiseSunburst
-                items={own}
-                measure={measure}
-              />
-            )
-          }
+      <ChartPair
+        chartHeight={FRANCHISE_CHART_HEIGHT}
+        left={
+          <Section id={FRANCHISE_SECTIONS.years}>
+            <OmnibusBarchart
+              data={own}
+              measure={measure}
+            />
+          </Section>
+        }
+        right={
+          hasBreakdown(own) && (
+            <FranchiseSunburst
+              items={own}
+              measure={measure}
+            />
+          )
+        }
+      />
+      <Section id={FRANCHISE_SECTIONS.credits}>
+        <FranchiseCredits
+          items={own}
+          library={items}
         />
-        <Section id={FRANCHISE_SECTIONS.credits}>
-          <FranchiseCredits
-            items={own}
-            library={items}
-          />
-        </Section>
-        <Section id={FRANCHISE_SECTIONS.library}>
-          <FranchiseLibrary items={own} />
-        </Section>
-      </Stack>
-    </FranchiseProviders>
+      </Section>
+      <Section id={FRANCHISE_SECTIONS.library}>
+        <FranchiseLibrary items={own} />
+      </Section>
+    </Stack>
   );
 };
 

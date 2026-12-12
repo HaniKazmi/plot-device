@@ -170,11 +170,10 @@ describe("buildCardHierarchy", () => {
     expect(hierarchy.forSeries("book:Inhibitor Sequence")?.franchise).toBeUndefined();
   });
 
-  it("keeps rewatched seasons distinct in lookup and arrow stepping, and omits 0-hour Longest game", () => {
+  it("steps across distinct seasons and omits 0-hour Longest game", () => {
     const shows = showSeasons(
       { name: "Andor", franchise: "Star Wars", artwork: "andor.jpg" },
       { s: 1, startDate: day(2022, 9, 21), endDate: day(2022, 11, 23) },
-      { s: 1, startDate: day(2025, 4, 1), endDate: day(2025, 4, 15) },
       { s: 2, startDate: day(2025, 4, 22), endDate: day(2025, 5, 13) },
     );
     const games = [
@@ -184,24 +183,21 @@ describe("buildCardHierarchy", () => {
     const lib = library({ show: shows, game: games });
     const hierarchy = buildCardHierarchy(lib, toOmniItems(lib), TODAY);
 
-    const firstWatch = hierarchy.forEntry(seasonKey(shows[0]))!;
-    const secondWatch = hierarchy.forEntry(seasonKey(shows[1]))!;
-    expect(firstWatch.entry.key).not.toBe(secondWatch.entry.key);
+    const firstSeason = hierarchy.forEntry(seasonKey(shows[0]))!;
+    const secondSeason = hierarchy.forEntry(seasonKey(shows[1]))!;
+    expect(firstSeason.entry.key).not.toBe(secondSeason.entry.key);
 
     const step1 = stepCardZoom(
-      { scope: "entry", entryKey: firstWatch.entry.key },
-      firstWatch.franchise,
-      firstWatch.series,
-      firstWatch.entry,
+      { scope: "entry", entryKey: firstSeason.entry.key },
+      firstSeason.franchise,
+      firstSeason.series,
+      firstSeason.entry,
       "all",
       1,
     )!;
-    expect(step1.entryKey).toBe(secondWatch.entry.key);
+    expect(step1.entryKey).toBe(secondSeason.entry.key);
 
-    const step2 = stepCardZoom(step1, secondWatch.franchise, secondWatch.series, secondWatch.entry, "all", 1)!;
-    expect(step2.entryKey).toBe(seasonKey(shows[2]));
-
-    expect(firstWatch.franchise!.rows("light").map((r) => r.label)).not.toContain("Longest game");
+    expect(firstSeason.franchise!.rows("light").map((r) => r.label)).not.toContain("Longest game");
   });
 
   it("does not leak cross-franchise series into another franchise, deduplicates colliding keys, and keeps same-title shows apart", () => {

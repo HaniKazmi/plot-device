@@ -193,8 +193,11 @@ describe("bookHeroStats", () => {
 });
 
 describe("keys and floors", () => {
-  it("tells a reread from the first read by its start date", () => {
-    expect(bookKey(book({ startDate: YearMonthDay.get(2020, 1, 1) }))).not.toBe(
+  it("tells books sharing a title apart by release date rather than read date", () => {
+    expect(bookKey(book({ releaseDate: YearMonthDay.get(1990, 1, 1) }))).not.toBe(
+      bookKey(book({ releaseDate: YearMonthDay.get(2020, 1, 1) })),
+    );
+    expect(bookKey(book({ startDate: YearMonthDay.get(2020, 1, 1) }))).toBe(
       bookKey(book({ startDate: YearMonthDay.get(2024, 1, 1) })),
     );
   });
@@ -284,43 +287,25 @@ describe("seriesSpans", () => {
     expect(seriesSpans([one, other])).toHaveLength(2);
   });
 
-  it("keys a standalone's reread apart from the read before it, as a second span", () => {
-    const read = book({
-      name: "Piranesi",
+  it("keeps standalone books sharing a title with different release dates as separate spans", () => {
+    const original = book({
+      name: "Dune",
       series: "",
+      releaseDate: YearMonthDay.get(1965, 8, 1),
       startDate: YearMonthDay.get(2023, 4, 1),
       endDate: YearMonthDay.get(2023, 4, 14),
     });
-    const reread = book({
-      name: "Piranesi",
+    const other = book({
+      name: "Dune",
       series: "",
+      releaseDate: YearMonthDay.get(2020, 1, 1),
       startDate: YearMonthDay.get(2026, 4, 1),
       endDate: YearMonthDay.get(2026, 4, 12),
     });
-    const spans = seriesSpans([read, reread]);
+    const spans = seriesSpans([original, other]);
 
     expect(spans).toHaveLength(2);
-    expect(spans.map((span) => span.lead.startDate)).toEqual([read.startDate, reread.startDate]);
-  });
-
-  // The deliberate half of the rule above, pinned because it reads as an oversight: a book that
-  // names a series is keyed on the series alone, so a reread lengthens that series' one span
-  // rather than opening a second. A series is one thing however many sittings it was read in, and
-  // the price is the gap between them drawn as part of the span.
-  it("lengthens a series' own span when one of its books is read again, rather than opening a second", () => {
-    const reread = book({
-      name: "Revelation Space",
-      series: "Revelation Space",
-      startDate: YearMonthDay.get(2026, 1, 5),
-      endDate: YearMonthDay.get(2026, 2, 9),
-    });
-    const spans = seriesSpans([first, second, reread]);
-
-    expect(spans).toHaveLength(1);
-    expect(spans[0].lead.startDate).toBe(first.startDate);
-    expect(spans[0].end).toBe(reread.endDate);
-    // Reads, not distinct titles: the same book counted twice.
-    expect(spans[0].books).toHaveLength(3);
+    expect(spans.map((span) => span.lead.startDate)).toEqual([original.startDate, other.startDate]);
   });
 });
 

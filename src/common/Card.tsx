@@ -88,6 +88,13 @@ export const CardColdFallback = ({
   return <CardFallbackContext.Provider value={build()}>{children}</CardFallbackContext.Provider>;
 };
 
+/** An inline bottom gradient caption drawn over a card's artwork (e.g. a series without a dedicated poster). */
+export interface CardMediaCaption {
+  title: string;
+  subtitle?: string;
+  compact?: boolean;
+}
+
 export interface CardMediaImageProps {
   image?: string;
   alt: string;
@@ -101,6 +108,8 @@ export interface CardMediaImageProps {
    */
   chromeColour?: Colour;
   chip?: Pick<ChipProps, "label" | "icon" | "onClick" | "variant"> & { colour?: Colour };
+  /** Optional inline bottom caption over the artwork for folded series cards lacking dedicated art. */
+  caption?: CardMediaCaption;
   lazy?: boolean;
   footerComponent?: ReactNode;
   /**
@@ -432,8 +441,57 @@ const SideBand = ({ band }: { band: { node: ReactNode; height: number } }) => (
   </Box>
 );
 
+const captionBarSx = (compact: boolean) => (theme: Theme) => ({
+  display: "block",
+  pointerEvents: "none",
+  position: "absolute",
+  insetInline: 0,
+  bottom: 0,
+  textAlign: "left",
+  paddingTop: compact ? 1.5 : 2.5,
+  paddingBottom: compact ? 0.5 : 0.75,
+  paddingInline: compact ? 0.75 : 1,
+  backgroundImage: "linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.72) 70%, rgba(0, 0, 0, 0) 100%)",
+  color: "#fff",
+  [theme.breakpoints.down("sm")]: {
+    paddingTop: compact ? 1.125 : 1.75,
+    paddingBottom: 0.375,
+    paddingInline: 0.625,
+  },
+});
+
+const captionTitleSx = (compact: boolean) => (theme: Theme) => ({
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+  fontSize: compact ? 11 : 13,
+  fontWeight: 600,
+  lineHeight: 1.2,
+  textShadow: "0 1px 2px rgba(0, 0, 0, 0.7)",
+  [theme.breakpoints.down("sm")]: {
+    fontSize: compact ? 10 : 11.5,
+  },
+});
+
+const captionSubtitleSx = (compact: boolean) => (theme: Theme) => ({
+  display: "block",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  fontSize: compact ? 9.5 : 11,
+  fontWeight: 500,
+  lineHeight: 1.25,
+  marginTop: 0.125,
+  color: "rgba(255, 255, 255, 0.78)",
+  fontVariantNumeric: "tabular-nums",
+  [theme.breakpoints.down("sm")]: {
+    fontSize: compact ? 9 : 10,
+  },
+});
+
 export const CardMediaImage = (props: CardMediaImageProps) => {
-  const { image, alt, chip, colour: propColour, footerComponent, mediaLayout, sx, cardSx } = props;
+  const { image, alt, chip, caption, colour: propColour, footerComponent, mediaLayout, sx, cardSx } = props;
   const onOpen = props.onOpen;
   const rowSize = props.rowSize;
   const mediaBand = props.mediaBand;
@@ -656,6 +714,28 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
           variant={chip.variant || "filled"}
           size="small"
         />
+      )}
+      {caption && (
+        <Box
+          component="span"
+          aria-hidden="true"
+          sx={captionBarSx(caption.compact ?? false)}
+        >
+          <Typography
+            component="span"
+            sx={captionTitleSx(caption.compact ?? false)}
+          >
+            {caption.title}
+          </Typography>
+          {caption.subtitle && (
+            <Typography
+              component="span"
+              sx={captionSubtitleSx(caption.compact ?? false)}
+            >
+              {caption.subtitle}
+            </Typography>
+          )}
+        </Box>
       )}
     </CardActionArea>
   );

@@ -12,7 +12,7 @@ import { asWork, seasonEntry, seasonKey, type Measure, type Season } from "./typ
 const seasonItems = (seasons: Season[]): OmniItem[] =>
   seasons.map((season): OmniItem => ({
     medium: "show",
-    // The show's id, season number and start date (`seasonKey`), separating seasons, remakes and rewatches.
+    // The show's id and season number (`seasonKey`), separating sibling shows and their seasons.
     key: seasonKey(season),
     name: season.name,
     closeDate: season.endDate,

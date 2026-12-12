@@ -219,6 +219,18 @@ export interface CardFranchiseSelect {
 
 export const CardFranchiseSelectContext = createContext<CardFranchiseSelect | undefined>(undefined);
 
+/**
+ * Provided inside an open card dialog so a `SeriesLink` in the entry's ledger zooms that card in
+ * place to its `"series"` scope when the series holds `2+` entries, and renders plain words
+ * otherwise.
+ */
+export interface CardSeriesSelect {
+  status: (series: string) => "zoom" | "current";
+  select: (series: string) => void;
+}
+
+export const CardSeriesSelectContext = createContext<CardSeriesSelect | undefined>(undefined);
+
 export type CardZoomState =
   | { scope: "entry"; entryKey: string; viaSeriesId?: string }
   | { scope: "series"; seriesId: string; entryKey: string }
@@ -640,9 +652,7 @@ export const buildStandaloneGroups = (franchise: CardFranchiseDescriptor): CardS
   const groups: CardSeriesDescriptor[] = [];
   for (const medium of MEDIA) {
     const raw = byMedium.get(medium);
-    if (!raw || raw.length >= franchise.entries.length) continue;
-    const distinctWorkCount = new Set(raw.map((entry) => entry.workKey)).size;
-    if (distinctWorkCount < 2) continue;
+    if (!raw || raw.length < 2 || raw.length >= franchise.entries.length) continue;
 
     const ordered = orderEntriesChronologically(raw);
     const hasSeriesInMedium = franchise.series.some((s) => s.medium === medium);
@@ -658,7 +668,7 @@ export const buildStandaloneGroups = (franchise: CardFranchiseDescriptor): CardS
       (entry): entry is CardEntryDescriptor & { score: number } => entry.score !== undefined,
     );
     const avgScore = scored.length > 0 ? Math.round((scored.sum("score") / scored.length) * 10) / 10 : undefined;
-    const countLabel = mediumWorkLabel(medium, distinctWorkCount);
+    const countLabel = mediumWorkLabel(medium, ordered.length);
 
     groups.push({
       id: standaloneGroupId(franchise.franchise, medium),
@@ -670,7 +680,7 @@ export const buildStandaloneGroups = (franchise: CardFranchiseDescriptor): CardS
       entriesHeading: "Entries",
       standaloneGroup: true,
       otherGroup: hasSeriesInMedium || undefined,
-      unitLabel: mediumWorkUnit(medium, distinctWorkCount),
+      unitLabel: mediumWorkUnit(medium, ordered.length),
       artwork: leadArt,
       distinctArt: hasDistinctArt(ordered),
       entries: ordered,
@@ -686,7 +696,7 @@ export const buildStandaloneGroups = (franchise: CardFranchiseDescriptor): CardS
               },
             ]
           : []),
-        { label: countLabel, value: distinctWorkCount },
+        { label: countLabel, value: ordered.length },
         ...(roundedHours ? [{ label: "Hours", value: roundedHours }] : []),
       ],
       rows: (scheme) => [
@@ -738,11 +748,10 @@ export const buildSeriesStageTiles = (
     const tiles: StageArtworkTile[] = [];
     for (const [art, group] of groupsByArt.entries()) {
       const first = group[0];
-      const distinctSeasons = new Set(group.map((member) => member.seriesNumber ?? member.key));
-      const multiSeasonGroup = distinctSeasons.size > 1;
+      const multiSeasonGroup = group.length > 1;
       const usesWorkPoster = !first.artwork || first.artwork === first.workArtwork || multiSeasonGroup;
       const pill = series.groupBadge?.(group);
-      const groupSummary = pill ?? mediumUnit(series.medium, distinctSeasons.size);
+      const groupSummary = pill ?? mediumUnit(series.medium, group.length);
       tiles.push({
         key: first.key,
         label: multiSeasonGroup ? `${series.title} (${groupSummary})` : first.title,
@@ -755,12 +764,10 @@ export const buildSeriesStageTiles = (
     return tiles;
   }
 
-  const seenWorks = new Set<unknown>();
   const tiles: StageArtworkTile[] = [];
   for (const entry of ordered) {
     const art = entry.artwork || entry.workArtwork;
-    if (!art || seenWorks.has(entry.workKey)) continue;
-    seenWorks.add(entry.workKey);
+    if (!art) continue;
     tiles.push({
       key: entry.key,
       label: entry.title,
@@ -817,12 +824,11 @@ export const buildFranchiseStageSets = (
     if (parentSeries?.collapsesToWork) {
       const group = groupsByWorkArt.get(entry.workKey)?.get(art) ?? [entry];
       const first = group[0];
-      const distinctSeasons = new Set(group.map((member) => member.seriesNumber ?? member.key));
-      const opensSeries = distinctSeasons.size > 1;
+      const opensSeries = group.length > 1;
       const usesWorkPoster =
         !first.artwork || first.artwork === first.workArtwork || !parentSeries.distinctArt || opensSeries;
       const pill = usesWorkPoster ? parentSeries.groupBadge?.(group) : undefined;
-      const groupSummary = pill ?? mediumUnit(first.medium, distinctSeasons.size);
+      const groupSummary = pill ?? mediumUnit(first.medium, group.length);
       const mediumName = mediumToName(first.medium);
       const baseLabel = opensSeries ? `${parentSeries.title} (${groupSummary})` : first.title;
 
@@ -867,7 +873,6 @@ export const buildFranchiseStageSets = (
     });
   }
 
-  const emittedCollapsedWorks = new Map<unknown, Set<string>>();
   const seenSeries = new Set<string>();
   const primaryCollapsed: StageArtworkTile[] = [];
   const trailingOtherCollapsed: StageArtworkTile[] = [];
@@ -891,10 +896,7 @@ export const buildFranchiseStageSets = (
     }
     if (!leadSrc) return;
 
-    const distinctCount = group.collapsesToWork
-      ? new Set(members.map((m) => m.seriesNumber ?? m.key)).size
-      : new Set(members.map((m) => m.workKey)).size;
-    const backSrcs = otherArts.slice(0, distinctCount >= 3 ? 2 : 1);
+    const backSrcs = otherArts.slice(0, members.length >= 3 ? 2 : 1);
 
     targetList.push({
       key: `series:${group.id}`,
@@ -933,9 +935,6 @@ export const buildFranchiseStageSets = (
 
     const art = entry.artwork || entry.workArtwork;
     if (!art) continue;
-    const seenArts = emittedCollapsedWorks.setIfAbsent(entry.workKey, new Set());
-    if (seenArts.has(art)) continue;
-    seenArts.add(art);
     const visibleTitle = entry.standaloneTitle ?? entry.title;
     const mediumName = mediumToName(entry.medium);
     primaryCollapsed.push({
@@ -1031,6 +1030,121 @@ export const buildSameMediumFranchise = (
 };
 
 /**
+ * Shared builder for a domain's multi-entry `CardSeriesDescriptor` (numbered series or multi-season
+ * show), standardising entry ordering, shared-franchise check, artwork fallback, `distinctArt`,
+ * `subjectKeys`, and canonical `mediumUnit` counts.
+ */
+export const buildSeriesDescriptor = <T extends { franchise: string }>({
+  id,
+  medium,
+  shape,
+  title,
+  items,
+  toEntry,
+  epoch,
+  stats,
+  rows,
+  kindLabel,
+  entriesHeading,
+  collapsesToWork,
+  groupBadge,
+  artwork,
+}: {
+  id: string;
+  medium: Medium;
+  shape: ArtworkShape;
+  title: string;
+  items: readonly T[];
+  toEntry: (item: T) => CardEntryDescriptor;
+  epoch: YearMonthDay;
+  stats: (scheme: Scheme) => CardStat[];
+  rows: (scheme: Scheme) => LedgerRow[];
+  kindLabel?: string;
+  entriesHeading?: string;
+  collapsesToWork?: boolean;
+  groupBadge?: (entries: readonly CardEntryDescriptor[]) => string | undefined;
+  artwork?: string;
+}): CardSeriesDescriptor => {
+  const entries = orderSeriesEntries(items.map(toEntry));
+  const firstFranchise = items[0].franchise;
+  const sharedFranchise = items.every((item) => item.franchise === firstFranchise) ? firstFranchise : "";
+
+  return {
+    id,
+    medium,
+    shape,
+    franchise: sharedFranchise,
+    title,
+    kindLabel: kindLabel ?? "Series",
+    entriesHeading: entriesHeading ?? "Series entries",
+    ...(collapsesToWork ? { collapsesToWork } : {}),
+    ...(groupBadge ? { groupBadge } : {}),
+    unitLabel: mediumUnit(medium, entries.length),
+    artwork: artwork || entries.find((e) => e.artwork)?.artwork || "",
+    distinctArt: hasDistinctArt(entries),
+    entries,
+    subjectKeys: new Set(entries.map((e) => e.key)),
+    epoch,
+    stats,
+    rows,
+  };
+};
+
+/**
+ * Shared cold-load `CardFallbackHierarchy` builder for a single domain before the cross-media union
+ * arrives: groups `own ∪ seriesOwn` by `seriesKey`, resolves the active entry's series and
+ * same-medium franchise descriptor, and maps strip entries when the franchise holds `2+` items.
+ */
+export const buildDomainFallbackHierarchy = <T extends { franchise: string }>({
+  item,
+  own,
+  seriesOwn,
+  seriesKey,
+  toEntry,
+  toSeries,
+  toStripEntry,
+  hoursOf,
+  epoch,
+}: {
+  item: T;
+  own: readonly T[];
+  seriesOwn: readonly T[];
+  seriesKey: (candidate: T) => string;
+  toEntry: (candidate: T) => CardEntryDescriptor;
+  toSeries: (key: string, group: readonly T[]) => CardSeriesDescriptor;
+  toStripEntry: (candidate: T) => FranchiseEntry;
+  hoursOf: (candidate: T) => number;
+  epoch: YearMonthDay;
+}): CardFallbackHierarchy => {
+  const combined = [...new Set([...own, ...seriesOwn])];
+  const bySeries = new Map<string, T[]>();
+  for (const candidate of combined) {
+    const key = seriesKey(candidate);
+    if (key) bySeries.setIfAbsent(key, []).push(candidate);
+  }
+
+  const entry = toEntry(item);
+  const allSeries = [...bySeries.entries()]
+    .filter(([, group]) => group.length > 1)
+    .map(([key, group]) => toSeries(key, group));
+  const series = entry.seriesId ? allSeries.find((s) => s.id === entry.seriesId) : undefined;
+  const franchiseSeries = allSeries.filter((s) => s.franchise === item.franchise);
+  const allEntries = own.map(toEntry);
+  const totalHours = own.map(hoursOf).sum();
+  const franchise =
+    own.length > 1
+      ? buildSameMediumFranchise(item.franchise, allEntries, franchiseSeries, epoch, totalHours)
+      : undefined;
+
+  return {
+    entry,
+    series,
+    franchise,
+    stripEntries: own.length > 1 ? own.map(toStripEntry) : undefined,
+  };
+};
+
+/**
  * All entries of an open card in the order `←` and `→` walk them: under `"series"` sort each
  * series' numbered/seasonal run is kept together in the order the franchise met its works; under
  * `"chronological"` sort entries walk strictly oldest-first by start date.
@@ -1107,4 +1221,59 @@ export const stepCardZoom = (
   return keepVia
     ? { scope: "entry", entryKey: next.key, viaSeriesId: state.viaSeriesId }
     : { scope: "entry", entryKey: next.key };
+};
+
+/**
+ * Target zoom state when zooming vertically (`↑` `"out"` toward franchise, `↓` `"in"` toward
+ * entry) inside an open card dialog, or `undefined` when already at the outer/inner boundary.
+ */
+export const zoomCardVertically = (
+  state: CardZoomState,
+  franchise: CardFranchiseDescriptor | undefined,
+  series: CardSeriesDescriptor | undefined,
+  entry: CardEntryDescriptor,
+  mediumFilter: Medium | "all",
+  direction: "out" | "in",
+  sort: CardEntrySort = "series",
+): CardZoomState | undefined => {
+  const multiFranchise = franchise !== undefined && franchise.entries.length > 1 && !franchise.singleSeriesOnly;
+  const multiSeries = series !== undefined && series.entries.length > 1;
+
+  if (direction === "out") {
+    if (state.scope === "entry") {
+      if (multiSeries) return { scope: "series", seriesId: series.id, entryKey: entry.key };
+      if (multiFranchise) return { scope: "franchise", entryKey: entry.key };
+      return undefined;
+    }
+    if (state.scope === "series") {
+      return multiFranchise ? { scope: "franchise", entryKey: entry.key } : undefined;
+    }
+    return undefined;
+  }
+
+  // direction === "in"
+  if (state.scope === "franchise") {
+    if (!franchise || franchise.entries.length <= 1) return undefined;
+    const entryMatchesFilter = mediumFilter === "all" || entry.medium === mediumFilter;
+    const targetEntry = entryMatchesFilter
+      ? entry
+      : orderedCardEntries(franchise, series, entry, sort).find((candidate) => candidate.medium === mediumFilter);
+    if (!targetEntry) return undefined;
+    const targetSeries = targetEntry.seriesId
+      ? franchise.series.find((candidate) => candidate.id === targetEntry.seriesId && candidate.entries.length > 1)
+      : undefined;
+    if (targetSeries) return { scope: "series", seriesId: targetSeries.id, entryKey: targetEntry.key };
+    return { scope: "entry", entryKey: targetEntry.key };
+  }
+
+  if (state.scope === "series") {
+    if (!series || series.entries.length === 0) return undefined;
+    const targetEntry = series.subjectKeys.has(entry.key) ? entry : sortSeriesEntries(series, sort)[0];
+    if (!targetEntry) return undefined;
+    return series.standaloneGroup
+      ? { scope: "entry", entryKey: targetEntry.key, viaSeriesId: series.id }
+      : { scope: "entry", entryKey: targetEntry.key };
+  }
+
+  return undefined;
 };

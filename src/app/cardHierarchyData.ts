@@ -12,13 +12,9 @@ import { franchiseIndex } from "../common/franchiseIndex";
 import type { OmniItem } from "../common/medium";
 import { bookEntryDescriptor, bookSeriesDescriptor } from "../book/cardData";
 import { bookEpoch } from "../book/franchiseContext";
-import type { Book } from "../book/types";
 import { gameEntryDescriptor, gameSeriesDescriptor } from "../game/cardData";
-import type { VideoGame } from "../game/types";
 import { movieEntryDescriptor, movieSeriesDescriptor } from "../movie/cardData";
-import type { Movie } from "../movie/types";
 import { seasonEntryDescriptor, showSeriesDescriptor } from "../show/cardData";
-import type { Season } from "../show/types";
 import "../utils/arrayUtils";
 import "../utils/mapUtils";
 import { worksIn } from "./galleryData";
@@ -115,48 +111,40 @@ export const buildCardHierarchy = (library: Library, items: OmniItem[], today: Y
   for (const book of library.book) registerEntry(bookEntryDescriptor(book, today, bEpoch));
 
   const seriesById = new Map<string, CardSeriesDescriptor>();
-
-  const showsById = new Map<string, Season[]>();
-  for (const season of library.show) showsById.setIfAbsent(season.showId, []).push(season);
-  for (const seasons of showsById.values()) {
-    if (seasons.length > 1) {
-      const descriptor = showSeriesDescriptor(seasons, today);
-      seriesById.set(descriptor.id, descriptor);
+  const registerSeries = <T>(
+    rows: readonly T[],
+    keyOf: (row: T) => string,
+    build: (key: string, group: readonly T[]) => CardSeriesDescriptor,
+  ) => {
+    const grouped = new Map<string, T[]>();
+    for (const row of rows) {
+      const key = keyOf(row);
+      if (key) grouped.setIfAbsent(key, []).push(row);
     }
-  }
-
-  const booksBySeries = new Map<string, Book[]>();
-  for (const book of library.book) {
-    if (book.series) booksBySeries.setIfAbsent(book.series, []).push(book);
-  }
-  for (const [name, group] of booksBySeries.entries()) {
-    if (group.length > 1) {
-      const descriptor = bookSeriesDescriptor(name, group, today, bEpoch);
-      seriesById.set(descriptor.id, descriptor);
+    for (const [key, group] of grouped.entries()) {
+      if (group.length > 1) {
+        const descriptor = build(key, group);
+        seriesById.set(descriptor.id, descriptor);
+      }
     }
-  }
+  };
 
-  const gamesBySeries = new Map<string, VideoGame[]>();
-  for (const game of library.game) {
-    if (game.series) gamesBySeries.setIfAbsent(game.series, []).push(game);
-  }
-  for (const [name, group] of gamesBySeries.entries()) {
-    if (group.length > 1) {
-      const descriptor = gameSeriesDescriptor(name, group, today);
-      seriesById.set(descriptor.id, descriptor);
-    }
-  }
-
-  const moviesBySeries = new Map<string, Movie[]>();
-  for (const movie of library.movie) {
-    if (movie.series) moviesBySeries.setIfAbsent(movie.series, []).push(movie);
-  }
-  for (const [name, group] of moviesBySeries.entries()) {
-    if (group.length > 1) {
-      const descriptor = movieSeriesDescriptor(name, group);
-      seriesById.set(descriptor.id, descriptor);
-    }
-  }
+  registerSeries(
+    library.show,
+    (s) => s.showId,
+    (_id, group) => showSeriesDescriptor(group, today),
+  );
+  registerSeries(
+    library.book,
+    (b) => b.series,
+    (name, group) => bookSeriesDescriptor(name, group, today, bEpoch),
+  );
+  registerSeries(
+    library.game,
+    (g) => g.series,
+    (name, group) => gameSeriesDescriptor(name, group, today),
+  );
+  registerSeries(library.movie, (m) => m.series, movieSeriesDescriptor);
 
   const byFranchise = franchiseIndex(items, (item) => item.franchise);
   const rankedFranchises = [...byFranchise.entries()]

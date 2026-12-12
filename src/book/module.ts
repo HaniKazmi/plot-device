@@ -9,8 +9,6 @@ import { bookEntry, bookItemKey, type Book, type Measure } from "./types";
 const bookItems = (books: Book[]): OmniItem[] =>
   books.map((book): OmniItem => ({
     medium: "book",
-    // The tuple the tab keys a card by: a reread is a second row with the same title, and the
-    // day it was begun separates the two.
     key: bookItemKey(book),
     name: book.name,
     closeDate: book.endDate,
@@ -44,8 +42,8 @@ export const bookModule: MediumModule<Book, Measure> = {
   // stand on a wall — the same absence a game without a banner already answers.
   artwork: (book) => book.artwork || undefined,
   title: (book) => book.name,
-  // Title and release, as a film's work is: a reread joins the first reading.
-  work: (book) => `${book.name}-${book.releaseDate}`,
+  /** A book is already one row per work, so the row itself is the work. */
+  work: (book) => book,
   // Every row carries its work's one picture, so a row fronts its work as itself.
   asWork: (item) => item,
   secondaryText: (book) => [book.author, book.series],

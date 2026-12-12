@@ -66,8 +66,8 @@ const Omnibus = () => {
         <Suspense>
           <Graphs
             library={library}
-            filteredData={filteredData}
-            upToData={upToSlice(data, filteredData, filterState)}
+            data={filteredData}
+            upTo={upToSlice(data, filteredData, filterState)}
             fieldData={fieldSlice(data, filteredData, filterState)}
             filterState={filterState}
           />

@@ -1,8 +1,9 @@
 import { Link } from "@mui/material";
 import { useContext, type MouseEvent, type ReactNode } from "react";
-import { CardFranchiseSelectContext } from "./cardHierarchy";
+import { CardFranchiseSelectContext, CardSeriesSelectContext } from "./cardHierarchy";
 import { FRANCHISE_KEY } from "./filterSchema";
 import { FranchisePageContext } from "./franchiseUnion";
+import { SERIES_KEY } from "./series";
 import { openValue } from "./valueLayer";
 
 /**
@@ -83,10 +84,37 @@ export const AttributeLink = ({
   </Link>
 );
 
-/** A value of any category named as its way in: a franchise to its page, anything else to its layer. */
+/**
+ * A series named inside an open card's ledger: zooms the card in place to its series overview when
+ * the series holds `2+` entries, and renders plain words everywhere else.
+ */
+export const SeriesLink = ({ series, children }: { series: string; children?: ReactNode }) => {
+  const inCard = useContext(CardSeriesSelectContext);
+  const words = children ?? series;
+  if (!series || inCard?.status(series) !== "zoom") return words;
+
+  return (
+    <Link
+      component="button"
+      type="button"
+      {...LINK_PROPS}
+      onClick={(event: MouseEvent) => {
+        event.stopPropagation();
+        inCard.select(series);
+      }}
+      sx={BUTTON_LINK_SX}
+    >
+      {words}
+    </Link>
+  );
+};
+
+/** A value of any category named as its way in: a franchise to its page, a series to its card scope, anything else to its layer. */
 export const ValueLink = ({ category, value, children }: { category: string; value: string; children?: ReactNode }) =>
   category === FRANCHISE_KEY ? (
     <FranchiseLink franchise={value}>{children}</FranchiseLink>
+  ) : category === SERIES_KEY ? (
+    <SeriesLink series={value}>{children}</SeriesLink>
   ) : (
     <AttributeLink
       category={category}

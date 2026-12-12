@@ -136,10 +136,10 @@ export const groupToColour = (group: MovieGroup, movie: Movie, scheme: Scheme): 
 export const MOVIE_EPOCH = YearMonthDay.get(2001, 1, 1);
 
 /**
- * What identifies a film among the union of the four libraries: its title and the day it was seen,
- * under the medium's name.
+ * What identifies a film among the union of the four libraries: its title and release date
+ * (separating remakes), under the medium's name.
  */
-export const movieItemKey = (movie: Movie) => `movie-${movie.name}-${movie.startDate}`;
+export const movieItemKey = (movie: Movie) => `movie-${movie.name}-${movie.releaseDate}`;
 
 /**
  * When a film ran, for any scale that places it: a point (`start === end`).
