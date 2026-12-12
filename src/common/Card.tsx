@@ -451,7 +451,7 @@ const captionBarSx = (compact: boolean) => (theme: Theme) => ({
   paddingTop: compact ? 1.5 : 2.5,
   paddingBottom: compact ? 0.5 : 0.75,
   paddingInline: compact ? 0.75 : 1,
-  backgroundImage: "linear-gradient(to top, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.72) 70%, rgba(0, 0, 0, 0) 100%)",
+  backgroundImage: "linear-gradient(to top, rgba(0, 0, 0, 0.94) 0%, rgba(0, 0, 0, 0.8) 76%, rgba(0, 0, 0, 0) 100%)",
   color: "#fff",
   [theme.breakpoints.down("sm")]: {
     paddingTop: compact ? 1.125 : 1.75,
@@ -462,14 +462,16 @@ const captionBarSx = (compact: boolean) => (theme: Theme) => ({
 
 const captionTitleSx = (compact: boolean) => (theme: Theme) => ({
   display: "-webkit-box",
-  WebkitLineClamp: 2,
+  WebkitLineClamp: compact ? 1 : 2,
   WebkitBoxOrient: "vertical",
   overflow: "hidden",
+  overflowWrap: "break-word",
   fontSize: compact ? 11 : 13,
   fontWeight: 600,
   lineHeight: 1.2,
   textShadow: "0 1px 2px rgba(0, 0, 0, 0.7)",
   [theme.breakpoints.down("sm")]: {
+    WebkitLineClamp: 1,
     fontSize: compact ? 10 : 11.5,
   },
 });
@@ -674,7 +676,7 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
          button and only phrasing content is legal inside one — which the image it stands
          in for is and a div is not. */
         <ArtworkStandIn
-          alt={alt}
+          alt={caption ? "" : alt}
           palette={palette}
           component="span"
           sx={mediaSx}

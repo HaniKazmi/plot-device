@@ -750,4 +750,24 @@ describe("finishedCardRuns (global Series mode)", () => {
       ["Star Wars", ["OT 1", "PT 1"]],
     ]);
   });
+
+  it("drops entries without artwork before electing the fronting entry and preserves Entry mode when fold is omitted", () => {
+    const data = [
+      work("Missing art", { series: "Saga", start: [2018, 1], end: [2018, 2], artwork: "" }),
+      work("Has art", { series: "Saga", start: [2020, 1], end: [2020, 2] }),
+      work("Open entry", { series: "Saga", start: [2024, 1] }),
+    ];
+
+    const foldedRuns = finishedCardRuns(data, "When", [], undefined, false, fold);
+    expect(foldedRuns.map((r) => [r.label, r.items.map((c) => c.item.name)])).toEqual([["2020", ["Has art"]]]);
+    expect(foldedRuns[0].items[0].members.map((m) => m.name)).toEqual(["Has art", "Open entry"]);
+
+    const entryRuns = finishedCardRuns(data, "When");
+    expect(entryRuns.map((r) => [r.label, r.items.map((c) => c.item.name)])).toEqual([
+      [IN_PROGRESS, ["Open entry"]],
+      ["2020", ["Has art"]],
+    ]);
+    const entryBucket = cardBucketFor<SeriesEntry>("When");
+    expect(entryRuns.flatMap((r) => r.items).map(entryBucket)).toEqual([IN_PROGRESS, "2020"]);
+  });
 });

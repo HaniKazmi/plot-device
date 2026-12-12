@@ -22,6 +22,7 @@ import { earliestYear } from "./filterUtils";
 import { useScheme } from "../common/useScheme";
 import { franchiseToColour, MEDIA, mediumToColour, mediumToLabel, mediumUnit } from "../utils/types";
 import { measureOf } from "../app/library";
+import { moduleOf } from "../app/media";
 import { galleryColour, worksIn } from "../app/galleryData";
 import { MediaCounts } from "../app/MediaCounts";
 import type { Measure } from "../app/types";
@@ -169,7 +170,7 @@ const FranchisePage = ({ franchise, items }: { franchise: string; items: OmniIte
                 key={work.key}
                 medium={work.medium}
                 item={work}
-                initialScope={work.medium === "show" ? "series" : undefined}
+                initialScope={moduleOf(work).workScope}
                 sx={HEADER_CELL_SX}
               />
             ))}

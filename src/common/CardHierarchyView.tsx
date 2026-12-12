@@ -39,7 +39,7 @@ import {
   stepCardZoom,
   StripSelectContext,
   tileArtworkRows,
-  zoomCardVertically,
+  zoomCardOut,
   type CardBreadcrumb,
   type CardEntryDescriptor,
   type CardEntrySort,
@@ -171,6 +171,7 @@ const zoomBodyWrapSx = (palette: Palette) => (theme: Theme) => ({
 const heroStageSx = (palette: Palette, framedPortrait: boolean) => (theme: Theme) => ({
   position: "relative",
   width: "100%",
+  cursor: "pointer",
   flexShrink: 0,
   display: "flex",
   alignItems: "center",
@@ -268,6 +269,7 @@ const fullPageLinkSx = (theme: Theme) => ({
 const tiledStageOuterSx = (palette: Palette, padSpacing: number) => (theme: Theme) => ({
   containerType: "size",
   position: "relative",
+  cursor: "pointer",
   flexShrink: 0,
   width: "100%",
   height: "var(--stage-height)",
@@ -330,6 +332,7 @@ const TILED_STAGE_ROW_SX = {
   alignItems: "center",
   justifyContent: "center",
   gap: "var(--tile-gap)",
+  cursor: "default",
 } as const;
 
 const tileRadius = (rowCount: number) => (rowCount <= 2 ? 1.5 : rowCount === 3 ? 1 : 0.75);
@@ -592,20 +595,16 @@ const seriesHeaderRowSx = (palette: Palette) => (theme: Theme) => ({
   },
 });
 
-const overviewActionSx = (palette: Palette) => (theme: Theme) => ({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: 0.25,
-  paddingX: 0.875,
-  paddingY: 0.25,
-  borderRadius: 1,
-  border: `1px solid ${palette.line}`,
-  color: palette.onGround,
-  fontSize: 12,
-  fontWeight: 600,
+const seriesRosterHeadingLinkSx = (palette: Palette) => (theme: Theme) => ({
+  color: palette.muted,
+  ...LABEL_SX,
+  fontSize: "0.75rem",
+  textAlign: "left",
+  verticalAlign: "baseline",
+  textDecorationColor: "color-mix(in srgb, currentColor 35%, transparent)",
   ...focusRingSx(theme),
   "@media (hover: hover)": {
-    "&:hover": { backgroundColor: palette.tile, borderColor: palette.onGround },
+    "&:hover": { color: palette.onGround, textDecorationColor: "currentColor" },
   },
 });
 
@@ -968,40 +967,26 @@ const ZoomableCardBody = ({
     1,
     entrySort,
   );
-  const zoomOutTarget = zoomCardVertically(
-    effectiveZoom,
-    activeFranchise,
-    activeSeries,
-    activeEntry,
-    effectiveMedium,
-    "out",
-    entrySort,
-  );
-  const zoomInTarget = zoomCardVertically(
-    effectiveZoom,
-    activeFranchise,
-    activeSeries,
-    activeEntry,
-    effectiveMedium,
-    "in",
-    entrySort,
-  );
+  const zoomOutTarget = zoomCardOut(effectiveZoom, activeFranchise, activeSeries, activeEntry);
 
-  const onArrowKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
+  const onCardKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (!isMultiEntry) return;
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+      return;
     const target =
       event.key === "ArrowRight"
         ? nextTarget
         : event.key === "ArrowLeft"
           ? prevTarget
-          : event.key === "ArrowUp" || event.key === "Backspace"
+          : event.key === "Backspace"
             ? zoomOutTarget
-            : event.key === "ArrowDown"
-              ? zoomInTarget
-              : undefined;
+            : undefined;
     if (!target || inEditableField(event.target)) return;
-    if (event.target instanceof Element && event.target.closest('[role="radiogroup"], [role="listbox"], [role="menu"]'))
+    if (
+      event.key !== "Backspace" &&
+      event.target instanceof Element &&
+      event.target.closest('[role="radiogroup"], [role="listbox"], [role="menu"]')
+    )
       return;
     const modal = cardRef.current?.closest(".MuiModal-root");
     const openModals = document.querySelectorAll(".MuiModal-root:not(.MuiModal-hidden)");
@@ -1011,8 +996,8 @@ const ZoomableCardBody = ({
   });
 
   useEffect(() => {
-    document.addEventListener("keydown", onArrowKey);
-    return () => document.removeEventListener("keydown", onArrowKey);
+    document.addEventListener("keydown", onCardKey);
+    return () => document.removeEventListener("keydown", onCardKey);
   }, []);
 
   return (
@@ -1025,8 +1010,7 @@ const ZoomableCardBody = ({
       >
         {effectiveZoom.scope === "franchise" && activeFranchise ? (
           franchiseStageTiles.length === 0 ? (
-            <ButtonBase
-              aria-label="Close"
+            <Box
               onClick={dialogProps.onClose}
               sx={heroStageSx(dialogPalette, false)}
             >
@@ -1034,10 +1018,9 @@ const ZoomableCardBody = ({
                 alt={activeFranchise.franchise}
                 palette={dialogPalette}
                 size="dialog"
-                component="span"
                 sx={STAGE_STANDIN_SX}
               />
-            </ButtonBase>
+            </Box>
           ) : (
             <TiledArtworkStage
               tiles={franchiseStageTiles}
@@ -1070,8 +1053,7 @@ const ZoomableCardBody = ({
             onDismiss={dialogProps.onClose}
           />
         ) : (
-          <ButtonBase
-            aria-label="Close"
+          <Box
             onClick={dialogProps.onClose}
             sx={heroStageSx(dialogPalette, framedPortrait)}
           >
@@ -1080,7 +1062,6 @@ const ZoomableCardBody = ({
                 alt={heroAlt}
                 palette={dialogPalette}
                 size="dialog"
-                component="span"
                 sx={STAGE_STANDIN_SX}
               />
             ) : (
@@ -1095,7 +1076,7 @@ const ZoomableCardBody = ({
                 onError={() => markFailed(heroSrc)}
               />
             )}
-          </ButtonBase>
+          </Box>
         )}
 
         <Box sx={zoomBarSx(dialogPalette, Boolean(franchiseStage?.canCollapse && activeFranchise))}>
@@ -1363,11 +1344,16 @@ const TiledArtworkStage = ({
   return (
     <Box
       onClick={(event) => {
-        if (!(event.target instanceof Element) || !event.target.closest("button")) onDismiss();
+        if (event.target === event.currentTarget) onDismiss();
       }}
       sx={tiledStageOuterSx(palette, layout.padSpacing)}
     >
-      <Box sx={tiledStageInnerSx(layout)}>
+      <Box
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onDismiss();
+        }}
+        sx={tiledStageInnerSx(layout)}
+      >
         {layout.rows.map((row, rowIndex) => (
           <Box
             key={row[0].key ?? rowIndex}
@@ -1597,17 +1583,7 @@ const SeriesRosterSection = ({
               color="inherit"
               underline="always"
               onClick={() => onSelect({ scope: "series", seriesId: series.id, entryKey: activeEntryKey })}
-              sx={{
-                color: palette.muted,
-                ...LABEL_SX,
-                fontSize: "0.75rem",
-                textAlign: "left",
-                verticalAlign: "baseline",
-                textDecorationColor: "color-mix(in srgb, currentColor 35%, transparent)",
-                "@media (hover: hover)": {
-                  "&:hover": { color: palette.onGround, textDecorationColor: "currentColor" },
-                },
-              }}
+              sx={seriesRosterHeadingLinkSx(palette)}
             >
               {series.entriesHeading} · {series.title} ({series.unitLabel})
             </Link>
@@ -1619,30 +1595,14 @@ const SeriesRosterSection = ({
               {series.entriesHeading} · {series.title} ({series.unitLabel})
             </Typography>
           )}
-          {(!series.standaloneGroup || activeEntryKey !== undefined) && (
-            <Stack
-              direction="row"
-              sx={{ alignItems: "center", flexWrap: "wrap", gap: 1 }}
-            >
-              {!series.standaloneGroup && (
-                <SegmentedControl
-                  options={ENTRY_SORT_OPTIONS}
-                  value={entrySort}
-                  onChange={onEntrySort}
-                  tone={palette}
-                  ariaLabel="Sort series entries"
-                />
-              )}
-              {activeEntryKey !== undefined && (
-                <ButtonBase
-                  onClick={() => onSelect({ scope: "series", seriesId: series.id, entryKey: activeEntryKey })}
-                  sx={overviewActionSx(palette)}
-                >
-                  {series.kindLabel} overview
-                  <ChevronRight sx={{ fontSize: 15 }} />
-                </ButtonBase>
-              )}
-            </Stack>
+          {!series.standaloneGroup && (
+            <SegmentedControl
+              options={ENTRY_SORT_OPTIONS}
+              value={entrySort}
+              onChange={onEntrySort}
+              tone={palette}
+              ariaLabel="Sort series entries"
+            />
           )}
         </Stack>
         <Box sx={ROSTER_GRID_SX}>

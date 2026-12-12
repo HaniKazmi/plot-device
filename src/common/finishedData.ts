@@ -457,6 +457,22 @@ const unbucketedLabel = <U extends FinishedItem>(sort: string, extras: readonly 
  * a hundred and seventy headings on a wall of games and a marker no gutter can hold. The runs fall
  * where they would anyway, the sort holding each franchise's entries together.
  */
+/** Cuts an already-ordered sequence into consecutive runs whenever its bucket label changes. */
+const groupRuns = <T>(
+  entries: readonly T[],
+  labelOf: (entry: T) => string | null,
+  unbucketed: string,
+): FinishedBucketGroup<T>[] => {
+  const groups: FinishedBucketGroup<T>[] = [];
+  for (const entry of entries) {
+    const label = labelOf(entry) ?? unbucketed;
+    const open = groups.at(-1);
+    if (open?.label === label) open.items.push(entry);
+    else groups.push({ label, items: [entry] });
+  }
+  return groups;
+};
+
 export const bucketGroups = <U extends FinishedItem>(
   items: readonly U[],
   sort: string,
@@ -465,15 +481,7 @@ export const bucketGroups = <U extends FinishedItem>(
   shelves = false,
 ): FinishedBucketGroup<U>[] => {
   const bucket = shelves && sort === "Franchise" ? franchiseKey : bucketFor<U>(sort, extras, closeOf);
-  const unbucketed = unbucketedLabel(sort, extras);
-  const groups: FinishedBucketGroup<U>[] = [];
-  for (const item of items) {
-    const label = bucket(item) ?? unbucketed;
-    const open = groups.at(-1);
-    if (open?.label === label) open.items.push(item);
-    else groups.push({ label, items: [item] });
-  }
-  return groups;
+  return groupRuns(items, bucket, unbucketedLabel(sort, extras));
 };
 
 /**
@@ -592,27 +600,23 @@ export const cardBucketFor = <U extends FinishedItem>(
   closeOf: CloseOf<U> = endDateOf,
   folded = false,
 ): ((card: FinishedCard<U>) => string | null) => {
-  const extra = resolveExtra(sort, extras);
-  if (extra && isWordSort(extra)) return (card) => extra.word(card.item) || null;
-  if (extra) {
-    return (card) => {
-      const figure = cardFigure(card, extra, folded);
-      return figure === undefined ? null : extra.bucket ? extra.bucket(figure) : String(figure);
-    };
-  }
-  if (sort === "When") {
-    if (folded) {
+  if (folded) {
+    const extra = resolveExtra(sort, extras);
+    if (extra && !isWordSort(extra) && extra.groupValue) {
+      return (card) => {
+        const figure = cardFigure(card, extra, true);
+        return figure === undefined ? null : extra.bucket ? extra.bucket(figure) : String(figure);
+      };
+    }
+    if (sort === "When") {
       return (card) => {
         const met = firstMetOf(card.item, closeOf);
         return met ? String(met.year) : null;
       };
     }
-    return (card) => {
-      const close = closeOf(card.item);
-      return close ? String(close.year) : IN_PROGRESS;
-    };
   }
-  return (card) => franchiseKey(card.item).charAt(0).toUpperCase() || null;
+  const itemBucket = bucketFor(sort, extras, closeOf);
+  return (card) => itemBucket(card.item);
 };
 
 /**
@@ -680,13 +684,5 @@ export const finishedCardRuns = <U extends FinishedItem>(
     shelves && sort === "Franchise"
       ? (card: FinishedCard<U>) => franchiseKey(card.item)
       : cardBucketFor(sort, extras, closeOf, true);
-  const unbucketed = unbucketedLabel(sort, extras);
-  const groups: FinishedBucketGroup<FinishedCard<U>>[] = [];
-  for (const card of ordered) {
-    const label = bucket(card) ?? unbucketed;
-    const open = groups.at(-1);
-    if (open?.label === label) open.items.push(card);
-    else groups.push({ label, items: [card] });
-  }
-  return groups;
+  return groupRuns(ordered, bucket, unbucketedLabel(sort, extras));
 };

@@ -1,5 +1,5 @@
 import Stats from "./Stats";
-import { VideoGame, companyToColor } from "./types";
+import { VideoGame, companyToColor, spanKey } from "./types";
 import type { Scheme } from "../utils/types";
 import { gameModule } from "./module";
 import { useScheme } from "../common/useScheme";
@@ -122,6 +122,7 @@ const Graphs = memo(
             data={data}
             colour={(item) => companyToColor(item, scheme)}
             shape="banner"
+            keyOf={spanKey}
             sorts={gameShelves(scheme)}
             unit={GAME_UNIT}
           />

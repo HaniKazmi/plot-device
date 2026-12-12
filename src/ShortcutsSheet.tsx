@@ -53,8 +53,7 @@ const shortcutGroups = (mod: string, shift: string): { title: string; rows: Shor
     title: "Cards and layers",
     rows: [
       { keys: ["←", "→"], text: "The entry or card before or after, in an opened card or drill-down" },
-      { keys: ["↑", "⌫"], text: "Zoom out a level (entry → series → franchise), in an opened card" },
-      { keys: ["↓"], text: "Zoom in a level, in an opened card" },
+      { keys: ["⌫"], text: "Zoom out a level in an opened card" },
       { keys: ["esc"], text: "Close the layer, or leave a franchise’s page" },
       { keys: ["?"], text: "These shortcuts" },
     ],

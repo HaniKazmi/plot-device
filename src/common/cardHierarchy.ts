@@ -1224,56 +1224,25 @@ export const stepCardZoom = (
 };
 
 /**
- * Target zoom state when zooming vertically (`↑` `"out"` toward franchise, `↓` `"in"` toward
- * entry) inside an open card dialog, or `undefined` when already at the outer/inner boundary.
+ * Target zoom state when zooming out a level (`Backspace`: `entry → series → franchise`) inside an
+ * open card dialog, or `undefined` when already at the outermost scope.
  */
-export const zoomCardVertically = (
+export const zoomCardOut = (
   state: CardZoomState,
   franchise: CardFranchiseDescriptor | undefined,
   series: CardSeriesDescriptor | undefined,
   entry: CardEntryDescriptor,
-  mediumFilter: Medium | "all",
-  direction: "out" | "in",
-  sort: CardEntrySort = "series",
 ): CardZoomState | undefined => {
   const multiFranchise = franchise !== undefined && franchise.entries.length > 1 && !franchise.singleSeriesOnly;
   const multiSeries = series !== undefined && series.entries.length > 1;
 
-  if (direction === "out") {
-    if (state.scope === "entry") {
-      if (multiSeries) return { scope: "series", seriesId: series.id, entryKey: entry.key };
-      if (multiFranchise) return { scope: "franchise", entryKey: entry.key };
-      return undefined;
-    }
-    if (state.scope === "series") {
-      return multiFranchise ? { scope: "franchise", entryKey: entry.key } : undefined;
-    }
+  if (state.scope === "entry") {
+    if (multiSeries) return { scope: "series", seriesId: series.id, entryKey: entry.key };
+    if (multiFranchise) return { scope: "franchise", entryKey: entry.key };
     return undefined;
   }
-
-  // direction === "in"
-  if (state.scope === "franchise") {
-    if (!franchise || franchise.entries.length <= 1) return undefined;
-    const entryMatchesFilter = mediumFilter === "all" || entry.medium === mediumFilter;
-    const targetEntry = entryMatchesFilter
-      ? entry
-      : orderedCardEntries(franchise, series, entry, sort).find((candidate) => candidate.medium === mediumFilter);
-    if (!targetEntry) return undefined;
-    const targetSeries = targetEntry.seriesId
-      ? franchise.series.find((candidate) => candidate.id === targetEntry.seriesId && candidate.entries.length > 1)
-      : undefined;
-    if (targetSeries) return { scope: "series", seriesId: targetSeries.id, entryKey: targetEntry.key };
-    return { scope: "entry", entryKey: targetEntry.key };
-  }
-
   if (state.scope === "series") {
-    if (!series || series.entries.length === 0) return undefined;
-    const targetEntry = series.subjectKeys.has(entry.key) ? entry : sortSeriesEntries(series, sort)[0];
-    if (!targetEntry) return undefined;
-    return series.standaloneGroup
-      ? { scope: "entry", entryKey: targetEntry.key, viaSeriesId: series.id }
-      : { scope: "entry", entryKey: targetEntry.key };
+    return multiFranchise ? { scope: "franchise", entryKey: entry.key } : undefined;
   }
-
   return undefined;
 };
