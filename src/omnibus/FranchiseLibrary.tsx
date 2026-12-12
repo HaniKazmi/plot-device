@@ -1,5 +1,5 @@
 import { Collections, PhotoLibrary } from "@mui/icons-material";
-import { Box, Card, CardContent, Stack, Typography } from "@mui/material";
+import { Box, Card, CardContent, Link, Stack, Typography } from "@mui/material";
 import { useState } from "react";
 import { byDate, cardsOf, type FinishedCard, type FinishedDensity, type FinishedLayout } from "../common/finishedData";
 import { CURRENT_PLAINDATE } from "../common/date";
@@ -23,7 +23,14 @@ import { MediumDot } from "../app/MediaCounts";
 import { mediumBand } from "../app/mediumBand";
 import type { ShelfItem } from "../app/galleryData";
 import { mediumUnit } from "../utils/types";
-import { franchiseShelves, newestFirst, posterGroup, SHELVINGS, type FranchiseShelf } from "./franchiseData";
+import {
+  franchiseShelves,
+  newestFirst,
+  posterGroup,
+  sharedWorkPosters,
+  SHELVINGS,
+  type FranchiseShelf,
+} from "./franchiseData";
 import { omniLabels } from "./cardData";
 import "../utils/arrayUtils";
 import { CARD_LIST } from "../common/cardStep";
@@ -72,6 +79,25 @@ const shelfFacts = (shelf: FranchiseShelf) => {
     .join(" · ");
 };
 
+/** Inline look for a clickable series shelf heading, matching `FranchiseLink` across the app. */
+const SERIES_HEADING_LINK_SX = {
+  font: "inherit",
+  textAlign: "inherit",
+  verticalAlign: "baseline",
+  textDecorationColor: "color-mix(in srgb, currentColor 35%, transparent)",
+  "@media (hover: hover)": { "&:hover": { textDecorationColor: "currentColor" } },
+} as const;
+
+/** Fixed 1×1 host for opening a series card dialog directly without drawing a visible thumbnail. */
+const HIDDEN_DIALOG_HOST_SX = {
+  position: "fixed",
+  width: "1px",
+  height: "1px",
+  overflow: "hidden",
+  opacity: 0,
+  pointerEvents: "none",
+} as const;
+
 const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
   const scheme = useScheme();
   const band = mediumBand(scheme);
@@ -82,6 +108,8 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
   // The shelf by key rather than as it stood when pressed, so changes to order and shelving reach
   // the dialog while it is open.
   const [openedShelfKey, setOpenedShelfKey] = useState<string | null>(null);
+  // Lead item for a clicked series shelf heading, opened directly at its `"series"` card scope.
+  const [openedSeriesItem, setOpenedSeriesItem] = useState<OmniItem | null>(null);
   // Shelved apart from ordered, so changing the order rearranges the shelves without building them again.
   const shelved = franchiseShelves(items, shelving, CURRENT_PLAINDATE);
   const foldPosters = shelving !== "series";
@@ -93,14 +121,7 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
       cards: cardsOf(orderedItems, foldPosters ? posterGroup : undefined),
     };
   });
-  const showSeasonCounts = new Map<string, number>();
-  for (const shelf of shelves) {
-    for (const item of shelf.items) {
-      if (item.medium === "show") {
-        showSeasonCounts.set(item.name, (showSeasonCounts.get(item.name) ?? 0) + 1);
-      }
-    }
-  }
+  const sharedPosters = sharedWorkPosters(shelves.flatMap((shelf) => shelf.items));
   const entries = shelves.reduce((sum, shelf) => sum + shelf.items.length, 0);
   const height = PICTURE_HEIGHTS[density];
 
@@ -146,7 +167,7 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
                   card={card}
                   band={band}
                   height={height}
-                  showSeasonCounts={showSeasonCounts}
+                  sharedPosters={sharedPosters}
                 />
               )),
             )}
@@ -160,8 +181,9 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
                 cards={shelf.cards}
                 band={band}
                 height={height}
-                showSeasonCounts={showSeasonCounts}
+                sharedPosters={sharedPosters}
                 onOpen={() => setOpenedShelfKey(shelf.key)}
+                onOpenSeries={setOpenedSeriesItem}
               />
             ))}
           </Stack>
@@ -179,6 +201,21 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
           MediaComponent={OmniCardMediaImage}
         />
       )}
+      {openedSeriesItem && (
+        <Box
+          aria-hidden
+          sx={HIDDEN_DIALOG_HOST_SX}
+        >
+          <OmniCardMediaImage
+            key={`series:${openedSeriesItem.key}`}
+            item={openedSeriesItem}
+            initialScope="series"
+            extractColour
+            openOnMount
+            onDetailClosed={() => setOpenedSeriesItem(null)}
+          />
+        </Box>
+      )}
     </Card>
   );
 };
@@ -192,24 +229,27 @@ const Shelf = ({
   cards,
   band,
   height,
-  showSeasonCounts,
+  sharedPosters,
   onOpen,
+  onOpenSeries,
 }: {
   shelf: FranchiseShelf;
   cards: FinishedCard<ShelfItem>[];
   band: MediaBand<OmniItem>;
   height: number;
-  showSeasonCounts: ReadonlyMap<string, number>;
+  sharedPosters: ReadonlySet<string>;
   onOpen: () => void;
+  onOpenSeries: (item: OmniItem) => void;
 }) => {
   const scheme = useScheme();
+  const lead = shelf.items[0];
   const pictures = cards.slice(0, PICTURES_SHOWN).map((card) => (
     <Picture
       key={card.item.key}
       card={card}
       band={band}
       height={height}
-      showSeasonCounts={showSeasonCounts}
+      sharedPosters={sharedPosters}
     />
   ));
 
@@ -230,7 +270,20 @@ const Shelf = ({
           variant="subtitle2"
           noWrap
         >
-          {shelf.name}
+          {shelf.isSeries && lead ? (
+            <Link
+              component="button"
+              type="button"
+              color="inherit"
+              underline="always"
+              onClick={() => onOpenSeries(lead)}
+              sx={SERIES_HEADING_LINK_SX}
+            >
+              {shelf.name}
+            </Link>
+          ) : (
+            shelf.name
+          )}
         </Typography>
         <Typography
           variant="body2"
@@ -258,19 +311,17 @@ const Picture = ({
   card,
   band,
   height,
-  showSeasonCounts,
+  sharedPosters,
 }: {
   card: FinishedCard<ShelfItem>;
   band: MediaBand<OmniItem>;
   height: number;
-  showSeasonCounts: ReadonlyMap<string, number>;
+  sharedPosters: ReadonlySet<string>;
 }) => {
   const grouped = card.members.length > 1;
+  const posterKey = posterGroup(card.item);
   const seasonBadge =
-    !grouped &&
-    card.item.medium === "show" &&
-    card.item.seriesNumber !== undefined &&
-    (showSeasonCounts.get(card.item.name) ?? 0) > 1
+    !grouped && card.item.seriesNumber !== undefined && posterKey !== undefined && sharedPosters.has(posterKey)
       ? { label: `S${card.item.seriesNumber}` }
       : undefined;
 

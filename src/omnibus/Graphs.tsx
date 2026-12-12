@@ -24,7 +24,6 @@ import Yearbook from "./Yearbook";
 import TopFranchises from "./TopFranchises";
 import { OMNIBUS_SECTIONS, omnibusSections } from "./sections";
 import { pageState, type FilterState } from "./filterUtils";
-import FranchiseProviders from "./FranchiseProviders";
 
 /**
  * Across and the grid alone: two thousand entries across four media are a stack whose lanes run to
@@ -34,31 +33,6 @@ const OMNIBUS_LAYOUTS: readonly TimelineLayout[] = ["Across", "Grid"];
 
 /** The By year chart's height beside the genre bridge, whose twelve genres stand about 490px tall. */
 const BY_YEAR_BESIDE_GENRES = "390px";
-
-/** The page inside the providers every card on it reads (`FranchiseProviders`). */
-const SuspenseBlock = ({
-  library,
-  filteredData,
-  upToData,
-  fieldData,
-  filterState,
-}: {
-  library: Library;
-  filteredData: OmniItem[];
-  upToData: OmniItem[];
-  fieldData: OmniItem[];
-  filterState: FilterState;
-}) => (
-  <FranchiseProviders library={library}>
-    <Graphs
-      library={library}
-      data={filteredData}
-      upTo={upToData}
-      fieldData={fieldData}
-      filterState={filterState}
-    />
-  </FranchiseProviders>
-);
 
 const Graphs = memo(
   ({
@@ -231,4 +205,4 @@ const Graphs = memo(
 
 Graphs.displayName = "Graphs";
 
-export default SuspenseBlock;
+export default Graphs;

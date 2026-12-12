@@ -133,10 +133,10 @@ export const groupToColour = (group: BookGroup, book: Book, scheme: Scheme): Col
 export const roundHours = (hours: number) => Math.round(hours * 10) / 10;
 
 /**
- * What tells one book's card from another's in a list. The title alone collides on a reread,
- * which the sheet records as a second row, and the start date is what separates those.
+ * What tells one book's card from another's in a list: title and release date, separating editions
+ * or works sharing a title without shifting when a read date is edited.
  */
-export const bookKey = (book: Book) => `${book.name}-${book.startDate}`;
+export const bookKey = (book: Book) => `${book.name}-${book.releaseDate}`;
 
 /**
  * The same pair under the medium's name, identifying a book among the union of the four libraries.

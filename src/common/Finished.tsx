@@ -20,12 +20,10 @@ import { Filmstrip, STRIP_GAP } from "./Filmstrip";
 import { SheetBar } from "./SheetBar";
 import { all, stated } from "./population";
 import {
-  bucketFor,
-  bucketGroups,
-  cardRuns,
+  cardBucketFor,
   endDateOf,
+  finishedCardRuns,
   finishedColumns,
-  finishedItems,
   finishedKey,
   FINISHED_SORTS,
   foldLabel,
@@ -110,14 +108,16 @@ const borderSx = (fill: string | undefined) => ({
  * only while every card is one height. On a shelf the same rule fixes a width, the height being the
  * shelf's.
  */
-const WallCard = <U,>({
+const WallCard = <U extends FinishedItem>({
   card,
   colour,
   chipOf,
   shape,
   height,
+  compact,
   cardSx,
   unit,
+  folded,
   MediaComponent,
 }: {
   card: FinishedCard<U>;
@@ -126,25 +126,45 @@ const WallCard = <U,>({
   shape: ArtworkShape;
   /** The shelf's picture height; left off on the wall, where the grid cell sets the width. */
   height?: number;
+  compact?: boolean;
   cardSx?: SxProps<Theme>;
   unit?: FinishedFold<U>;
+  folded: boolean;
   MediaComponent: TypedCardMediaImage<U>;
 }) => {
   const grouped = card.members.length > 1;
+  const displayItem = folded && unit?.workOf ? unit.workOf(card.item) : card.item;
+  const dedicated = Boolean(unit?.hasDedicatedArtwork?.(card.item));
+  const captioned = grouped && unit !== undefined && !dedicated;
+  const label = grouped && unit ? foldLabel(unit, card.item) : undefined;
+  const countLabel = grouped && unit ? stated(card.members.length, unit.labels[0].toLowerCase()) : undefined;
   return (
     <Card sx={{ ...cardSx, ...borderSx(colour?.(card.item)) }}>
       <MediaComponent
-        item={card.item}
+        item={displayItem}
         initialScope={grouped ? unit?.scope : undefined}
         landscape={shapeToArrangement(shape) === "stacked"}
         lazy
         sx={height === undefined ? tiledArtworkSx(shape) : pictureAtHeight(shape, height)}
-        chip={grouped ? { label: format(card.members.length), icon: <Collections /> } : chipOf?.(card.item)}
-        openLabel={
-          grouped && unit
-            ? `Open ${foldLabel(unit, card.item)}, ${stated(card.members.length, unit.labels[0].toLowerCase())}`
+        chip={
+          grouped
+            ? captioned
+              ? undefined
+              : { label: format(card.members.length), icon: <Collections /> }
+            : folded
+              ? undefined
+              : chipOf?.(card.item)
+        }
+        caption={
+          captioned
+            ? {
+                title: label ?? card.item.name,
+                subtitle: countLabel,
+                compact,
+              }
             : undefined
         }
+        openLabel={grouped && label && countLabel ? `Open ${label}, ${countLabel}` : undefined}
       />
     </Card>
   );
@@ -179,6 +199,7 @@ const FinishedGrid = <U extends FinishedItem>({
   shape,
   keyOf,
   unit,
+  folded,
   MediaComponent,
 }: {
   isDialog: boolean;
@@ -195,10 +216,11 @@ const FinishedGrid = <U extends FinishedItem>({
   shape: ArtworkShape;
   keyOf: (item: U) => string;
   unit?: FinishedFold<U>;
+  folded: boolean;
   MediaComponent: TypedCardMediaImage<U>;
 }) => {
   // Resolved once for the wall rather than once per card: the sort is the same for all of them.
-  const bucket = bucketFor<U>(sort, sorts, closeOf);
+  const bucket = cardBucketFor<U>(sort, sorts, closeOf, folded);
   return (
     <Grid
       container
@@ -212,9 +234,9 @@ const FinishedGrid = <U extends FinishedItem>({
       {cards.map((card) => (
         <Grid
           key={`${keyOf(card.item)}-${isDialog ? "dialog" : "card"}`}
-          // Written at render from the same item and sort the order came from, so the marker
+          // Written at render from the same card and sort the order came from, so the marker
           // reads a position off the DOM instead of keeping a parallel list to index into.
-          data-bucket={bucket(card.item) ?? undefined}
+          data-bucket={bucket(card) ?? undefined}
           size={finishedColumns(shapeToArrangement(shape) === "stacked", density)}
         >
           <WallCard
@@ -222,8 +244,10 @@ const FinishedGrid = <U extends FinishedItem>({
             colour={colour}
             chipOf={chipOf}
             shape={shape}
+            compact={density === "Compact"}
             cardSx={WALL_CARD_SX}
             unit={unit}
+            folded={folded}
             MediaComponent={MediaComponent}
           />
         </Grid>
@@ -320,6 +344,7 @@ const FinishedShelf = <U extends FinishedItem>({
   wrap,
   onOpen,
   unit,
+  folded,
   MediaComponent,
   franchise,
 }: {
@@ -339,6 +364,7 @@ const FinishedShelf = <U extends FinishedItem>({
   /** Takes the run rather than closing over it, so the caller can pass its setter unwrapped. */
   onOpen: (group: FinishedBucketGroup<FinishedCard<U>>) => void;
   unit?: FinishedFold<U>;
+  folded: boolean;
   MediaComponent: TypedCardMediaImage<U>;
 }) => {
   const cut = !wrap && group.items.length > SHELF_PICTURES;
@@ -351,7 +377,9 @@ const FinishedShelf = <U extends FinishedItem>({
       chipOf={chipOf}
       shape={shape}
       height={height}
+      compact={height <= 150}
       unit={unit}
+      folded={folded}
       MediaComponent={MediaComponent}
     />
   ));
@@ -434,9 +462,9 @@ const Finished = <U extends FinishedItem>({
   /** The shape every artwork on this tab comes in, which every card on the wall is held to. */
   shape: ArtworkShape;
   /**
-   * What tells one card from another, where the title and release year do not: a book read twice
-   * is two rows with both the same, and two cards under one key are dropped or swapped by React
-   * with nothing on screen to say so. Left off, a card is keyed the way the wall sorts it.
+   * What tells one card from another, where the title and release year do not: a multi-season show
+   * has no release date and shares one name across every season. Left off, a card is keyed by
+   * `finishedKey`.
    */
   keyOf?: (item: U) => string;
   /** Orders over the domain's own words and figures, offered after the two every wall has. */
@@ -467,7 +495,7 @@ const Finished = <U extends FinishedItem>({
   const [shelf, setShelf] = useState<FinishedBucketGroup<FinishedCard<U>> | null>(null);
   // Whether a card stands for an item or for the unit's folded group.
   const [per, setPer] = useState<"item" | "unit">(() => (unit?.defaultFolded ? "unit" : "item"));
-  const second = per === "unit";
+  const second = per === "unit" && unit !== undefined;
   const shelving = wordSort(sort, sorts);
   // Derived here rather than inside `renderContent`, which is called for the card and again for
   // the dialog and on each of that dialog's own state changes: this walks the whole library.
@@ -492,13 +520,9 @@ const Finished = <U extends FinishedItem>({
   const shownDensity = density ?? (phone ? "Compact" : "Large");
 
   const slowData = useDeferredValue(data, []);
-  const recent = finishedItems(slowData, sort, sorts, closeOf);
   // Cut once for every surface that draws runs — the phone's headings, the shelves and the cut's
   // dialog — so a shelf and a heading cannot disagree about where a card stands.
-  const runs = cardRuns(
-    bucketGroups(recent, sort, sorts, closeOf, layout === "Shelves"),
-    second ? unit?.of : undefined,
-  );
+  const runs = finishedCardRuns(slowData, sort, sorts, closeOf, layout === "Shelves", second ? unit : undefined);
   // The desktop wall is the runs laid end to end, so a card stands where its run puts it.
   const cards = runs.flatMap((run) => run.items);
   const { active: nothing } = useNothingMatches();
@@ -512,7 +536,7 @@ const Finished = <U extends FinishedItem>({
   // Only the wall has one grid for the marker to read. Handed a list of its own under the shelves,
   // the marker re-reads the wall's cards when the reader comes back to it, which a ref alone cannot
   // tell it: the grid it measured is gone and a new one stands in its place.
-  const marker = useScrollMarker(sectionRef, gridRef, sort, layout === "Wall" ? cards : NO_CARDS);
+  const marker = useScrollMarker(sectionRef, gridRef, `${sort}-${per}`, layout === "Wall" ? cards : NO_CARDS);
 
   const renderContent = (isDialog: boolean, toggle: ReactNode) => {
     // The wall, whether it is drawn whole or a bucket at a time: everything but which cards and
@@ -533,6 +557,7 @@ const Finished = <U extends FinishedItem>({
         shape={shape}
         keyOf={keyOf}
         unit={unit}
+        folded={second}
         MediaComponent={MediaComponent}
       />
     );
@@ -584,7 +609,7 @@ const Finished = <U extends FinishedItem>({
           />
         )}
         <CardContent>
-          {recent.length === 0 && nothing ? (
+          {cards.length === 0 && nothing ? (
             <NothingMatches />
           ) : layout === "Shelves" ? (
             <Stack spacing={2}>
@@ -607,6 +632,7 @@ const Finished = <U extends FinishedItem>({
                   wrap={sort === "When"}
                   onOpen={setShelf}
                   unit={unit}
+                  folded={second}
                   MediaComponent={MediaComponent}
                   // A franchise's shelf where the cell names one: a work outside any franchise
                   // shelves under its own title, which no franchise page stands behind.
@@ -678,6 +704,7 @@ const Finished = <U extends FinishedItem>({
           shape={shape}
           keyOf={keyOf}
           unit={groups}
+          folded={second}
           MediaComponent={MediaComponent}
         />
       </CardContent>

@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { seriesPlace, seriesRow, stripPlace } from "../../src/common/series";
+import { SERIES_KEY, seriesPlace, seriesRow, stripPlace } from "../../src/common/series";
 
 describe("seriesRow", () => {
-  it("states the place and the series, the series alone when unnumbered, and nothing for a standalone", () => {
+  it("states the place and links the series name, the series alone when unnumbered, and nothing for a standalone", () => {
     expect(seriesRow({ series: "Revelation Space", seriesNumber: 2 })).toEqual({
       label: "Series",
       value: "#2 · Revelation Space",
+      parts: [{ text: "#2" }, { text: "Revelation Space", category: SERIES_KEY }],
     });
-    expect(seriesRow({ series: "Revelation Space" })?.value).toBe("Revelation Space");
+    expect(seriesRow({ series: "Revelation Space" })).toEqual({
+      label: "Series",
+      value: "Revelation Space",
+      parts: [{ text: "Revelation Space", category: SERIES_KEY }],
+    });
     expect(seriesRow({ series: "" })).toBeUndefined();
   });
 

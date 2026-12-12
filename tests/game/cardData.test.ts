@@ -4,12 +4,26 @@ import { gameFallbackHierarchy, gameKey, gameRows, gameSeriesDescriptor, spanKey
 import { videoGame } from "../fixtures/gameRows";
 
 describe("spanKey", () => {
-  it("tells a replay apart from the first playthrough, which name and platform alone do not", () => {
-    const first = videoGame({ startDate: YearMonthDay.get(2019, 1, 1) });
-    const replay = videoGame({ startDate: YearMonthDay.get(2023, 1, 1) });
+  it("tells ports and remakes apart by platform and release date without shifting on play date edits", () => {
+    const original = videoGame({
+      platform: "Nintendo Switch",
+      releaseDate: YearMonthDay.get(2017, 3, 3),
+      startDate: YearMonthDay.get(2019, 1, 1),
+    });
+    const port = videoGame({
+      platform: "PlayStation 5",
+      releaseDate: YearMonthDay.get(2017, 3, 3),
+      startDate: YearMonthDay.get(2019, 1, 1),
+    });
+    const remake = videoGame({
+      platform: "Nintendo Switch",
+      releaseDate: YearMonthDay.get(2025, 3, 3),
+      startDate: YearMonthDay.get(2019, 1, 1),
+    });
 
-    expect(spanKey(first)).not.toBe(spanKey(replay));
-    expect(gameKey(first)).toBe(`game-${spanKey(first)}`);
+    expect(spanKey(original)).not.toBe(spanKey(port));
+    expect(spanKey(original)).not.toBe(spanKey(remake));
+    expect(gameKey(original)).toBe(`game-${spanKey(original)}`);
   });
 });
 

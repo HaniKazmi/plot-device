@@ -1,8 +1,7 @@
 import type { CardStat, LedgerRow, PanelSubtitlePart } from "../common/Card";
 import {
-  buildSameMediumFranchise,
-  hasDistinctArt,
-  orderSeriesEntries,
+  buildDomainFallbackHierarchy,
+  buildSeriesDescriptor,
   seriesIdentifier,
   type CardEntryDescriptor,
   type CardFallbackHierarchy,
@@ -16,7 +15,6 @@ import type { ReactNode } from "react";
 import { formatDate, formatDateRange } from "../common/date";
 import { certificateToColour, franchiseToColour, genreToColour, type Scheme } from "../utils/types";
 import "../utils/arrayUtils";
-import "../utils/mapUtils";
 import { format } from "../utils/mathUtils";
 import {
   MOVIE_EPOCH,
@@ -111,7 +109,7 @@ export const movieStats = (movie: Movie, scheme: Scheme): CardStat[] => [
 export const movieEntryDescriptor = (movie: Movie): CardEntryDescriptor => ({
   key: movieItemKey(movie),
   subject: movieItemKey(movie),
-  workKey: `${movie.name}-${movie.releaseDate}`,
+  workKey: movieItemKey(movie),
   medium: "movie",
   shape: "banner",
   franchise: movie.franchise,
@@ -182,59 +180,33 @@ export const movieSeriesRows = (movies: readonly Movie[], scheme: Scheme): Ledge
   return rows;
 };
 
-export const movieSeriesDescriptor = (seriesName: string, movies: readonly Movie[]): CardSeriesDescriptor => {
-  const entries = orderSeriesEntries(movies.map(movieEntryDescriptor));
-  const leadArtwork = entries.find((e) => e.artwork)?.artwork ?? "";
-  const sharedFranchise = movies.every((m) => m.franchise === movies[0].franchise) ? movies[0].franchise : "";
-
-  return {
+export const movieSeriesDescriptor = (seriesName: string, movies: readonly Movie[]): CardSeriesDescriptor =>
+  buildSeriesDescriptor({
     id: movieSeriesId(seriesName),
     medium: "movie",
     shape: "banner",
-    franchise: sharedFranchise,
     title: seriesName,
-    kindLabel: "Series",
-    entriesHeading: "Series entries",
-    unitLabel: `${entries.length} ${entries.length === 1 ? "film" : "films"}`,
-    artwork: leadArtwork,
-    distinctArt: hasDistinctArt(entries),
-    entries,
-    subjectKeys: new Set(entries.map((e) => e.key)),
+    items: movies,
+    toEntry: movieEntryDescriptor,
     epoch: MOVIE_EPOCH,
     stats: (scheme) => movieSeriesStats(movies, scheme),
     rows: (scheme) => movieSeriesRows(movies, scheme),
-  };
-};
+  });
 
 export const movieFallbackHierarchy = (
   movie: Movie,
   own: readonly Movie[],
   seriesOwn: readonly Movie[],
   hoverCard: (m: Movie) => ReactNode,
-): CardFallbackHierarchy => {
-  const combined = [...new Set([...own, ...seriesOwn])];
-  const bySeries = new Map<string, Movie[]>();
-  for (const m of combined) {
-    if (m.series) bySeries.setIfAbsent(m.series, []).push(m);
-  }
-
-  const entry = movieEntryDescriptor(movie);
-  const allSeries = [...bySeries.entries()]
-    .filter(([, group]) => group.length > 1)
-    .map(([name, group]) => movieSeriesDescriptor(name, group));
-  const series = entry.seriesId ? allSeries.find((s) => s.id === entry.seriesId) : undefined;
-  const franchiseSeries = allSeries.filter((s) => s.franchise === movie.franchise);
-  const allEntries = own.map(movieEntryDescriptor);
-  const totalHours = own.map((m) => m.minutes).sum() / 60;
-  const franchise =
-    own.length > 1
-      ? buildSameMediumFranchise(movie.franchise, allEntries, franchiseSeries, MOVIE_EPOCH, totalHours)
-      : undefined;
-
-  return {
-    entry,
-    series,
-    franchise,
-    stripEntries: own.length > 1 ? own.map((m) => movieEntry(m, () => hoverCard(m))) : undefined,
-  };
-};
+): CardFallbackHierarchy =>
+  buildDomainFallbackHierarchy({
+    item: movie,
+    own,
+    seriesOwn,
+    seriesKey: (m) => m.series,
+    toEntry: movieEntryDescriptor,
+    toSeries: movieSeriesDescriptor,
+    toStripEntry: (m) => movieEntry(m, () => hoverCard(m)),
+    hoursOf: (m) => m.minutes / 60,
+    epoch: MOVIE_EPOCH,
+  });

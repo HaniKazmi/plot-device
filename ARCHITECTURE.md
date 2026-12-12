@@ -96,14 +96,8 @@ downwards, its entry component asking `app/library.ts` for the library the shell
 registry is the one part of `app/` built _from_ the modules, so `game/module.ts` importing
 `app/media.ts` is a real cycle, and `module.ts` therefore imports nothing from `app/` at all.
 
-One file in `omnibus/` is a named exception rather than a loosened rule: `FranchiseProviders.tsx`
-mounts the four `FranchiseContext` providers the card strips read, around the
-Omnibus's charts and around each franchise's own page. The four are not one
-shape — Books stands a second provider inside its own, for the epoch every book strip opens at —
-and a per-medium provider member would have to be what each domain's _own_ `Graphs` mounts as well,
-or the tree would hold two definitions of one provider. `tests/architecture.test.ts` enforces both
-rules by reading the source across static, side-effect and dynamic imports alike, that one file
-named as an exemption rather than left to slip the check.
+`tests/architecture.test.ts` enforces both rules across all five domains with no exceptions,
+reading the source across static, side-effect and dynamic imports alike.
 
 The direction holds the other way too: **nothing in `app/` imports `omnibus/`**, that folder being a
 tab like any other, so the shared half of a surface more than one tab reads — the gallery's
@@ -1982,21 +1976,20 @@ on its shelf — and holds Full to two banners a row, a wall card a row being ta
 four tracked tabs open on the Wall. Both layouts draw one `WallCard`, bordered alike, so a card
 reads the same whichever the reader picks.
 
-**One card per** is the folded count a tab can offer beside its own noun (`FinishedFold`): Games ·
-Franchises, Seasons · Shows, Films · Franchises, Books · Series, each tab naming what groups its
-works — Movies the franchise, its sheet leaving the series column blank on every film. `cardRuns`
-folds a group into one card **per run**, the gallery's own rule — a series finished across three
-years belongs to each of those years' shelves, and folded over the library it would stand under one
-and vanish from the other two. The card takes the place of the group's first member in the run and
-wears its picture, so under When a series is fronted by the entry finished last; it says in its
-corner how many it stands for, and pressing it opens the unified card directly at `unit.scope`
-(`"series"` for Shows and Books, `"franchise"` for Games and Movies) rather than stacking a bundle
-wall dialog, the card's accessible name being the group's (`foldLabel`, reading `labelOf` where the
-grouping key carries extra disambiguation and falling back to `of`). Shows uses the same `FinishedFold` (`SHOW_UNIT`, `show/cardData.ts`) with
-`defaultFolded: true`: its library is `Season[]`, each dated and pictured on its own, and folding by
-show name + poster (`of: season => `${season.name}\0${season.artwork}``, `labelOf: season =>
-season.name`) keeps identical show posters from repeating by default while leaving custom-artwork
-anthology seasons (Science Adventure, Power Rangers) as distinct cards.
+**One card per** is the Entry / Series toggle every tracked tab offers (`FinishedFold`): Games ·
+Series, Seasons · Shows, Films · Series, Books · Series. Only Shows sets `defaultFolded: true`; the
+other three open on individual entries. `finishedCardRuns` folds globally across the whole library
+rather than once per year — one card per series, fronted by the earliest entry met in it — and under
+When places every card strictly at when it was first met (earliest start date, with no In progress
+run). Figure sorts aggregate across the series' members (`averageFigure` for Score, `sumFigure` for
+Pages), while word sorts, Franchise and card borders read the fronting entry, with `cardBucketFor`
+sharing the exact same bucketing for the scroll marker. A multi-entry series without a dedicated
+poster (Games, Films, Books, and Shows with blank `showArtwork`) draws an inline bottom gradient
+caption naming the series and entry count on `CardMediaImage` and omits the corner Collections chip;
+a Show with a dedicated `showArtwork` swaps in its show poster via `workOf: asWork`, omits the
+caption, and keeps the corner Collections chip. Pressing any multi-entry series card opens the
+unified card directly at `unit.scope` (`"series"`), while a 1-entry series renders as a single entry
+(and Shows mode still applies `asWork` without an `S#` corner chip).
 
 A pill under the section rail names where the reader is in a Wall: the topmost visible row's run —
 a year or In progress under When, an initial under Franchise, a value or figure under a tab's own
@@ -2984,7 +2977,7 @@ key in ObjectExpression`; pulled out to a plain function taking the varying piec
   `zoomCardSx`, `zoomBarSx`, `heroStageSx`, among others — the literal itself sits at module scope and the
   component stays compiled.
 
-The baseline is **333 compiled, 0 bailed**, so any bailout is a regression; the `MethodCall` kind
+The baseline is **331 compiled, 0 bailed**, so any bailout is a regression; the `MethodCall` kind
 responds to moving the computation into a plain module. Re-check by passing a `logger` to
 `reactCompilerPreset` (see [AGENTS.md](./AGENTS.md)). The compiler costs about 4% of bundle size
 (~15KB gzipped) in cache slots, a trade `npm run analyze` keeps honest.

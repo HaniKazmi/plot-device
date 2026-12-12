@@ -13,8 +13,16 @@ import { PageRail } from "../app/PageRail";
 import { BOOK_SECTIONS, bookSections } from "./sections";
 import { bookEpoch, BookEpochProvider, buildBookSiblingIndex, FranchiseContext } from "./franchiseContext";
 import type { FilterState } from "./filterUtils";
-import { bookKey, currentlyReading } from "./statsData";
-import { genreShelf, wallPopulation, type FinishedExtraSort, type FinishedFold } from "../common/finishedData";
+import { currentlyReading } from "./statsData";
+import {
+  averageFigure,
+  genreShelf,
+  seriesGroup,
+  sumFigure,
+  wallPopulation,
+  type FinishedExtraSort,
+  type FinishedFold,
+} from "../common/finishedData";
 import { genreToColour, type Scheme } from "../utils/types";
 import { useScheme } from "../common/useScheme";
 
@@ -26,19 +34,30 @@ import { useScheme } from "../common/useScheme";
 const bookShelves = (scheme: Scheme): readonly FinishedExtraSort<Book>[] => [
   genreShelf(scheme),
   { label: "Author", word: (book) => book.author },
-  { label: "Score", value: (book) => book.score },
-  // Bucketed by the hundred, and never as a bare four digits, which the rail would read as a
-  // year: "700+" is a chip, where every page count would be a chip of its own.
-  { label: "Pages", value: (book) => book.pages, bucket: (pages) => `${Math.floor(pages / 100) * 100}+` },
+  {
+    label: "Score",
+    value: (book) => book.score,
+    groupValue: averageFigure((book: Book) => book.score),
+    bucket: (score) => String(Math.round(score)),
+  },
+  // Bucketed by the hundred below 1,000 and by the thousand above it (never bare four digits,
+  // which the rail would read as a year), so both individual books and multi-book series totals
+  // stay compact chips.
+  {
+    label: "Pages",
+    value: (book) => book.pages,
+    groupValue: sumFigure((book: Book) => book.pages),
+    bucket: (pages) => (pages >= 1000 ? `${Math.floor(pages / 1000)}k+` : `${Math.floor(pages / 100) * 100}+`),
+  },
 ];
 
 /**
- * A series as one card, fronted by its latest read, as the timeline's Series reading draws it as
- * one bar. A book the sheet names no series for stays a card of its own.
+ * A series as one card, fronted by the earliest book read in it and dated to when the series was
+ * first met. A book the sheet names no series for stays a card of its own.
  */
 const BOOK_UNIT: FinishedFold<Book> = {
   labels: ["Books", "Series"],
-  of: (book) => book.series.trim() || undefined,
+  of: seriesGroup,
   scope: "series",
 };
 
@@ -131,9 +150,6 @@ const Graphs = memo(
             // it cannot take a wall of hundreds of cards down on one unfamiliar value.
             colour={(item) => genreToColour(item.genre, scheme)}
             sorts={bookShelves(scheme)}
-            // A reread is a second row with the title and release year of the first, so the wall's
-            // own key — the two together — would name both cards alike.
-            keyOf={bookKey}
             unit={BOOK_UNIT}
             shape="cover"
             MediaComponent={BookCardMediaImage}

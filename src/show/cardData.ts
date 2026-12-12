@@ -1,8 +1,7 @@
 import { formatDateRange, YearMonthDay } from "../common/date";
 import {
-  buildSameMediumFranchise,
-  hasDistinctArt,
-  orderSeriesEntries,
+  buildDomainFallbackHierarchy,
+  buildSeriesDescriptor,
   seriesIdentifier,
   type CardEntryDescriptor,
   type CardFallbackHierarchy,
@@ -16,7 +15,6 @@ import { spanUntil } from "../common/medium";
 import type { ReactNode } from "react";
 import { certificateToColour, franchiseToColour, genreToColour, statusToColour, type Scheme } from "../utils/types";
 import "../utils/arrayUtils";
-import "../utils/mapUtils";
 import { format } from "../utils/mathUtils";
 import {
   asWork,
@@ -105,16 +103,16 @@ export const seasonRows = (season: Season, scheme: Scheme): LedgerRow[] => {
 };
 
 /**
- * The library wall's folding unit: folds seasons of the same show that share the same poster into
- * one card (defaulting to folded so identical posters do not repeat), while leaving custom-artwork
- * anthology seasons as separate cards. Visual poster walls distinguish cards by artwork, whereas
- * named aggregations (`groupShowsBy`, `showSpans`) group by show title alone so anthology entries
- * sharing one sheet Title do not produce duplicate identically-named rows.
+ * The library wall's folding unit: folds every season of a show into one card (defaulting to
+ * folded), using the show's dedicated poster when the sheet supplies one and falling back to the
+ * earliest-met season's poster with an inline caption when it does not.
  */
 export const SHOW_UNIT: FinishedFold<Season> = {
   labels: ["Seasons", "Shows"],
-  of: (season) => `${season.showId}\0${season.artwork}`,
+  of: (season) => season.showId,
   labelOf: (season) => season.name,
+  workOf: asWork,
+  hasDedicatedArtwork: (season) => Boolean(season.showArtwork),
   defaultFolded: true,
   scope: "series",
 };
@@ -215,29 +213,24 @@ export const formatSeasonPill = (entries: readonly CardEntryDescriptor[]): strin
 
 export const showSeriesDescriptor = (seasons: readonly Season[], today: YearMonthDay): CardSeriesDescriptor => {
   const sortedSeasons = seasons.toSorted((a, b) => a.s - b.s || byDate(a.startDate, b.startDate));
-  const entries = orderSeriesEntries(sortedSeasons.map((s) => seasonEntryDescriptor(s, today)));
   const latest = sortedSeasons[sortedSeasons.length - 1];
-  const sharedFranchise = sortedSeasons.every((s) => s.franchise === latest.franchise) ? latest.franchise : "";
 
-  return {
+  return buildSeriesDescriptor({
     id: showSeriesId(latest.showId),
     medium: "show",
     shape: "poster",
-    franchise: sharedFranchise,
     title: latest.name,
+    items: sortedSeasons,
+    toEntry: (s) => seasonEntryDescriptor(s, today),
+    epoch: SHOW_EPOCH,
     kindLabel: "Show",
     entriesHeading: "Seasons",
     collapsesToWork: true,
     groupBadge: formatSeasonPill,
-    unitLabel: `${entries.length} ${entries.length === 1 ? "season" : "seasons"}`,
-    artwork: latest.showArtwork || latest.artwork || entries.find((e) => e.artwork)?.artwork || "",
-    distinctArt: hasDistinctArt(entries),
-    entries,
-    subjectKeys: new Set(entries.map((entry) => entry.key)),
-    epoch: SHOW_EPOCH,
+    artwork: latest.showArtwork || latest.artwork,
     stats: (scheme) => showSeriesStats(sortedSeasons, scheme),
     rows: (scheme) => showSeriesRows(sortedSeasons, scheme),
-  };
+  });
 };
 
 export const showFallbackHierarchy = (
@@ -246,28 +239,15 @@ export const showFallbackHierarchy = (
   seriesOwn: readonly Season[],
   today: YearMonthDay,
   hoverCard: (s: Season) => ReactNode,
-): CardFallbackHierarchy => {
-  const combined = [...new Set([...own, ...seriesOwn])];
-  const byShow = new Map<string, Season[]>();
-  for (const s of combined) byShow.setIfAbsent(s.showId, []).push(s);
-
-  const entry = seasonEntryDescriptor(season, today);
-  const allSeries = [...byShow.values()]
-    .filter((group) => group.length > 1)
-    .map((group) => showSeriesDescriptor(group, today));
-  const series = allSeries.find((s) => s.id === entry.seriesId);
-  const franchiseSeries = allSeries.filter((s) => s.franchise === season.franchise);
-  const allEntries = own.map((s) => seasonEntryDescriptor(s, today));
-  const totalHours = own.map((s) => s.minutes).sum() / 60;
-  const franchise =
-    own.length > 1
-      ? buildSameMediumFranchise(season.franchise, allEntries, franchiseSeries, SHOW_EPOCH, totalHours)
-      : undefined;
-
-  return {
-    entry,
-    series,
-    franchise,
-    stripEntries: own.length > 1 ? own.map((s) => seasonEntry(s, today, () => hoverCard(s))) : undefined,
-  };
-};
+): CardFallbackHierarchy =>
+  buildDomainFallbackHierarchy({
+    item: season,
+    own,
+    seriesOwn,
+    seriesKey: (s) => s.showId,
+    toEntry: (s) => seasonEntryDescriptor(s, today),
+    toSeries: (_showId, group) => showSeriesDescriptor(group, today),
+    toStripEntry: (s) => seasonEntry(s, today, () => hoverCard(s)),
+    hoursOf: (s) => s.minutes / 60,
+    epoch: SHOW_EPOCH,
+  });

@@ -253,12 +253,12 @@ describe("what a browse surface reads off an item", () => {
     expect(new Set(items.map((item) => item.key)).size).toBe(2);
   });
 
-  it("gives two watches of one film keys of their own", () => {
+  it("gives remakes sharing a title keys of their own", () => {
     const items = toOmniItems(
       library({
         movie: [
-          movie({ name: "Arrival", startDate: YearMonthDay.get(2017, 2, 1) }),
-          movie({ name: "Arrival", startDate: YearMonthDay.get(2024, 9, 3) }),
+          movie({ name: "The Lion King", releaseDate: YearMonthDay.get(1994, 6, 15) }),
+          movie({ name: "The Lion King", releaseDate: YearMonthDay.get(2019, 7, 19) }),
         ],
       }),
     );
@@ -348,7 +348,7 @@ describe("electing what each medium is on now", () => {
 });
 
 describe("a book in the union", () => {
-  it("counts to the year it was finished, closes on its end date, and keys on its start", () => {
+  it("counts to the year it was finished, closes on its end date, and keys on its release", () => {
     const [item] = toOmniItems(
       library({
         book: [book({ startDate: YearMonthDay.get(2025, 12, 20), endDate: YearMonthDay.get(2026, 1, 8) })],
@@ -358,7 +358,7 @@ describe("a book in the union", () => {
     expect(item.medium).toBe("book");
     expect(item.year).toBe(2026);
     expect(item.closeDate).toBe(YearMonthDay.get(2026, 1, 8));
-    expect(item.key).toBe("book-Chasm City-2025-12-20");
+    expect(item.key).toBe("book-Chasm City-2001-05-01");
   });
 
   it("counts an open book to the year it was begun, with no close", () => {
@@ -384,14 +384,17 @@ describe("a book in the union", () => {
     expect(item.style).toBeUndefined();
   });
 
-  it("tells a reread from the first read, which is a second row with one title", () => {
-    const [first, again] = toOmniItems(
+  it("tells books sharing a title apart by release date", () => {
+    const [first, second] = toOmniItems(
       library({
-        book: [book({ startDate: YearMonthDay.get(2020, 1, 1) }), book({ startDate: YearMonthDay.get(2024, 1, 1) })],
+        book: [
+          book({ releaseDate: YearMonthDay.get(1990, 1, 1) }),
+          book({ releaseDate: YearMonthDay.get(2020, 1, 1) }),
+        ],
       }),
     );
 
-    expect(first.key).not.toBe(again.key);
+    expect(first.key).not.toBe(second.key);
   });
 
   it("is drawn as its own cover and named by its own title", () => {

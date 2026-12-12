@@ -1,21 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { CURRENT_YEAR, YearMonthDay } from "../../src/common/date";
 import {
+  averageFigure,
   bucketFor,
   bucketGroups,
   bucketLabel,
+  cardBucketFor,
   cardRuns,
+  finishedCardRuns,
   finishedColumns,
   finishedCount,
   foldLabel,
   genreShelf,
   IN_PROGRESS,
+  seriesGroup,
+  sumFigure,
   wallPopulation,
   finishedItems,
   finishedKey,
   orderedBuckets,
   wordSort,
   type FinishedExtraSort,
+  type FinishedFold,
   type FinishedItem,
 } from "../../src/common/finishedData";
 import { genreToColour } from "../../src/utils/types";
@@ -575,5 +581,173 @@ describe("foldLabel", () => {
 
     expect(foldLabel(plain, { series: "Saga" })).toBe("Saga");
     expect(foldLabel(disambiguated, { name: "Andor", art: "a.jpg" })).toBe("Andor");
+  });
+});
+
+describe("seriesGroup and figure aggregators", () => {
+  it("trims whitespace and treats blank series as standalone", () => {
+    expect(seriesGroup({ series: " Stormlight " })).toBe("Stormlight");
+    expect(seriesGroup({ series: "   " })).toBeUndefined();
+    expect(seriesGroup({ series: "" })).toBeUndefined();
+  });
+
+  it("averages defined figures and ignores undefined entries, preserving zero", () => {
+    const avg = averageFigure((x: { score?: number }) => x.score);
+    expect(avg([{ score: 8 }, { score: undefined }, { score: 10 }])).toBe(9);
+    expect(avg([{ score: 0 }, { score: 4 }])).toBe(2);
+    expect(avg([{ score: undefined }])).toBeUndefined();
+  });
+
+  it("sums defined figures and returns undefined when none are defined", () => {
+    const total = sumFigure((x: { pages?: number }) => x.pages);
+    expect(total([{ pages: 300 }, { pages: undefined }, { pages: 450 }])).toBe(750);
+    expect(total([{ pages: 0 }])).toBe(0);
+    expect(total([{ pages: undefined }])).toBeUndefined();
+  });
+});
+
+describe("finishedCardRuns (global Series mode)", () => {
+  interface SeriesEntry extends FinishedItem {
+    series: string;
+    genre: string;
+    score?: number;
+    pages?: number;
+  }
+
+  const work = (
+    name: string,
+    opts: {
+      series?: string;
+      franchise?: string;
+      genre?: string;
+      start?: [number, number];
+      end?: [number, number];
+      release?: number;
+      score?: number;
+      pages?: number;
+      artwork?: string;
+    } = {},
+  ): SeriesEntry => ({
+    name,
+    artwork: opts.artwork === undefined ? "a.jpg" : opts.artwork,
+    franchise: opts.franchise ?? "",
+    series: opts.series ?? "",
+    genre: opts.genre ?? "Fantasy",
+    startDate: opts.start ? YearMonthDay.get(opts.start[0], opts.start[1], 1) : undefined,
+    endDate: opts.end ? YearMonthDay.get(opts.end[0], opts.end[1], 1) : undefined,
+    releaseDate: opts.release !== undefined ? YearMonthDay.get(opts.release, 1, 1) : undefined,
+    score: opts.score,
+    pages: opts.pages,
+  });
+
+  const fold: FinishedFold<SeriesEntry> = {
+    labels: ["Books", "Series"],
+    of: seriesGroup,
+    scope: "series",
+  };
+
+  it("folds a multi-year series into one card placed strictly at when it was first met, fronted by the earliest entry met", () => {
+    const data = [
+      work("Book 3", { series: "Saga", start: [2024, 2], end: [2024, 4], release: 2020 }),
+      // Reader started mid-series in 2021 — Book 2 fronts the series and dates it to 2021.
+      work("Book 2", { series: "Saga", start: [2021, 5], end: [2021, 6], release: 2018 }),
+      work("Book 1", { series: "Saga", start: [2022, 1], end: [2022, 2], release: 2015 }),
+      work("Standalone", { start: [2023, 3], end: [2023, 4] }),
+    ];
+
+    const runs = finishedCardRuns(data, "When", [], undefined, false, fold);
+    expect(runs.map((r) => [r.label, r.items.map((c) => c.item.name)])).toEqual([
+      ["2023", ["Standalone"]],
+      ["2021", ["Book 2"]],
+    ]);
+    expect(runs[1].items[0].members.map((m) => m.name)).toEqual(["Book 2", "Book 1", "Book 3"]);
+  });
+
+  it("has no In progress bucket in Series mode, placing open series and open standalones under their first-met year", () => {
+    const data = [
+      work("Saga 1", { series: "Saga", start: [2020, 4], end: [2020, 5] }),
+      work("Saga 2 (open)", { series: "Saga", start: [2025, 1] }),
+      work("Solo (open)", { start: [2024, 6] }),
+      work("Undated", {}),
+    ];
+
+    const runs = finishedCardRuns(data, "When", [], undefined, false, fold);
+    expect(runs.map((r) => [r.label, r.items.map((c) => c.item.name)])).toEqual([
+      ["2024", ["Solo (open)"]],
+      ["2020", ["Saga 1"]],
+      ["No when", ["Undated"]],
+    ]);
+    // cardBucketFor agrees with finishedCardRuns for the scroll marker.
+    const bucket = cardBucketFor<SeriesEntry>("When", [], undefined, true);
+    expect(runs.flatMap((r) => r.items).map(bucket)).toEqual(["2024", "2020", null]);
+  });
+
+  it("aggregates figure sorts across folded series members (average Score, total Pages) for both order and buckets", () => {
+    const sorts: readonly FinishedExtraSort<SeriesEntry>[] = [
+      {
+        label: "Score",
+        value: (b) => b.score,
+        groupValue: averageFigure((b: SeriesEntry) => b.score),
+        bucket: (v) => String(Math.round(v)),
+      },
+      {
+        label: "Pages",
+        value: (b) => b.pages,
+        groupValue: sumFigure((b: SeriesEntry) => b.pages),
+        bucket: (p) => (p >= 1000 ? `${Math.floor(p / 1000)}k+` : `${Math.floor(p / 100) * 100}+`),
+      },
+    ];
+    const data = [
+      // Series A: avg score 8.5 (buckets to "9"), total pages 1200 (buckets to "1k+").
+      work("A1", { series: "Series A", start: [2020, 1], score: 7, pages: 500 }),
+      work("A2", { series: "Series A", start: [2021, 1], score: 10, pages: 700 }),
+      // Solo B: score 9 (beats 8.5), pages 800 (below 1200).
+      work("Solo B", { start: [2022, 1], score: 9, pages: 800 }),
+    ];
+
+    const byScore = finishedCardRuns(data, "Score", sorts, undefined, false, fold);
+    expect(byScore.map((r) => [r.label, r.items.map((c) => c.item.name)])).toEqual([["9", ["Solo B", "A1"]]]);
+
+    const byPages = finishedCardRuns(data, "Pages", sorts, undefined, false, fold);
+    expect(byPages.map((r) => [r.label, r.items.map((c) => c.item.name)])).toEqual([
+      ["1k+", ["A1"]],
+      ["800+", ["Solo B"]],
+    ]);
+
+    const pageBucket = cardBucketFor<SeriesEntry>("Pages", sorts, undefined, true);
+    expect(byPages.flatMap((r) => r.items).map(pageBucket)).toEqual(["1k+", "800+"]);
+  });
+
+  it("resolves word sorts from the fronting (earliest met) entry and sizes shelves by folded card count", () => {
+    const sorts: readonly FinishedExtraSort<SeriesEntry>[] = [{ label: "Genre", word: (b) => b.genre }];
+    const data = [
+      // One 3-book Fantasy series (1 folded card) vs two Sci-Fi standalones (2 folded cards).
+      work("F1", { series: "Epic", genre: "Fantasy", start: [2020, 1] }),
+      work("F2", { series: "Epic", genre: "Horror", start: [2021, 1] }),
+      work("F3", { series: "Epic", genre: "Horror", start: [2022, 1] }),
+      work("S1", { genre: "Sci-Fi", start: [2023, 1] }),
+      work("S2", { genre: "Sci-Fi", start: [2024, 1] }),
+    ];
+
+    const runs = finishedCardRuns(data, "Genre", sorts, undefined, false, fold);
+    expect(runs.map((r) => [r.label, r.items.map((c) => c.item.name)])).toEqual([
+      ["Sci-Fi", ["S2", "S1"]],
+      ["Fantasy", ["F1"]],
+    ]);
+  });
+
+  it("keeps Franchise shelves grouping related series together", () => {
+    const data = [
+      work("OT 1", { series: "Original", franchise: "Star Wars", start: [2015, 1], release: 1977 }),
+      work("OT 2", { series: "Original", franchise: "Star Wars", start: [2016, 1], release: 1980 }),
+      work("PT 1", { series: "Prequels", franchise: "Star Wars", start: [2017, 1], release: 1999 }),
+      work("Dune", { franchise: "Dune", start: [2021, 1], release: 2021 }),
+    ];
+
+    const shelves = finishedCardRuns(data, "Franchise", [], undefined, true, fold);
+    expect(shelves.map((r) => [r.label, r.items.map((c) => c.item.name)])).toEqual([
+      ["Dune", ["Dune"]],
+      ["Star Wars", ["OT 1", "PT 1"]],
+    ]);
   });
 });

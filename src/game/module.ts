@@ -12,8 +12,7 @@ import { gameEntry, gameKey, type Measure, type VideoGame } from "./types";
 const gameItems = (games: VideoGame[]): OmniItem[] =>
   games.map((game): OmniItem => ({
     medium: "game",
-    // The tuple the tab already keys a span by: a title on its own repeats across the platforms
-    // a game was played on and across a replay of it.
+    // Title, platform and release date (`gameKey`), separating ports and remakes.
     key: gameKey(game),
     name: game.name,
     closeDate: game.endDate,

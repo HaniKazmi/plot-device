@@ -1,8 +1,7 @@
 import type { CardStat, LedgerRow, PanelSubtitlePart } from "../common/Card";
 import {
-  buildSameMediumFranchise,
-  hasDistinctArt,
-  orderSeriesEntries,
+  buildDomainFallbackHierarchy,
+  buildSeriesDescriptor,
   seriesIdentifier,
   type CardEntryDescriptor,
   type CardFallbackHierarchy,
@@ -25,7 +24,6 @@ import {
   type Scheme,
 } from "../utils/types";
 import "../utils/arrayUtils";
-import "../utils/mapUtils";
 import { format } from "../utils/mathUtils";
 import { daysReading } from "./statsData";
 import { bookEntry, bookItemKey, formatToColour, roundHours, type Book } from "./types";
@@ -119,7 +117,7 @@ export const bookStats = (book: Book, today: YearMonthDay, scheme: Scheme): Card
 export const bookEntryDescriptor = (book: Book, today: YearMonthDay, epoch: YearMonthDay): CardEntryDescriptor => ({
   key: bookItemKey(book),
   subject: bookItemKey(book),
-  workKey: `${book.name}-${book.releaseDate}`,
+  workKey: bookItemKey(book),
   medium: "book",
   shape: "cover",
   franchise: book.franchise,
@@ -212,29 +210,18 @@ export const bookSeriesDescriptor = (
   books: readonly Book[],
   today: YearMonthDay,
   epoch: YearMonthDay,
-): CardSeriesDescriptor => {
-  const entries = orderSeriesEntries(books.map((b) => bookEntryDescriptor(b, today, epoch)));
-  const leadArtwork = entries.find((e) => e.artwork)?.artwork ?? "";
-  const sharedFranchise = books.every((b) => b.franchise === books[0].franchise) ? books[0].franchise : "";
-
-  return {
+): CardSeriesDescriptor =>
+  buildSeriesDescriptor({
     id: bookSeriesId(seriesName),
     medium: "book",
     shape: "cover",
-    franchise: sharedFranchise,
     title: seriesName,
-    kindLabel: "Series",
-    entriesHeading: "Series entries",
-    unitLabel: `${entries.length} ${entries.length === 1 ? "book" : "books"}`,
-    artwork: leadArtwork,
-    distinctArt: hasDistinctArt(entries),
-    entries,
-    subjectKeys: new Set(entries.map((e) => e.key)),
+    items: books,
+    toEntry: (b) => bookEntryDescriptor(b, today, epoch),
     epoch,
     stats: (scheme) => bookSeriesStats(books, scheme),
     rows: (scheme) => bookSeriesRows(books, scheme),
-  };
-};
+  });
 
 export const bookFallbackHierarchy = (
   book: Book,
@@ -243,29 +230,15 @@ export const bookFallbackHierarchy = (
   today: YearMonthDay,
   epoch: YearMonthDay,
   hoverCard: (b: Book) => ReactNode,
-): CardFallbackHierarchy => {
-  const combined = [...new Set([...own, ...seriesOwn])];
-  const bySeries = new Map<string, Book[]>();
-  for (const b of combined) {
-    if (b.series) bySeries.setIfAbsent(b.series, []).push(b);
-  }
-
-  const entry = bookEntryDescriptor(book, today, epoch);
-  const allSeries = [...bySeries.entries()]
-    .filter(([, group]) => group.length > 1)
-    .map(([name, group]) => bookSeriesDescriptor(name, group, today, epoch));
-  const series = entry.seriesId ? allSeries.find((s) => s.id === entry.seriesId) : undefined;
-  const franchiseSeries = allSeries.filter((s) => s.franchise === book.franchise);
-  const allEntries = own.map((b) => bookEntryDescriptor(b, today, epoch));
-  const franchise =
-    own.length > 1
-      ? buildSameMediumFranchise(book.franchise, allEntries, franchiseSeries, epoch, own.map((b) => b.hours).sum())
-      : undefined;
-
-  return {
-    entry,
-    series,
-    franchise,
-    stripEntries: own.length > 1 ? own.map((b) => bookEntry(b, today, () => hoverCard(b))) : undefined,
-  };
-};
+): CardFallbackHierarchy =>
+  buildDomainFallbackHierarchy({
+    item: book,
+    own,
+    seriesOwn,
+    seriesKey: (b) => b.series,
+    toEntry: (b) => bookEntryDescriptor(b, today, epoch),
+    toSeries: (name, group) => bookSeriesDescriptor(name, group, today, epoch),
+    toStripEntry: (b) => bookEntry(b, today, () => hoverCard(b)),
+    hoursOf: (b) => b.hours,
+    epoch,
+  });

@@ -15,8 +15,9 @@ import { MOVIE_SECTIONS, movieSections } from "./sections";
 import { buildMovieSiblingIndex, FranchiseContext } from "./franchiseContext";
 import type { FilterState } from "./filterUtils";
 import {
-  franchiseGroup,
+  averageFigure,
   genreShelf,
+  seriesGroup,
   wallPopulation,
   type FinishedExtraSort,
   type FinishedFold,
@@ -31,21 +32,25 @@ import { useScheme } from "../common/useScheme";
 const movieShelves = (scheme: Scheme): readonly FinishedExtraSort<Movie>[] => [
   genreShelf(scheme),
   { label: "Where watched", word: (movie) => movie.venue, colour: (label) => venueToColour(label, scheme) },
-  { label: "Score", value: (movie) => movie.score },
+  {
+    label: "Score",
+    value: (movie) => movie.score,
+    groupValue: averageFigure((movie: Movie) => movie.score),
+    bucket: (score) => String(Math.round(score)),
+  },
 ];
 
 /** What the wall's card borders speak, and the key beneath its header names. */
 const MOVIE_BORDER = { key: "genre", valueOf: (film: Movie) => film.genre };
 
 /**
- * A franchise as one card: Marvel stands once on a shelf rather than as forty-four banners. The
- * franchise column and not the series one, which the sheet leaves blank on every film; a film
- * standing alone names itself there and keeps a card of its own.
+ * A series as one card, fronted by the earliest film watched in it and dated to when the series
+ * was first met. A standalone film with a blank series cell keeps a card of its own.
  */
 const MOVIE_UNIT: FinishedFold<Movie> = {
-  labels: ["Films", "Franchises"],
-  of: franchiseGroup,
-  scope: "franchise",
+  labels: ["Films", "Series"],
+  of: seriesGroup,
+  scope: "series",
 };
 
 const SuspenseBlock = ({

@@ -15,6 +15,7 @@ import {
   posterGroup,
   rankedTops,
   selfPublished,
+  sharedWorkPosters,
 } from "../../src/omnibus/franchiseData";
 import { book } from "../fixtures/books";
 import { videoGame } from "../fixtures/gameRows";
@@ -195,20 +196,31 @@ describe("franchiseShelves", () => {
     ]);
   });
 
-  it("folds seasons sharing a show poster under posterGroup while keeping custom-artwork seasons apart", () => {
+  it("folds seasons sharing a show poster under posterGroup while keeping custom-artwork seasons and remakes apart", () => {
     const items = toOmniItems(
       library({
-        show: showSeasons(
-          { name: "Andor", franchise: "Star Wars", artwork: "andor.jpg" },
-          { s: 1 },
-          { s: 2 },
-          { s: 3, artwork: "andor-s3.jpg" },
-        ),
+        show: [
+          ...showSeasons(
+            { name: "Andor", franchise: "Star Wars", artwork: "andor.jpg" },
+            { s: 1 },
+            { s: 2 },
+            { s: 3, artwork: "andor-s3.jpg" },
+          ),
+          ...showSeasons({ name: "Andor", showId: "Andor#2", franchise: "Star Wars", artwork: "andor.jpg" }, { s: 1 }),
+        ],
       }),
     );
 
     expect(posterGroup(items[0])).toBe(posterGroup(items[1]));
     expect(posterGroup(items[2])).not.toBe(posterGroup(items[0]));
+    expect(posterGroup(items[3])).not.toBe(posterGroup(items[0]));
+
+    // Only shared-poster seasons (S1 & S2 on "andor.jpg") land in sharedWorkPosters; unique-poster
+    // S3 and the 1-season remake stay clean without season badges.
+    const shared = sharedWorkPosters(items);
+    expect(shared.has(posterGroup(items[0])!)).toBe(true);
+    expect(shared.has(posterGroup(items[2])!)).toBe(false);
+    expect(shared.has(posterGroup(items[3])!)).toBe(false);
   });
 });
 

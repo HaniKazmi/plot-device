@@ -17,8 +17,8 @@ import { PageRail } from "../app/PageRail";
 import { GAME_SECTIONS, gameSections } from "./sections";
 import { currentlyPlaying } from "./statsData";
 import {
-  franchiseGroup,
   genreShelf,
+  seriesGroup,
   wallPopulation,
   type FinishedExtraSort,
   type FinishedFold,
@@ -28,14 +28,13 @@ import {
 const VG_BORDER = { key: "company", valueOf: (game: VideoGame) => game.company };
 
 /**
- * A franchise as one card: Final Fantasy stands once on a shelf rather than as eighteen banners.
- * The franchise column rather than the series one, which is what the tab's own strips and filters
- * group a game by; a standalone game names itself there and stays a card of its own.
+ * A series as one card, fronted by the earliest game met in it and dated to when the series was
+ * first met. A standalone game with a blank series cell stays a card of its own.
  */
 const GAME_UNIT: FinishedFold<VideoGame> = {
-  labels: ["Games", "Franchises"],
-  of: franchiseGroup,
-  scope: "franchise",
+  labels: ["Games", "Series"],
+  of: seriesGroup,
+  scope: "series",
 };
 
 /**

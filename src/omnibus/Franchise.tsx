@@ -24,15 +24,14 @@ const Franchise = () => {
     void loadPage().catch(() => {});
   }, []);
   const { name } = useParams();
-  const { whole: library, items, error } = useLibrary();
+  const { items, error } = useLibrary();
 
   return (
     <>
-      {library && items && name && (
+      {items && name && (
         <Suspense>
           <FranchisePage
             franchise={name}
-            library={library}
             items={items}
           />
         </Suspense>

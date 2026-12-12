@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { YearMonthDay } from "../../src/common/date";
-import { bucketGroups, cardRuns, finishedItems, foldLabel, IN_PROGRESS } from "../../src/common/finishedData";
+import { bucketGroups, finishedCardRuns, finishedItems, foldLabel, IN_PROGRESS } from "../../src/common/finishedData";
 import {
   asWork,
   formatSeasonPill,
@@ -19,12 +19,12 @@ import { networkToColour } from "../../src/show/types";
 import { season, showSeasons } from "../fixtures/shows";
 
 describe("spanKey & seasonKey", () => {
-  it("keys a season by show, season number, and start date so neither sibling shows nor rewatches collide", () => {
+  it("keys a season by show id and season number so sibling shows and seasons never collide", () => {
     expect(spanKey(season({ name: "Andor" }))).not.toBe(spanKey(season({ name: "Rogue One" })));
 
-    const first = season({ name: "Andor", s: 1, startDate: YearMonthDay.get(2022, 9, 21) });
-    const rewatch = season({ name: "Andor", s: 1, startDate: YearMonthDay.get(2025, 4, 1) });
-    expect(seasonKey(first)).not.toBe(seasonKey(rewatch));
+    const s1 = season({ name: "Andor", s: 1 });
+    const s2 = season({ name: "Andor", s: 2 });
+    expect(seasonKey(s1)).not.toBe(seasonKey(s2));
   });
 });
 
@@ -142,23 +142,40 @@ describe("SHOW_UNIT folding", () => {
     showSeasons(
       { name: "Andor", artwork: "andor.jpg" },
       { s: 1, startDate: YearMonthDay.get(2022, 9, 21), endDate: YearMonthDay.get(2022, 11, 23) },
-      { s: 2, startDate: YearMonthDay.get(2022, 12, 1), endDate: YearMonthDay.get(2022, 12, 20) },
+      { s: 2, startDate: YearMonthDay.get(2024, 12, 1), endDate: YearMonthDay.get(2024, 12, 20) },
       {
         s: 3,
-        startDate: YearMonthDay.get(2022, 12, 21),
-        endDate: YearMonthDay.get(2022, 12, 28),
+        startDate: YearMonthDay.get(2025, 1, 21),
+        endDate: undefined,
         artwork: "andor-s3.jpg",
       },
     );
 
-  it("folds seasons of the same show sharing one poster, keeping custom-artwork seasons separate", () => {
-    const wall = finishedItems(seasons(), "When");
-    const runs = cardRuns(bucketGroups(wall, "When"), SHOW_UNIT.of);
+  it("folds all seasons of a show into one card at when it was first met, even with custom season posters or open seasons", () => {
+    const runs = finishedCardRuns(seasons(), "When", [], undefined, false, SHOW_UNIT);
 
     expect(runs).toHaveLength(1);
-    // S3 has custom artwork so it stands alone; S2 and S1 share "andor.jpg" and fold into one card.
-    expect(runs[0].items.map((card) => card.members.map((s) => s.s))).toEqual([[3], [2, 1]]);
-    expect(foldLabel(SHOW_UNIT, runs[0].items[1].item)).toBe("Andor");
+    expect(runs[0].label).toBe("2022");
+    expect(runs[0].items).toHaveLength(1);
+    expect(runs[0].items[0].members.map((s) => s.s)).toEqual([1, 2, 3]);
+    expect(foldLabel(SHOW_UNIT, runs[0].items[0].item)).toBe("Andor");
+    expect(SHOW_UNIT.hasDedicatedArtwork?.(runs[0].items[0].item)).toBe(true);
+    expect(SHOW_UNIT.workOf?.(runs[0].items[0].item).artwork).toBe("andor.jpg");
+  });
+
+  it("marks shows without show-level artwork as lacking dedicated artwork so the card draws an inline caption", () => {
+    const seasonOnly = showSeasons(
+      { name: "Anthology", artwork: "" },
+      { s: 1, startDate: YearMonthDay.get(2021, 1, 1), endDate: YearMonthDay.get(2021, 2, 1), artwork: "s1.jpg" },
+      { s: 2, startDate: YearMonthDay.get(2023, 1, 1), endDate: YearMonthDay.get(2023, 2, 1), artwork: "s2.jpg" },
+    );
+
+    const runs = finishedCardRuns(seasonOnly, "When", [], undefined, false, SHOW_UNIT);
+    expect(runs).toHaveLength(1);
+    expect(runs[0].label).toBe("2021");
+    expect(runs[0].items[0].item.artwork).toBe("s1.jpg");
+    expect(SHOW_UNIT.hasDedicatedArtwork?.(runs[0].items[0].item)).toBe(false);
+    expect(SHOW_UNIT.workOf?.(runs[0].items[0].item).artwork).toBe("s1.jpg");
   });
 
   it("defaults to folded Shows opening at the series scope", () => {
@@ -167,7 +184,7 @@ describe("SHOW_UNIT folding", () => {
     expect(SHOW_UNIT.scope).toBe("series");
   });
 
-  it("dates each season on its own, shelving an open season under In progress", () => {
+  it("dates each season on its own in Seasons mode, shelving an open season under In progress", () => {
     const two = showSeasons(
       { name: "Andor", artwork: "andor.jpg" },
       { s: 1, startDate: YearMonthDay.get(2022, 9, 21), endDate: YearMonthDay.get(2022, 11, 23) },

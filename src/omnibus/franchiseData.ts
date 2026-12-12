@@ -1,11 +1,11 @@
-import { latestOf, type YearMonthDay } from "../common/date";
+import type { YearMonthDay } from "../common/date";
 import { franchiseIndex } from "../common/franchiseIndex";
 import { spansMedia, type CreditRole, type OmniItem } from "../common/medium";
 import type { TopGroup } from "../common/statsData";
 import { byStart, franchiseSummaryRows, franchiseYears, startOf } from "../app/cardHierarchyData";
 import { galleryStripOrder, galleryValue, workOf, worksIn, type ShelfItem } from "../app/galleryData";
 import { measureOf } from "../app/library";
-import { omniArtwork } from "../app/media";
+import { moduleOf, omniArtwork } from "../app/media";
 import type { Measure } from "../app/types";
 import { mediumToLabel, MEDIA, type Medium } from "../utils/types";
 import { lineOf } from "./timelineData";
@@ -138,6 +138,8 @@ export interface FranchiseShelf {
   name: string;
   /** The medium a shelf belongs to, where it belongs to one — every series does, a year does not. */
   medium?: Medium;
+  /** True when this shelf represents a multi-entry series (clickable to open its series card). */
+  isSeries?: boolean;
   items: ShelfItem[];
 }
 
@@ -146,42 +148,36 @@ export const SHELVINGS = ["series", "medium", "year"] as const;
 export type Shelving = (typeof SHELVINGS)[number];
 
 /**
- * The franchise's entries, collapsing repeated meetings of the exact same entry (movie rewatches,
- * book rereads) while keeping distinct numbered entries of one work apart (a show's seasons) so a
- * show forms a series shelf just as a book series or film series does.
+ * The franchise's entries as shelf items, carrying each entry's latest activity date (`metDate`) so
+ * a show's seasons form a series shelf just as a book series or film series does.
  */
-const libraryEntries = (items: OmniItem[], today: YearMonthDay): ShelfItem[] => {
-  const byEntry = new Map<unknown, Map<number | undefined, OmniItem[]>>();
-  for (const item of items) {
-    byEntry
-      .setIfAbsent(workOf(item), new Map<number | undefined, OmniItem[]>())
-      .setIfAbsent(item.seriesNumber, [])
-      .push(item);
-  }
-
-  return [...byEntry.values()].flatMap((numbered) =>
-    [...numbered.values()].map((entries) => {
-      const top = entries.reduce((best, item) => (item.hours > best.hours ? item : best));
-      return {
-        ...top,
-        hours: entries.sum("hours"),
-        metDate: latestOf(entries, (entry) => entry.closeDate ?? today),
-        closeDate: entries.some((entry) => !entry.closeDate)
-          ? undefined
-          : latestOf(entries, (entry) => entry.closeDate!),
-      };
-    }),
-  );
-};
+const libraryEntries = (items: OmniItem[], today: YearMonthDay): ShelfItem[] =>
+  items.map((item): ShelfItem => ({ ...item, metDate: item.closeDate ?? today }));
 
 /**
  * Grouping key for folding entries of the same work that share the exact same poster (e.g. seasons
  * of one show wearing the show's poster) on Medium and Year shelves, while keeping custom-artwork
- * seasons separate.
+ * seasons and remakes with distinct work ids separate.
  */
 export const posterGroup = (item: OmniItem): string | undefined => {
+  const work = workOf(item);
   const art = omniArtwork(item);
-  return art ? `${item.medium}\0${item.name}\0${art}` : undefined;
+  return typeof work === "string" && art ? `${item.medium}\0${work}\0${art}` : undefined;
+};
+
+/**
+ * Poster keys (`posterGroup`) worn by two or more distinct entries of a multi-entry work (such as
+ * seasons sharing a show's poster). Used on unfolded franchise shelves so shared-poster seasons
+ * carry an `S#` disambiguation badge while seasons with unique custom posters stay clean.
+ */
+export const sharedWorkPosters = (items: readonly OmniItem[]): ReadonlySet<string> => {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    if (!moduleOf(item).workScope) continue;
+    const key = posterGroup(item);
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([key]) => key));
 };
 
 /**
@@ -204,6 +200,7 @@ const linesOf = (works: ShelfItem[]): FranchiseShelf[] => {
       key,
       name: members[0].series,
       medium: members[0].medium,
+      isSeries: true,
       items: members.toSorted((a, b) => (a.seriesNumber ?? Infinity) - (b.seriesNumber ?? Infinity)),
     }));
 };

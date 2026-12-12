@@ -1,5 +1,9 @@
 import { namesTheSameThing } from "../utils/stringUtils";
 import type { LedgerRow } from "./Card";
+import { ledgerParts } from "./ledgerRow";
+
+/** Ledger category key for a medium's own series row, zoomed in place inside an open card (`SeriesLink`). */
+export const SERIES_KEY = "series";
 
 /**
  * The shape every medium that numbers its runs carries: Games, Movies and Books each write a
@@ -29,13 +33,17 @@ const numbered = (series: string, seriesNumber: number) => `#${seriesNumber} · 
 
 /**
  * The ledger row placing an item in its series: "#3 · Revelation Space", or the series alone where
- * the sheet did not number it. Absent for a standalone.
+ * the sheet did not number it. The series name carries `SERIES_KEY` so inside an open card it zooms
+ * straight to the series overview in place when the series holds `2+` entries. Absent for a standalone.
  */
 export const seriesRow = (item: InSeries): LedgerRow | undefined =>
   item.series
     ? {
         label: "Series",
-        value: item.seriesNumber !== undefined ? numbered(item.series, item.seriesNumber) : item.series,
+        ...ledgerParts([
+          item.seriesNumber !== undefined ? { text: `#${item.seriesNumber}` } : undefined,
+          { text: item.series, category: SERIES_KEY },
+        ]),
       }
     : undefined;
 
