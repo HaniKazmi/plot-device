@@ -1,0 +1,2 @@
+import{qa as e,wa as t}from"./index-CvaG-0mI.js";var n=e(),r=t((0,n.jsx)(`path`,{d:`M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z`}),`ChevronLeft`);export{r as t};
+//# sourceMappingURL=ChevronLeft-DUGxm03N.js.map
