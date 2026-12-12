@@ -90,8 +90,7 @@ const BookTimeline = ({
   const inScope = (book: Book) => scope.every((holds) => holds(book));
 
   // The rows the page's filters left, held by identity: `data` is `library` filtered, so the rows
-  // in it are the very objects the spans were grouped from. A key would have to tell two rows
-  // sharing a title and a start date apart, which `bookKey` cannot.
+  // in it are the very objects the spans were grouped from.
   const shown = new Set(data);
 
   // A bar read alongside the rest (`readAlongside`) stands beneath them on Across. Packed among them

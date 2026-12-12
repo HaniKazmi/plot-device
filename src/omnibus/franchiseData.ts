@@ -160,6 +160,7 @@ const libraryEntries = (items: OmniItem[], today: YearMonthDay): ShelfItem[] =>
  * seasons and remakes with distinct work ids separate.
  */
 export const posterGroup = (item: OmniItem): string | undefined => {
+  if (!moduleOf(item).workScope) return undefined;
   const work = workOf(item);
   const art = omniArtwork(item);
   return typeof work === "string" && art ? `${item.medium}\0${work}\0${art}` : undefined;

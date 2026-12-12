@@ -30,10 +30,10 @@ export interface OmniItem {
    * What identifies this item among the union, for a React key and for a card's own name.
    *
    * Built from the tuple its own domain already treats as unique — a game's title, platform and
-   * start; a show's name and season number; a film's title and watch date — because no field the
-   * union shares is one. Every season of a show carries its show's name, a film watched twice is
-   * two rows with one title, and two copies of one game on two platforms can close on one day, so
-   * medium, name and close together are not one either.
+   * release date; a show's id and season number; a film's or book's title and release date —
+   * because no field the union shares is one. Every season of a show carries its show's name, a
+   * remake shares its original's title, and two ports of one game on two platforms can share a
+   * release year, so medium, name and close together are not one either.
    */
   key: string;
   /** A season answers with its show's name; which season it is stays on `source`. */

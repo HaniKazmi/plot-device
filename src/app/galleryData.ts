@@ -187,7 +187,7 @@ export const shelfItemOpenLabel = (item: ShelfItem): string | undefined =>
  * (or an explicit `front` override), summed hours, `metDate` as the latest activity date, and
  * `closeDate` withheld while any member is still open.
  */
-export const collapseShelfEntries = (
+const collapseEntries = (
   entries: OmniItem[],
   today: YearMonthDay,
   front: OmniItem = galleryTop(entries),
@@ -241,7 +241,7 @@ export const galleryWorks = (items: OmniItem[], category: GalleryCategory, today
         const folded = entries.some((entry) => entry.seriesNumber !== entries[0].seriesNumber);
         const hasCustomEntryPoster = omniArtwork(top) !== omniArtwork(omniWork(top));
         const posterEntry = !folded && (workHasMultiplePosters || hasCustomEntryPoster);
-        return collapseShelfEntries(entries, today, top, posterEntry);
+        return collapseEntries(entries, today, top, posterEntry);
       });
     }),
   );
@@ -254,7 +254,7 @@ export const galleryWorks = (items: OmniItem[], category: GalleryCategory, today
 export const galleryWholeWorks = (items: OmniItem[], today: YearMonthDay): ShelfItem[] => {
   const works = new Map<unknown, OmniItem[]>();
   for (const item of items) works.setIfAbsent(workOf(item), []).push(item);
-  return [...works.values()].map((entries) => collapseShelfEntries(entries, today, omniWork(galleryTop(entries))));
+  return [...works.values()].map((entries) => collapseEntries(entries, today, omniWork(galleryTop(entries))));
 };
 
 /**

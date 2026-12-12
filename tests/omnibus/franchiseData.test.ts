@@ -174,7 +174,10 @@ describe("franchiseShelves", () => {
     const shelves = franchiseShelves(own(), "series", TODAY);
 
     expect(shelves.map((shelf) => shelf.name)).toEqual(["Witcher", "The Witcher", "Witcher", "Standalone"]);
+    expect(shelves.map((shelf) => Boolean(shelf.isSeries))).toEqual([true, true, true, false]);
     expect(shelves.at(-1)!.items.map((item) => item.name)).toEqual(["Nightmare of the Wolf"]);
+    expect(franchiseShelves(own(), "medium", TODAY).every((shelf) => !shelf.isSeries)).toBe(true);
+    expect(franchiseShelves(own(), "year", TODAY).every((shelf) => !shelf.isSeries)).toBe(true);
   });
 
   it("shelves by medium in the app's own medium order", () => {

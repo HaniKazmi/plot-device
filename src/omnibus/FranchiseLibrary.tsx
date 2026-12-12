@@ -1,5 +1,5 @@
 import { Collections, PhotoLibrary } from "@mui/icons-material";
-import { Box, Card, CardContent, Link, Stack, Typography } from "@mui/material";
+import { Box, Card, CardContent, Link, Stack, Typography, type Theme } from "@mui/material";
 import { useState } from "react";
 import { byDate, cardsOf, type FinishedCard, type FinishedDensity, type FinishedLayout } from "../common/finishedData";
 import { CURRENT_PLAINDATE } from "../common/date";
@@ -13,7 +13,7 @@ import type { MediaBand } from "../common/Card";
 import type { OmniItem } from "../common/medium";
 import { all, stated } from "../common/population";
 import { segments } from "../common/segments";
-import { MUTED_FIGURE_SX } from "../common/typography";
+import { focusRingSx, MUTED_FIGURE_SX } from "../common/typography";
 import { useScheme } from "../common/useScheme";
 import { format } from "../utils/mathUtils";
 import OmniCardMediaImage from "../app/CardMediaImage";
@@ -80,13 +80,19 @@ const shelfFacts = (shelf: FranchiseShelf) => {
 };
 
 /** Inline look for a clickable series shelf heading, matching `FranchiseLink` across the app. */
-const SERIES_HEADING_LINK_SX = {
+const seriesHeadingLinkSx = (theme: Theme) => ({
+  display: "block",
+  maxWidth: "100%",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
   font: "inherit",
   textAlign: "inherit",
   verticalAlign: "baseline",
   textDecorationColor: "color-mix(in srgb, currentColor 35%, transparent)",
+  ...focusRingSx(theme, -2),
   "@media (hover: hover)": { "&:hover": { textDecorationColor: "currentColor" } },
-} as const;
+});
 
 /** Fixed 1×1 host for opening a series card dialog directly without drawing a visible thumbnail. */
 const HIDDEN_DIALOG_HOST_SX = {
@@ -108,8 +114,10 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
   // The shelf by key rather than as it stood when pressed, so changes to order and shelving reach
   // the dialog while it is open.
   const [openedShelfKey, setOpenedShelfKey] = useState<string | null>(null);
-  // Lead item for a clicked series shelf heading, opened directly at its `"series"` card scope.
-  const [openedSeriesItem, setOpenedSeriesItem] = useState<OmniItem | null>(null);
+  // Lead item + monotonic counter for a clicked series shelf heading, so re-clicking the same
+  // series during the exit transition still remounts cleanly.
+  const [openedSeries, setOpenedSeries] = useState<{ item: OmniItem; seq: number } | null>(null);
+  const openSeries = (item: OmniItem) => setOpenedSeries((prev) => ({ item, seq: (prev?.seq ?? 0) + 1 }));
   // Shelved apart from ordered, so changing the order rearranges the shelves without building them again.
   const shelved = franchiseShelves(items, shelving, CURRENT_PLAINDATE);
   const foldPosters = shelving !== "series";
@@ -183,7 +191,7 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
                 height={height}
                 sharedPosters={sharedPosters}
                 onOpen={() => setOpenedShelfKey(shelf.key)}
-                onOpenSeries={setOpenedSeriesItem}
+                onOpenSeries={openSeries}
               />
             ))}
           </Stack>
@@ -201,18 +209,19 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
           MediaComponent={OmniCardMediaImage}
         />
       )}
-      {openedSeriesItem && (
+      {openedSeries && (
         <Box
           aria-hidden
+          inert
           sx={HIDDEN_DIALOG_HOST_SX}
         >
           <OmniCardMediaImage
-            key={`series:${openedSeriesItem.key}`}
-            item={openedSeriesItem}
+            key={`series:${openedSeries.seq}:${openedSeries.item.key}`}
+            item={openedSeries.item}
             initialScope="series"
             extractColour
             openOnMount
-            onDetailClosed={() => setOpenedSeriesItem(null)}
+            onDetailClosed={() => setOpenedSeries((current) => (current?.seq === openedSeries.seq ? null : current))}
           />
         </Box>
       )}
@@ -266,25 +275,30 @@ const Shelf = ({
             scheme={scheme}
           />
         )}
-        <Typography
-          variant="subtitle2"
-          noWrap
-        >
-          {shelf.isSeries && lead ? (
+        {shelf.isSeries && lead ? (
+          <Typography
+            variant="subtitle2"
+            sx={{ minWidth: 0 }}
+          >
             <Link
               component="button"
               type="button"
               color="inherit"
               underline="always"
               onClick={() => onOpenSeries(lead)}
-              sx={SERIES_HEADING_LINK_SX}
+              sx={seriesHeadingLinkSx}
             >
               {shelf.name}
             </Link>
-          ) : (
-            shelf.name
-          )}
-        </Typography>
+          </Typography>
+        ) : (
+          <Typography
+            variant="subtitle2"
+            noWrap
+          >
+            {shelf.name}
+          </Typography>
+        )}
         <Typography
           variant="body2"
           sx={{ ...MUTED_FIGURE_SX, flexGrow: 1 }}

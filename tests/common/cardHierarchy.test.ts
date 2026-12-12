@@ -21,7 +21,7 @@ import {
   standaloneGroupId,
   stepCardZoom,
   tileArtworkRows,
-  zoomCardVertically,
+  zoomCardOut,
   type CardEntryDescriptor,
   type CardFranchiseDescriptor,
   type CardSeriesDescriptor,
@@ -947,7 +947,7 @@ describe("tileArtworkRows", () => {
   });
 });
 
-describe("zoomCardVertically", () => {
+describe("zoomCardOut", () => {
   const s1 = makeEntry({
     key: "andor-s1",
     franchise: "Star Wars",
@@ -973,92 +973,61 @@ describe("zoomCardVertically", () => {
     start: day(2016, 12, 16),
     end: day(2016, 12, 16),
   });
+  const solo = makeEntry({
+    key: "solo",
+    franchise: "Star Wars",
+    medium: "movie",
+    start: day(2018, 5, 25),
+    end: day(2018, 5, 25),
+  });
   const andor = makeSeries("show:Andor", "Andor", [s1, s2], "show");
-  const starWars = makeFranchise("Star Wars", [rogue, s1, s2], [andor]);
+  const starWars = makeFranchise("Star Wars", [rogue, solo, s1, s2], [andor]);
 
   it("zooms out from entry -> series -> franchise and stops at the top", () => {
-    expect(zoomCardVertically({ scope: "entry", entryKey: "andor-s2" }, starWars, andor, s2, "all", "out")).toEqual({
+    expect(zoomCardOut({ scope: "entry", entryKey: "andor-s2" }, starWars, andor, s2)).toEqual({
       scope: "series",
       seriesId: "show:Andor",
       entryKey: "andor-s2",
     });
-    expect(
-      zoomCardVertically(
-        { scope: "series", seriesId: "show:Andor", entryKey: "andor-s2" },
-        starWars,
-        andor,
-        s2,
-        "all",
-        "out",
-      ),
-    ).toEqual({
-      scope: "franchise",
-      entryKey: "andor-s2",
-    });
-    expect(
-      zoomCardVertically({ scope: "franchise", entryKey: "andor-s2" }, starWars, andor, s2, "all", "out"),
-    ).toBeUndefined();
-  });
-
-  it("zooms in from franchise -> series -> entry and preserves the remembered entry", () => {
-    expect(zoomCardVertically({ scope: "franchise", entryKey: "andor-s2" }, starWars, andor, s2, "all", "in")).toEqual({
-      scope: "series",
-      seriesId: "show:Andor",
-      entryKey: "andor-s2",
-    });
-    expect(
-      zoomCardVertically(
-        { scope: "series", seriesId: "show:Andor", entryKey: "andor-s2" },
-        starWars,
-        andor,
-        s2,
-        "all",
-        "in",
-      ),
-    ).toEqual({
-      scope: "entry",
-      entryKey: "andor-s2",
-    });
-    expect(
-      zoomCardVertically({ scope: "entry", entryKey: "andor-s2" }, starWars, andor, s2, "all", "in"),
-    ).toBeUndefined();
-  });
-
-  it("skips series for standalone entries inside a franchise and honours medium filters when zooming in", () => {
-    expect(zoomCardVertically({ scope: "entry", entryKey: "rogue" }, starWars, undefined, rogue, "all", "out")).toEqual(
+    expect(zoomCardOut({ scope: "series", seriesId: "show:Andor", entryKey: "andor-s2" }, starWars, andor, s2)).toEqual(
       {
         scope: "franchise",
-        entryKey: "rogue",
+        entryKey: "andor-s2",
       },
     );
-    expect(
-      zoomCardVertically({ scope: "franchise", entryKey: "rogue" }, starWars, undefined, rogue, "all", "in"),
-    ).toEqual({
-      scope: "entry",
+    expect(zoomCardOut({ scope: "franchise", entryKey: "andor-s2" }, starWars, andor, s2)).toBeUndefined();
+  });
+
+  it("skips series for standalone entries inside a franchise and honours viaSeriesId standalone groups", () => {
+    expect(zoomCardOut({ scope: "entry", entryKey: "rogue" }, starWars, undefined, rogue)).toEqual({
+      scope: "franchise",
       entryKey: "rogue",
     });
-    // Filtering the franchise to Shows zooms down into Andor rather than the hidden movie.
+
+    const otherMovies = findFranchiseSeries(starWars, standaloneGroupId("Star Wars", "movie"))!;
     expect(
-      zoomCardVertically({ scope: "franchise", entryKey: "rogue" }, starWars, undefined, rogue, "show", "in"),
+      zoomCardOut({ scope: "entry", entryKey: "rogue", viaSeriesId: otherMovies.id }, starWars, otherMovies, rogue),
     ).toEqual({
       scope: "series",
-      seriesId: "show:Andor",
-      entryKey: "andor-s1",
+      seriesId: otherMovies.id,
+      entryKey: "rogue",
+    });
+    expect(
+      zoomCardOut({ scope: "series", seriesId: otherMovies.id, entryKey: "rogue" }, starWars, otherMovies, rogue),
+    ).toEqual({
+      scope: "franchise",
+      entryKey: "rogue",
     });
   });
 
-  it("stops at series when franchise.singleSeriesOnly collapses Franchise and Series", () => {
+  it("stops at series for singleSeriesOnly franchises and returns undefined for a standalone single work", () => {
     const soloShow = makeFranchise("Andor", [s1, s2], [andor]);
     expect(soloShow.singleSeriesOnly).toBe(true);
     expect(
-      zoomCardVertically(
-        { scope: "series", seriesId: "show:Andor", entryKey: "andor-s1" },
-        soloShow,
-        andor,
-        s1,
-        "all",
-        "out",
-      ),
+      zoomCardOut({ scope: "series", seriesId: "show:Andor", entryKey: "andor-s1" }, soloShow, andor, s1),
     ).toBeUndefined();
+
+    const oneWork = makeFranchise("Arrival", [rogue], []);
+    expect(zoomCardOut({ scope: "entry", entryKey: "rogue" }, oneWork, undefined, rogue)).toBeUndefined();
   });
 });
