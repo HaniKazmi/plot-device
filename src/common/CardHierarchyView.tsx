@@ -170,6 +170,7 @@ const zoomBodyWrapSx = (palette: Palette) => (theme: Theme) => ({
 
 const heroStageSx = (palette: Palette, framedPortrait: boolean) => (theme: Theme) => ({
   position: "relative",
+  width: "100%",
   flexShrink: 0,
   display: "flex",
   alignItems: "center",
@@ -994,7 +995,7 @@ const ZoomableCardBody = ({
         ? nextTarget
         : event.key === "ArrowLeft"
           ? prevTarget
-          : event.key === "ArrowUp"
+          : event.key === "ArrowUp" || event.key === "Backspace"
             ? zoomOutTarget
             : event.key === "ArrowDown"
               ? zoomInTarget
@@ -1024,14 +1025,19 @@ const ZoomableCardBody = ({
       >
         {effectiveZoom.scope === "franchise" && activeFranchise ? (
           franchiseStageTiles.length === 0 ? (
-            <Box sx={heroStageSx(dialogPalette, false)}>
+            <ButtonBase
+              aria-label="Close"
+              onClick={dialogProps.onClose}
+              sx={heroStageSx(dialogPalette, false)}
+            >
               <ArtworkStandIn
                 alt={activeFranchise.franchise}
                 palette={dialogPalette}
                 size="dialog"
+                component="span"
                 sx={STAGE_STANDIN_SX}
               />
-            </Box>
+            </ButtonBase>
           ) : (
             <TiledArtworkStage
               tiles={franchiseStageTiles}
@@ -1042,6 +1048,7 @@ const ZoomableCardBody = ({
               onSampleImageLoad={sampleTileColour}
               onImageError={markFailed}
               onSelect={changeZoom}
+              onDismiss={dialogProps.onClose}
             />
           )
         ) : effectiveZoom.scope === "series" && activeSeries && activeSeries.distinctArt ? (
@@ -1060,14 +1067,20 @@ const ZoomableCardBody = ({
             onSampleImageLoad={sampleTileColour}
             onImageError={markFailed}
             onSelect={changeZoom}
+            onDismiss={dialogProps.onClose}
           />
         ) : (
-          <Box sx={heroStageSx(dialogPalette, framedPortrait)}>
+          <ButtonBase
+            aria-label="Close"
+            onClick={dialogProps.onClose}
+            sx={heroStageSx(dialogPalette, framedPortrait)}
+          >
             {heroMissing ? (
               <ArtworkStandIn
                 alt={heroAlt}
                 palette={dialogPalette}
                 size="dialog"
+                component="span"
                 sx={STAGE_STANDIN_SX}
               />
             ) : (
@@ -1082,7 +1095,7 @@ const ZoomableCardBody = ({
                 onError={() => markFailed(heroSrc)}
               />
             )}
-          </Box>
+          </ButtonBase>
         )}
 
         <Box sx={zoomBarSx(dialogPalette, Boolean(franchiseStage?.canCollapse && activeFranchise))}>
@@ -1326,6 +1339,7 @@ const TiledArtworkStage = ({
   onSampleImageLoad,
   onImageError,
   onSelect,
+  onDismiss,
 }: {
   tiles: readonly StageArtworkTile[];
   layout?: TiledArtworkLayout<StageArtworkTile>;
@@ -1335,6 +1349,7 @@ const TiledArtworkStage = ({
   onSampleImageLoad: (event: SyntheticEvent<HTMLImageElement>, src: string) => void;
   onImageError: (src: string) => void;
   onSelect: (next: CardZoomState) => void;
+  onDismiss: () => void;
 }) => {
   const layout = precomputedLayout ?? tileArtworkRows(tiles);
   const rowCount = layout.rows.length;
@@ -1346,7 +1361,12 @@ const TiledArtworkStage = ({
   const backMedia2Sx = stackedBackMediaSx(2);
 
   return (
-    <Box sx={tiledStageOuterSx(palette, layout.padSpacing)}>
+    <Box
+      onClick={(event) => {
+        if (!(event.target instanceof Element) || !event.target.closest("button")) onDismiss();
+      }}
+      sx={tiledStageOuterSx(palette, layout.padSpacing)}
+    >
       <Box sx={tiledStageInnerSx(layout)}>
         {layout.rows.map((row, rowIndex) => (
           <Box
@@ -1518,6 +1538,7 @@ const SeriesArtworkStage = ({
   onSampleImageLoad,
   onImageError,
   onSelect,
+  onDismiss,
 }: {
   series: CardSeriesDescriptor;
   sort: CardEntrySort;
@@ -1527,6 +1548,7 @@ const SeriesArtworkStage = ({
   onSampleImageLoad: (event: SyntheticEvent<HTMLImageElement>, src: string) => void;
   onImageError: (src: string) => void;
   onSelect: (next: CardZoomState) => void;
+  onDismiss: () => void;
 }) => (
   <TiledArtworkStage
     tiles={buildSeriesStageTiles(series, sort)}
@@ -1536,6 +1558,7 @@ const SeriesArtworkStage = ({
     onSampleImageLoad={onSampleImageLoad}
     onImageError={onImageError}
     onSelect={onSelect}
+    onDismiss={onDismiss}
   />
 );
 
