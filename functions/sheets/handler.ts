@@ -113,7 +113,7 @@ export const createHandler = (config: Config, deps: Deps) => {
     if (refused) return refused;
 
     const { spreadsheetId, range } = request.query;
-    if (typeof spreadsheetId !== "string" || typeof range !== "string" || !range)
+    if (typeof spreadsheetId !== "string" || !spreadsheetId || typeof range !== "string" || !range)
       return json(400, { error: "spreadsheetId and range are required" });
 
     const upstream = await deps.readRange(spreadsheetId, range, await deps.serviceAccountToken());

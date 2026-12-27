@@ -1,4 +1,5 @@
 import type { FunctionComponent, ReactNode } from "react";
+import type { ArtworkShape } from "./cardArrangement";
 import type { CardMediaImageProps, PanelStat, PanelSubtitlePart } from "./Card";
 import type { CardZoomScope } from "./cardHierarchy";
 import type { YearMonthDay, YearNumber } from "./date";
@@ -6,6 +7,7 @@ import type { PageStore } from "./filterReducer";
 import type { PageSchema } from "./filterSchema";
 import type { FranchiseEntry } from "./franchiseUnion";
 import type { DataConfig } from "./useData";
+import type { SheetTab, Tab } from "../tabs";
 import type { Certificate, Medium, Scheme, Style } from "../utils/types";
 
 /**
@@ -230,13 +232,8 @@ export interface NowPanel {
  * `earliestYear` is a method for `MediumModule`'s own reason, below.
  */
 export interface PageModule<T = unknown, M extends string = string> {
-  /**
-   * `tabId` and not the `Tab`: `tabs.ts` imports the five entry components eagerly and an entry
-   * component reaches the registry, so a module naming its tab would have the registry evaluating
-   * while `tabs.ts` is still in its own temporal dead zone. The id is a string, and the one module
-   * that resolves it to a tab sits above both.
-   */
-  tabId: string;
+  /** The tab this page belongs to — its route id, name, icon and colours. */
+  tab: Tab;
   /** What the tab counts in, for a population stated in words: "1,539 games". */
   noun: string;
   /** The units the tab's rail offers, in the order it states them. */
@@ -282,6 +279,9 @@ export interface PageModule<T = unknown, M extends string = string> {
  */
 export interface MediumModule<T, M extends string = string> extends PageModule<T, M> {
   medium: Medium;
+  tab: SheetTab;
+  /** The aspect/shape this medium's artwork comes in, used on mixed-media walls and strips. */
+  shape: ArtworkShape;
   data: DataConfig<T>;
   /**
    * What guest mode keeps. Applied to the library rather than folded into the tab's filters, since

@@ -1,7 +1,7 @@
 import { credits, type MediumModule, type OmniItem } from "../common/medium";
+import { MoviesTab } from "../tabs";
 import { movieDataConfig } from "./converter";
-import { guestFilter, movieFilters } from "./filters";
-import { pageState } from "./filterUtils";
+import { guestFilter, movieFilters, pageState } from "./filters";
 import { MOVIE_EPOCH, movieEntry, movieItemKey, movieSpan, watchedOn, type Measure, type Movie } from "./types";
 
 /** A film as one row of the union. */
@@ -30,7 +30,8 @@ const movieItems = (movies: Movie[]): OmniItem[] =>
 
 export const movieModule: MediumModule<Movie, Measure> = {
   medium: "movie",
-  tabId: "movies",
+  tab: MoviesTab,
+  shape: "banner",
   noun: "films",
   data: movieDataConfig,
   guestFilter,

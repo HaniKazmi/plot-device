@@ -1,10 +1,10 @@
 import { assignPercents } from "../utils/mathUtils";
-import { CERTIFICATE_BANDS, STYLES, releaseDecade } from "../utils/types";
+import { CERTIFICATE_BANDS, MEDIA, STYLES, type Medium } from "../utils/types";
 import type { OmniItem } from "../common/medium";
 import { galleryValue } from "../app/galleryData";
-import { franchiseIndex } from "../common/franchiseIndex";
-import { media, type Measure, type Medium } from "../app/types";
+import type { Measure } from "../app/library";
 import "../utils/arrayUtils";
+import "../utils/mapUtils";
 
 /** One medium's slice of a row, in the page's measure. */
 interface GenreBridgeSegment {
@@ -27,19 +27,8 @@ export type BridgeKey = (typeof BRIDGE_KEYS)[number];
  * How a row is named under each key: a genre or a style as the sheet writes it, a certificate by
  * its tier.
  */
-export const bridgeValue = (item: OmniItem, key: BridgeKey): string => {
-  switch (key) {
-    case "genre":
-      return item.genre;
-    case "year":
-      return String(item.year);
-    case "decade":
-      return releaseDecade(item.year);
-    case "certificate":
-    case "style":
-      return galleryValue(item, key);
-  }
-};
+export const bridgeValue = (item: OmniItem, key: BridgeKey): string =>
+  key === "year" ? String(item.year) : galleryValue(item, key);
 
 export interface GenreBridgeRow {
   /** The row's own name under the key it was built on. */
@@ -49,9 +38,6 @@ export interface GenreBridgeRow {
   /** In the page's medium order, and only the media that actually logged hours here. */
   segments: GenreBridgeSegment[];
 }
-
-/** A set of items in the page's measure, exactly: a total is floored once, where it is shown. */
-const amountOf = (items: OmniItem[], measure: Measure) => (measure === "Hours" ? items.sum("hours") : items.length);
 
 /** Where a style stands in `STYLES`, asked of the row's name, which the type holds as a plain string. */
 const styleRank = (name: string) => (STYLES as readonly string[]).indexOf(name);
@@ -102,60 +88,51 @@ const rowOrder = (
   }
 };
 
+const byKeyAndMedium = (items: readonly OmniItem[], key: BridgeKey, measure: Measure) => {
+  const table = new Map<string, Record<Medium, number>>();
+  const byHours = measure === "Hours";
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const value = bridgeValue(item, key);
+    if (!value) continue;
+    const row = table.setIfAbsent(value, { game: 0, show: 0, movie: 0, book: 0 });
+    row[item.medium] += byHours ? item.hours : 1;
+  }
+  return table;
+};
+
 export const genreBridge = (
   items: OmniItem[],
   key: BridgeKey = "genre",
   measure: Measure = "Hours",
 ): GenreBridgeRow[] => {
-  // The franchise index's grouping under another accessor: a row is every item answering one
-  // value, and an item answering none — a book asked for its style — belongs to no row.
-  const byGenre = franchiseIndex(items, (item) => bridgeValue(item, key));
+  const table = byKeyAndMedium(items, key, measure);
+  const rows: { name: string; total: number; amount: number; segments: GenreBridgeSegment[] }[] = [];
 
-  return (
-    [...byGenre.entries()]
-      .map(([name, group]) => {
-        // A medium with nothing in the row gets no segment: `assignPercents` floors every slice at
-        // half a percent so it stays visible, and a visible slice of nothing is a claim the data does
-        // not make. Exact hours, not floored ones, so a segment's share is the share of the time.
-        const counts = media
-          .map((medium) => {
-            return {
-              medium,
-              count: amountOf(
-                group.filter((item) => item.medium === medium),
-                measure,
-              ),
-            };
-          })
-          .filter(({ count }) => count > 0);
+  for (const [name, mediaCounts] of table.entries()) {
+    const counts: { medium: Medium; count: number }[] = [];
+    let total = 0;
+    for (const medium of MEDIA) {
+      const count = mediaCounts[medium];
+      if (count > 0) {
+        counts.push({ medium, count });
+        total += count;
+      }
+    }
+    if (counts.length === 0) continue;
+    rows.push({
+      name,
+      total,
+      amount: Math.floor(total),
+      segments: assignPercents(counts, total).map(({ medium, count, percent }) => ({
+        medium,
+        amount: Math.floor(count),
+        percent,
+      })),
+    });
+  }
 
-        // Exact, which is what the rows are ordered on below. `amount` is floored for display, so a
-        // genre under an hour floors to 0; the row itself stays: forty-five minutes of a genre is
-        // time actually spent in it, and a bar stating that beside a figure of zero hours is the
-        // same rounding every total here makes.
-        const total = counts.sum("count");
-
-        return {
-          name,
-          total,
-          amount: Math.floor(total),
-          segments: assignPercents(counts, total).map(({ medium, count, percent }) => ({
-            medium,
-            amount: Math.floor(count),
-            percent,
-          })),
-        };
-      })
-      // A genre every one of whose entries logged nothing has no bar to draw under Hours —
-      // `assignPercents` is handed an empty list and answers one, leaving a named row with an empty
-      // track beside a figure of zero. That is the only thing dropped here; how many media a genre
-      // reached is not.
-      .filter((row) => row.segments.length > 0)
-      // The exact total comes off the row here because nothing drawing one has a use for a second,
-      // unrounded figure.
-      .toSorted(rowOrder(key))
-      .map(({ name, amount, segments }) => ({ name, amount, segments }))
-  );
+  return rows.toSorted(rowOrder(key)).map(({ name, amount, segments }) => ({ name, amount, segments }));
 };
 
 /** One medium's row of the bridge turned over: how its whole divides between the key's values. */
@@ -175,26 +152,36 @@ export interface MediumBridgeRow {
  * value it logged nothing under no segment, on the unturned bridge's own rule. `order` is those
  * rows' names, which the caller already holds for the unturned rows it draws the key from.
  */
-export const mediumBridge = (items: OmniItem[], key: BridgeKey, measure: Measure, order: string[]): MediumBridgeRow[] =>
-  media
-    .map((medium) => {
-      const byValue = franchiseIndex(
-        items.filter((item) => item.medium === medium),
-        (item) => bridgeValue(item, key),
-      );
-      const counts = order
-        .map((name) => ({ name, count: amountOf(byValue.get(name) ?? [], measure) }))
-        .filter(({ count }) => count > 0);
-      const total = counts.sum("count");
+export const mediumBridge = (
+  items: OmniItem[],
+  key: BridgeKey,
+  measure: Measure,
+  order: string[],
+): MediumBridgeRow[] => {
+  const table = byKeyAndMedium(items, key, measure);
+  const rows: MediumBridgeRow[] = [];
 
-      return {
-        medium,
-        amount: Math.floor(total),
-        segments: assignPercents(counts, total).map(({ name, count, percent }) => ({
-          name,
-          amount: Math.floor(count),
-          percent,
-        })),
-      };
-    })
-    .filter((row) => row.segments.length > 0);
+  for (const medium of MEDIA) {
+    const counts: { name: string; count: number }[] = [];
+    let total = 0;
+    for (const name of order) {
+      const count = table.get(name)?.[medium] ?? 0;
+      if (count > 0) {
+        counts.push({ name, count });
+        total += count;
+      }
+    }
+    if (counts.length === 0) continue;
+    rows.push({
+      medium,
+      amount: Math.floor(total),
+      segments: assignPercents(counts, total).map(({ name, count, percent }) => ({
+        name,
+        amount: Math.floor(count),
+        percent,
+      })),
+    });
+  }
+
+  return rows;
+};

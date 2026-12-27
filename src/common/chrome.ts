@@ -27,6 +27,18 @@ export const PHONE_RAIL_HEIGHT = 40;
 export const BOTTOM_TABS_CLEARANCE = `calc(${BOTTOM_TABS_HEIGHT + PHONE_RAIL_HEIGHT}px + env(safe-area-inset-bottom))`;
 
 /**
+ * How far below the top of the viewport an anchored section comes to rest from `sm` up, in pixels.
+ * Clears the sticky rail (8 + 32 + 8 + 1 = 49px under a finger) by 23px.
+ */
+export const SCROLL_MARGIN = 72;
+
+/** The same figure below `sm`, where the rail sits in the bottom bar and nothing pins at the top. */
+export const PHONE_SCROLL_MARGIN = 8;
+
+/** What a phone's anchored section (and sticky wall headings) clears above the top safe area. */
+export const PHONE_SCROLL_MARGIN_CSS = `calc(${PHONE_SCROLL_MARGIN}px + env(safe-area-inset-top))`;
+
+/**
  * The page's own side gutters with whatever the device reserves beside them.
  *
  * `viewport-fit=cover` lays the page out to the physical edges of the screen, which is what the

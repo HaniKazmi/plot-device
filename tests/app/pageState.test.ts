@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { PAGE_MODULES, PAGE_STORES } from "../../src/app/pageState";
+import { PAGE_MODULES } from "../../src/app/pageState";
 import { CURRENT_YEAR, type YearNumber } from "../../src/common/date";
 import Tabs from "../../src/tabs";
-import { activeCount, pageState as gamePageState } from "../../src/game/filterUtils";
-import { pageState as showPageState } from "../../src/show/filterUtils";
+import { activeCount, pageState as gamePageState } from "../../src/game/filters";
+import { pageState as showPageState } from "../../src/show/filters";
 
 /**
  * A tab's state outlives the tab: the stores are module-scope, so a reader coming back to a page
@@ -13,64 +13,57 @@ import { pageState as showPageState } from "../../src/show/filterUtils";
  * What that costs is exercised here — every test in this file shares the five stores, as the app
  * does — so each starts from the state the app opens on rather than from whatever ran before it.
  */
-const opening = Object.entries(PAGE_STORES).map(([id, store]) => [id, store.get()] as const);
+const opening = Object.entries(PAGE_MODULES).map(([id, page]) => [id, page.pageState.get()] as const);
 
-beforeEach(() => opening.forEach(([id, state]) => PAGE_STORES[id].set(state)));
+beforeEach(() => opening.forEach(([id, state]) => PAGE_MODULES[id].pageState.set(state)));
 
 describe("the page stores", () => {
   it("holds one for every tab", () => {
-    // A missing entry is a throw inside a hook, with no error boundary above it: the tab paints
-    // as a blank page. The composing tab's own id is a literal in `omnibus/pageModule.ts`, which
-    // is the one this pins.
-    const missing = Tabs.map((tab) => tab.id).filter((id) => !PAGE_STORES[id]);
+    const missing = Tabs.map((tab) => tab.id).filter((id) => !PAGE_MODULES[id]?.pageState);
 
     expect(missing).toEqual([]);
   });
 
   it("files each domain's own store under that domain's tab", () => {
-    expect(PAGE_STORES.games).toBe(gamePageState);
-    expect(PAGE_STORES.shows).toBe(showPageState);
+    expect(PAGE_MODULES.games.pageState).toBe(gamePageState);
+    expect(PAGE_MODULES.shows.pageState).toBe(showPageState);
   });
 
   it("keeps each tab's state to itself", () => {
-    PAGE_STORES.games.dispatch({ type: "measure", measure: "Hours" });
+    PAGE_MODULES.games.pageState.dispatch({ type: "measure", measure: "Hours" });
 
-    expect(PAGE_STORES.games.get().measure).toBe("Hours");
-    expect(PAGE_STORES.shows.get().measure).toBe("Episodes");
-    expect(PAGE_STORES.movies.get().measure).toBe("Films");
+    expect(PAGE_MODULES.games.pageState.get().measure).toBe("Hours");
+    expect(PAGE_MODULES.shows.pageState.get().measure).toBe("Episodes");
+    expect(PAGE_MODULES.movies.pageState.get().measure).toBe("Films");
   });
 
   it("takes a filter for a tab nothing is standing inside", () => {
-    // How a surface above the tabs narrows one it is not on: it dispatches on that tab's store and
-    // then navigates, so nothing has to hold a filter waiting for a page to mount and read it.
-    PAGE_STORES.shows.dispatch({ type: "updateFilter", filter: "network", value: ["Netflix"] });
+    PAGE_MODULES.shows.pageState.dispatch({ type: "updateFilter", filter: "network", value: ["Netflix"] });
 
     expect(showPageState.get().network).toEqual(["Netflix"]);
     expect(showPageState.get().filter).not.toBe(opening.find(([id]) => id === "shows")?.[1].filter);
   });
 
   it("notifies nobody for a press on the measure already held", () => {
-    // The reducer answers the same object, and the store compares by identity, so a segment
-    // pressed twice costs one render rather than two.
     let notified = 0;
-    const stop = PAGE_STORES.games.subscribe(() => notified++);
+    const stop = PAGE_MODULES.games.pageState.subscribe(() => notified++);
 
-    PAGE_STORES.games.dispatch({ type: "measure", measure: "Hours" });
-    const held = PAGE_STORES.games.get();
-    PAGE_STORES.games.dispatch({ type: "measure", measure: "Hours" });
+    PAGE_MODULES.games.pageState.dispatch({ type: "measure", measure: "Hours" });
+    const held = PAGE_MODULES.games.pageState.get();
+    PAGE_MODULES.games.pageState.dispatch({ type: "measure", measure: "Hours" });
 
     expect(notified).toBe(1);
-    expect(PAGE_STORES.games.get()).toBe(held);
+    expect(PAGE_MODULES.games.pageState.get()).toBe(held);
 
     stop();
   });
 
   it("notifies nobody for the scope already held", () => {
     let notified = 0;
-    const stop = PAGE_STORES.games.subscribe(() => notified++);
+    const stop = PAGE_MODULES.games.pageState.subscribe(() => notified++);
 
-    PAGE_STORES.games.dispatch({ type: "scope", yearTo: CURRENT_YEAR, yearType: "matching" });
-    PAGE_STORES.games.dispatch({ type: "scope", yearTo: CURRENT_YEAR, yearType: "matching" });
+    PAGE_MODULES.games.pageState.dispatch({ type: "scope", yearTo: CURRENT_YEAR, yearType: "matching" });
+    PAGE_MODULES.games.pageState.dispatch({ type: "scope", yearTo: CURRENT_YEAR, yearType: "matching" });
 
     expect(notified).toBe(1);
 
@@ -82,24 +75,22 @@ describe("what the badge counts and Clear clears", () => {
   const lastYear = (CURRENT_YEAR - 1) as YearNumber;
 
   it("counts a filter and not the scope beside it", () => {
-    // The scope is a control of its own and lights itself, so a badge counting it would report a
-    // choice made outside the surface the badge sits on.
-    PAGE_STORES.games.dispatch({ type: "scope", yearTo: lastYear, yearType: "matching" });
+    PAGE_MODULES.games.pageState.dispatch({ type: "scope", yearTo: lastYear, yearType: "matching" });
 
     expect(activeCount(gamePageState.get())).toBe(0);
 
-    PAGE_STORES.games.dispatch({ type: "updateFilter", filter: "endless", value: false });
+    PAGE_MODULES.games.pageState.dispatch({ type: "updateFilter", filter: "endless", value: false });
 
     expect(activeCount(gamePageState.get())).toBe(1);
   });
 
   it("clears the filters and leaves the measure and the scope standing", () => {
-    PAGE_STORES.games.dispatch({ type: "updateFilter", filter: "endless", value: false });
-    PAGE_STORES.games.dispatch({ type: "updateFilter", filter: "franchise", value: ["Zelda"] });
-    PAGE_STORES.games.dispatch({ type: "measure", measure: "Hours" });
-    PAGE_STORES.games.dispatch({ type: "scope", yearTo: lastYear, yearType: "matching" });
+    PAGE_MODULES.games.pageState.dispatch({ type: "updateFilter", filter: "endless", value: false });
+    PAGE_MODULES.games.pageState.dispatch({ type: "updateFilter", filter: "franchise", value: ["Zelda"] });
+    PAGE_MODULES.games.pageState.dispatch({ type: "measure", measure: "Hours" });
+    PAGE_MODULES.games.pageState.dispatch({ type: "scope", yearTo: lastYear, yearType: "matching" });
 
-    PAGE_STORES.games.dispatch({ type: "resetFilters" });
+    PAGE_MODULES.games.pageState.dispatch({ type: "resetFilters" });
     const cleared = gamePageState.get();
 
     expect(cleared.endless).toBe(true);

@@ -1,52 +1,56 @@
+import { CURRENT_YEAR } from "../common/date";
+import { createFilterReducer, type BaseFilterState } from "../common/filterReducer";
 import {
   certificateCategory,
   franchiseCategory,
   FRANCHISE_KEY,
+  genreCategory,
   styleCategory,
   type FilterSchema,
 } from "../common/filterSchema";
-import { CERTIFICATES, certificateToColour, genreToColour, type Certificate, type Predicate } from "../utils/types";
-import type { FilterState } from "./filterUtils";
-import { networkToColour, type Season } from "./types";
+import type { Certificate, Predicate } from "../utils/types";
+import { networkToColour, type Measure, type Season } from "./types";
 
-/**
- * What guest mode hides on this tab: anime, read off the same model field the style select is built
- * over, so the mode and the control cannot come to hide by two definitions.
- *
- * Exported because the mode is applied to the library itself, above every tab: narrowing this
- * page's charts alone would leave a hidden season on screen through the franchise index and the
- * union, which are built from the library.
- */
+export interface FilterState extends BaseFilterState<Season, Measure> {
+  /** Whether Abandoned shows count — the pile that drags every average when it is in the picture. */
+  abandoned: boolean;
+  /** Which styles the page holds, empty being all three. */
+  style: string[];
+  genre: string[];
+  network: string[];
+  franchise: string[];
+  certificate: Certificate[];
+}
+
+/** What guest mode hides on this tab: anime, read off the same model field the style select uses. */
 export const guestFilter: Predicate<Season> = (season) => season.style !== "Anime";
 
 export const showFilters: FilterSchema<Season, FilterState> = {
   toggles: [{ key: "abandoned", label: "Abandoned shows", hides: (season) => season.status !== "Abandoned" }],
   categories: [
-    {
-      key: "genre",
-      label: "genre",
-      // The primary genre only, not `otherGenres`: the charts group on `genre`, and a filter also
-      // matching the secondary list would keep seasons the Top Genre bar attributes elsewhere —
-      // the two halves of the page would disagree about what "Drama" holds.
-      valueOf: (season) => season.genre,
-      colourFor: genreToColour,
-    },
+    genreCategory("genre"),
     {
       key: "network",
       label: "network",
       valueOf: (season) => season.network,
       colourFor: (value, scheme) => networkToColour({ network: value }, scheme) || undefined,
-      // 77 of them, the column gaining a streamer whenever one launches — the size at which a
-      // reader picks by typing rather than by scanning, as the publishers and directors do.
       searchable: true,
     },
     styleCategory("style", (season) => season.style),
-    certificateCategory(
-      "certificate",
-      (season) => season.certificate,
-      CERTIFICATES,
-      (value, scheme) => certificateToColour(value as Certificate, scheme),
-    ),
+    certificateCategory("certificate", (season) => season.certificate),
     franchiseCategory(FRANCHISE_KEY),
   ],
 };
+
+export const {
+  store: pageState,
+  useFilterReducer,
+  filters,
+  reducer,
+  initialState,
+  activeCount,
+} = createFilterReducer<Season, Measure, FilterState>({
+  schema: showFilters,
+  initial: { measure: "Episodes", yearType: "upto", yearTo: CURRENT_YEAR },
+  yearOf: (season) => season.startDate.year,
+});

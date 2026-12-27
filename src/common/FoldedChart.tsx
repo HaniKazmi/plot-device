@@ -84,7 +84,8 @@ interface FoldProps {
    * `TimelineData.tooltip` defers a subtree the same way.
    */
   fold: () => Fold;
-  children: ReactNode;
+  /** Either a node or a render thunk invoked only when the chart is actually shown. */
+  children: ReactNode | (() => ReactNode);
   /** The card itself, for a chart that lays its card out against the cell it stands in. */
   cardSx?: SxProps<Theme>;
 }
@@ -131,11 +132,13 @@ export const FoldedChart = ({ icon, title, count, controls, blank, fold, childre
       </Card>
     );
 
+  const content = () => (typeof children === "function" ? children() : children);
+
   if (!phone)
     return (
       <Card sx={cardSx}>
         {header(true, null)}
-        {children}
+        {content()}
       </Card>
     );
 
@@ -153,7 +156,7 @@ export const FoldedChart = ({ icon, title, count, controls, blank, fold, childre
   return (
     <Card sx={cardSx}>
       {header(shown, toggle)}
-      {shown && children}
+      {shown && content()}
       <CardContent>
         <ButtonBase
           component="div"

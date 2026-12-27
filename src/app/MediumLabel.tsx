@@ -1,7 +1,7 @@
-import { Box, type Theme } from "@mui/material";
+import { Box, useTheme, type Theme } from "@mui/material";
 import { LABEL_SX } from "../common/typography";
 import type { Scheme } from "../utils/types";
-import { mediumToColour, mediumToName, type Medium } from "./types";
+import { mediumToColour, mediumToName, type Medium } from "../utils/types";
 
 /**
  * The band along a picture naming its medium, and how tall it stands.
@@ -57,10 +57,14 @@ const contrastOn = (colour: string, theme: Theme) => {
  * itself is a `matchMedia` subscription per card where the list needs one.
  */
 export const MediumLabel = ({ medium, scheme }: { medium: Medium; scheme: Scheme }) => {
+  const theme = useTheme();
   const colour = mediumToColour(medium, scheme);
 
   return (
-    <Box sx={[LABEL_BAND_SX, (theme) => ({ backgroundColor: colour, color: contrastOn(colour, theme) })]}>
+    <Box
+      sx={LABEL_BAND_SX}
+      style={{ backgroundColor: colour, color: contrastOn(colour, theme) }}
+    >
       {mediumToName(medium)}
     </Box>
   );

@@ -152,10 +152,11 @@ export const barchartSummary = (
   results: BarchartTable,
   dates: (YearMonth | Year)[],
   groups: { name: string }[],
+  precomputedTotals?: number[],
 ): BarchartSummary | undefined => {
   if (dates.length === 0 || groups.length === 0) return undefined;
 
-  const totals = columnTotals(results);
+  const totals = precomputedTotals ?? columnTotals(results);
   // A tie goes to the earlier column: a peak is where a library first reached its height, not the
   // last time it matched it.
   const peak = totals.reduce((best, total, index) => (total > totals[best] ? index : best), 0);
@@ -183,8 +184,20 @@ const columnLabel = (date: YearMonth | Year) =>
 const leadingGroup = (results: BarchartTable, groups: { name: string }[], totals: number[]) => {
   if (groups.length < 2) return undefined;
 
-  const ranked = convertToRanking(results);
-  const won = groups.map((_, group) => totals.filter((total, col) => total > 0 && ranked[group][col] === 1).length);
+  const won = new Array<number>(groups.length).fill(0);
+  for (let col = 0; col < totals.length; col++) {
+    if (totals[col] <= 0) continue;
+    let bestGroup = 0;
+    let bestValue = results[0][col] ?? 0;
+    for (let group = 1; group < groups.length; group++) {
+      const value = results[group][col] ?? 0;
+      if (value >= bestValue) {
+        bestValue = value;
+        bestGroup = group;
+      }
+    }
+    won[bestGroup]++;
+  }
   const best = won.reduce((leader, columns, index) => (columns > won[leader] ? index : leader), 0);
 
   return won[best] > 0 ? { name: groups[best].name, columns: won[best] } : undefined;

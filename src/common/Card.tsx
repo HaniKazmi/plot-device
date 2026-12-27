@@ -6,7 +6,6 @@ import {
   CardMedia,
   Chip,
   Dialog,
-  Divider,
   Grow,
   Stack,
   SxProps,
@@ -16,20 +15,10 @@ import {
   type ChipProps,
   type TypographyProps,
 } from "@mui/material";
-import {
-  Fragment,
-  lazy,
-  Suspense,
-  type FunctionComponent,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import { CalendarMonthOutlined, ChevronRight } from "@mui/icons-material";
+import { lazy, Suspense, type FunctionComponent, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { CalendarMonthOutlined } from "@mui/icons-material";
 import { cachedColour, extractColourFrom } from "../utils/colourUtils";
-import { ArtworkAccent, artworkPalette, SEAM_WIDTH, seamEdge, useArtworkPalette } from "./artworkPalette";
+import { ArtworkAccent, artworkPalette, seamEdge, useArtworkPalette } from "./artworkPalette";
 import { useHoverCardHold } from "./hoverCardHold";
 import {
   CardArrangementProvider,
@@ -39,10 +28,10 @@ import {
   type ArtworkShape,
 } from "./cardArrangement";
 import {
+  CardDialogNavContext,
   CardFallbackContext,
   CardHierarchyContext,
   HoverSelectEntryContext,
-  StripSelectContext,
   type CardFallbackHierarchy,
   type CardZoomScope,
 } from "./cardHierarchy";
@@ -50,15 +39,20 @@ import { useDialogMount } from "./useDialogMount";
 import { notePress, stepFrom, type CardOpens } from "./cardStep";
 import { CardAutoOpenContext, NOT_AUTO_OPEN, useCardAutoOpen } from "./cardAutoOpen";
 import { LABEL_SX } from "./typography";
-import Grid from "@mui/material/Grid";
-import { format } from "../utils/mathUtils";
-import { stripCaption } from "./statsData";
+import {
+  StatLines,
+  StatTileGrid,
+  SubtitleParts,
+  type CardStat,
+  type LedgerRow,
+  type PanelStat,
+  type PanelSubtitlePart,
+  type TileSize,
+} from "./CardTiles";
+export type { CardStat, LedgerRow, PanelStat, PanelSubtitlePart };
 import type { Colour } from "../utils/types";
-import { INLINE_SWATCH_SIZE, Swatch } from "./Swatch";
-import { ValueLink } from "./ValueLink";
-import { LEDGER_SEPARATOR, type LedgerPart } from "./ledgerRow";
 import { HERO_BESIDE, HERO_PANEL_CONTAINER, PANEL_MEDIUM } from "./heroLayout";
-import { useLineCount } from "./useLineCount";
+import { useLineCount } from "./useElementReading";
 
 const loadCardHierarchyDialog = () => import("./CardHierarchyView");
 
@@ -84,8 +78,8 @@ export const CardColdFallback = ({
   children: ReactNode;
 }) => {
   const lookup = useContext(CardHierarchyContext);
-  if (lookup?.forEntry(entryKey)) return children;
-  return <CardFallbackContext.Provider value={build()}>{children}</CardFallbackContext.Provider>;
+  const value = lookup?.forEntry(entryKey) ? undefined : build();
+  return <CardFallbackContext.Provider value={value}>{children}</CardFallbackContext.Provider>;
 };
 
 /** An inline bottom gradient caption drawn over a card's artwork (e.g. a series without a dedicated poster). */
@@ -111,6 +105,8 @@ export interface CardMediaImageProps {
   /** Optional inline bottom caption over the artwork for folded series cards lacking dedicated art. */
   caption?: CardMediaCaption;
   lazy?: boolean;
+  /** Elevates network fetch priority for the page's primary LCP artwork (`Hero`). */
+  fetchPriority?: "high" | "low" | "auto";
   footerComponent?: ReactNode;
   /**
    * What pressing the artwork does instead of opening this item's own card.
@@ -225,15 +221,6 @@ export interface CardMediaImageProps {
 }
 
 /**
- * The stacked `FooterComponent` at one line a row — its 10px insets, a caption line, a `subtitle2`
- * line and the seam. A list that sizes its cards and draws that footer states this as the
- * `footerHeight` of every `rowSize` it hands out, so the picture under a banner is the card's
- * height less exactly that. Nothing here reads it: a caller drawing a taller footer states a
- * taller height.
- */
-export const ROW_FOOTER_HEIGHT = 65;
-
-/**
  * How a list states the band its cards wear: what to draw for an item, and how tall it is. The
  * list turns it into each card's `mediaBand`.
  */
@@ -260,16 +247,12 @@ type ExtractedColour = { image: string | undefined; colour: Colour };
  * that re-runs the effect on each one, or a suppressed rule. The pairing closure is built here for
  * the same reason.
  */
-const readImage = (
+const sampleImageColour = (
   img: HTMLImageElement | null,
   image: string | undefined,
-  extract: boolean,
-  setRatio: (ratio: number) => void,
   setExtracted: (extracted: ExtractedColour) => void,
 ) => {
-  if (!img?.naturalWidth) return;
-  setRatio(img.naturalWidth / img.naturalHeight);
-  if (extract) extractColourFrom(img, (colour) => setExtracted({ image, colour }));
+  if (img?.naturalWidth) extractColourFrom(img, (colour) => setExtracted({ image, colour }));
 };
 
 /**
@@ -536,7 +519,7 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
   const detail = useDialogMount(props.openOnMount ?? (autoOpen.auto && !props.onOpen));
   const hoverHold = useHoverCardHold();
   const hoverEntryKey = useContext(HoverSelectEntryContext);
-  const selectEntry = useContext(StripSelectContext);
+  const selectEntry = useContext(CardDialogNavContext)?.selectEntry;
   /**
    * Opening the expanded card, and holding open whatever this card was drawn inside.
    *
@@ -546,6 +529,8 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
    * once the dialog has finished leaving, and is a pair of no-ops everywhere else.
    */
   const openDetail = () => {
+    const img = imgRef.current;
+    if (img?.naturalWidth) setRatio(img.naturalWidth / img.naturalHeight);
     hoverHold.hold();
     detail.show();
   };
@@ -608,13 +593,14 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
 
   // `load` does not bubble, so React delivers it through a root listener that only sees events
   // dispatched once the element is in the document. An image served from cache can finish before
-  // that, and then `onLoad` never runs and nothing else would ever ask it for a colour or a shape.
-  // Checking the element after commit covers that case; `complete` with a non-zero `naturalWidth`
-  // means the image is there to be read whether or not the event arrived.
+  // that, and then `onLoad` never runs and nothing else would ever ask it for a colour. Checking
+  // the element after commit covers that case, gated strictly on cards that actually want a sample.
+  const needsExtract = extractColour && !colour;
   useEffect(() => {
+    if (!needsExtract) return;
     const img = imgRef.current;
-    if (img?.complete) readImage(img, image, extractColour && !colour, setRatio, setExtracted);
-  }, [extractColour, colour, image]);
+    if (img?.complete) sampleImageColour(img, image, setExtracted);
+  }, [needsExtract, image]);
 
   /**
    * The box the artwork occupies, whether or not there is artwork to put in it. The shape's own
@@ -689,12 +675,13 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
           src={image}
           alt={alt}
           loading={lazy ? "lazy" : undefined}
+          fetchPriority={props.fetchPriority}
           // WebKit decodes on the main thread as it paints, and a wall's artwork arrives
           // while the reader is scrolling it — the frames a synchronous decode costs are
           // exactly the ones the scroll needed.
           decoding="async"
           ref={imgRef}
-          onLoad={(el) => readImage(el.currentTarget, image, extractColour && !colour, setRatio, setExtracted)}
+          onLoad={needsExtract ? (el) => sampleImageColour(el.currentTarget, image, setExtracted) : undefined}
           onError={() => setFailedImage(image)}
           sx={mediaSx}
         />
@@ -831,7 +818,6 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
                       colour={colour}
                       ratio={ratio}
                       failedImage={failedImage}
-                      onImageError={setFailedImage}
                       entryKey={props.entryKey}
                       franchiseName={props.franchiseName}
                       initialScope={props.initialScope}
@@ -848,24 +834,6 @@ export const CardMediaImage = (props: CardMediaImageProps) => {
     </CardAutoOpenContext.Provider>
   );
 };
-
-/**
- * A figure and what it counts, as a panel carries them: a headline number over its label.
- */
-export interface PanelStat {
-  value: number | string;
-  label: string;
-}
-
-/**
- * One segment of a panel's subtitle — "Apple TV", "Thriller" — with the swatch the app already
- * speaks that segment's colour in, where it has one. Parts with no text are dropped, so a caller
- * lists its fields without testing which the sheet filled in.
- */
-export interface PanelSubtitlePart {
-  text: string;
-  swatch?: Colour;
-}
 
 /**
  * How a panel sits against the artwork it belongs to, which decides the edge the two share and
@@ -1277,722 +1245,6 @@ export const CardPanel = ({
           size={statSize}
         />
       )}
-    </CardContent>
-  );
-};
-
-/** A figure as a line or a tile states it, grouped in the reader's locale, so the two read alike. */
-const figure = (value: PanelStat["value"]) => (typeof value === "number" ? format(value) : value);
-
-/**
- * As many to a line as fit, each whole: "124 Minutes" and "7/10 Score" share a line under a
- * phone's banner, where one a line spends a second line of a 350px hero on a figure that had room
- * beside the first, and beside a phone's poster, about 130px inside its inset, they stand one a
- * line because two do not fit. A figure wider than the whole line gives way at its label.
- */
-const STAT_LINES_SX = { display: "flex", flexWrap: "wrap", columnGap: 2, rowGap: 0.25, width: "100%" } as const;
-
-/**
- * A hero panel's figures as lines rather than tiles: the figure in the panel's ink with its label
- * beside it in the muted tone, the pair reading as one phrase — "3.6 hours" — where a tile makes
- * each a block. The compact form for a panel in a column, which a row of tiles is wider than.
- */
-const StatLines = ({ stats }: { stats: CardStat[] }) => {
-  const palette = useArtworkPalette();
-
-  return (
-    <Box sx={STAT_LINES_SX}>
-      {stats.map((stat) => (
-        <Box
-          key={stat.label}
-          sx={{ display: "flex", alignItems: "baseline", gap: 0.5, minWidth: 0 }}
-        >
-          <Typography
-            variant="subtitle2"
-            sx={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", flexShrink: 0, lineHeight: 1.3 }}
-          >
-            {figure(stat.value)}
-          </Typography>
-          <Typography
-            variant="caption"
-            noWrap
-            // Mixed case rather than the tiles' tracked capitals: beside its figure the word is half
-            // of one phrase, and capitals spaced out are a third wider in a column that has no third.
-            sx={{ color: palette.muted }}
-          >
-            {stat.label}
-          </Typography>
-        </Box>
-      ))}
-    </Box>
-  );
-};
-
-/**
- * The parts of a subtitle, wherever they are drawn — under the title, or on the kicker's own line.
- *
- * Each part is one box rather than three loose ones, because a line break falls between flex items:
- * with the swatch, the separator and the text each an item of the wrapping row, a narrow column
- * breaks a mark off the thing it marks. Grouped, the only place a break can fall is between parts,
- * and the separator closes its own part rather than opening the next — a line that ends "Apple TV ·"
- * says a part is still to come, where one that opens "· True Story" reads as joined to nothing.
- */
-const SubtitleParts = ({ parts, sx }: { parts: PanelSubtitlePart[]; sx?: SxProps<Theme> }) => {
-  const palette = useArtworkPalette();
-
-  return (
-    <Box
-      sx={[
-        { display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 0.75, color: palette.muted },
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
-    >
-      {parts.map((part, index) => (
-        <Box
-          // The position, not the text: a caller's parts are a fixed sequence rebuilt whole on
-          // every render, and two of them can hold the same word — the gameplay and genre
-          // vocabularies both contain "Action" and "Adventure", and a game can be both.
-          key={index}
-          // The floor is what lets a part longer than the whole column wrap inside itself rather than
-          // push the row wider than the card.
-          sx={{ display: "inline-flex", alignItems: "center", columnGap: 0.75, minWidth: 0 }}
-        >
-          {part.swatch && (
-            <Swatch
-              colour={part.swatch}
-              size={INLINE_SWATCH_SIZE}
-            />
-          )}
-          <Typography
-            variant="body2"
-            sx={{ overflowWrap: "anywhere" }}
-          >
-            {part.text}
-          </Typography>
-          {index < parts.length - 1 && <Typography variant="body2">·</Typography>}
-        </Box>
-      ))}
-    </Box>
-  );
-};
-
-/**
- * A figure and what it counts, plus the colour the app already speaks that figure in where it has
- * one — a status, which is a fill in every chart on the tab.
- */
-export interface CardStat extends PanelStat {
-  colour?: Colour;
-}
-
-/**
- * A row of figures: two per row where there is only a phone's width, one row of all of them once
- * there is width for it.
- *
- * One rule wherever tiles appear — a panel's, an expanded card's — because two grids that wrapped
- * at different counts would put the same two figures on one line in one place and two in another.
- */
-const StatTileGrid = ({ stats, size, sx }: { stats: CardStat[]; size?: TileSize; sx?: SxProps<Theme> }) => {
-  const beside = useCardArrangement() === "beside";
-
-  return (
-    <Box
-      sx={[
-        {
-          display: "grid",
-          // Beside a poster the row is a column's width rather than a card's, and a third tile in it
-          // is narrower than the word under the figure — the label then sets the grid's floor and the
-          // last tile is pushed past the card's edge. Fitting as many as the column holds and wrapping
-          // the rest keeps every figure the panel was given, which the alternative — carrying fewer
-          // beside than beneath — does not.
-          gridTemplateColumns: beside
-            ? `repeat(auto-fit, minmax(${BESIDE_TILE_FLOOR}px, 1fr))`
-            : {
-                xs: `repeat(${Math.min(stats.length, 2)}, 1fr)`,
-                sm: `repeat(${stats.length}, 1fr)`,
-              },
-          gap: 1,
-          width: "100%",
-        },
-        // A caller's own arrangement of the same tiles — the hero's, sharing a row with its strip.
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
-    >
-      {stats.map((stat) => (
-        <StatTile
-          key={stat.label}
-          {...stat}
-          size={size}
-        />
-      ))}
-    </Box>
-  );
-};
-
-/** Wide enough for a figure and the word under it, which is what decides how many share a row. */
-const BESIDE_TILE_FLOOR = 72;
-
-/** A figure and what it counts, set apart from the prose so the numbers can be read at a glance. */
-/**
- * The three sizes a tile is drawn at, and what each is for.
- *
- * `hero` is the expanded card's, where a figure is the reason the card was opened. The default is
- * every strip and panel's. `compact` is for a panel working to a stated height rather than to its
- * own content — the Now band, whose three cards share one height and whose banner card has only
- * what its picture leaves.
- *
- * The compact tile is the one with a height of its own, because it is the part of that budget that
- * has to be known before the words are laid out: at 48 a kicker, a title, a subtitle and a tile
- * come to exactly the 136 the band's banner card has. The other two are the height their content
- * makes them, which is what a panel sized by its own content wants.
- */
-const COMPACT_TILE_HEIGHT = 48;
-const TILE_PADDING: Record<TileSize, number> = { hero: 1, default: 1, compact: 0.25 };
-const TILE_FIGURE: Record<TileSize, string> = { hero: "1.5rem", default: "1.25rem", compact: "1.125rem" };
-
-type TileSize = "hero" | "default" | "compact";
-
-const StatTile = ({ value, label, colour, size }: CardStat & { size?: TileSize }) => {
-  const palette = useArtworkPalette();
-  const tile = size ?? "default";
-
-  return (
-    <Box
-      sx={{
-        padding: TILE_PADDING[tile],
-        borderRadius: 1,
-        textAlign: "center",
-        // Stated only where the panel around it is: the figure and its label then centre in a tile
-        // whose height the card counted on rather than one they happened to add up to.
-        ...(tile === "compact" && {
-          height: COMPACT_TILE_HEIGHT,
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "center",
-        }),
-        // A tile carrying a colour of its own paints it, exactly as the chip in a card's corner
-        // does. The rest take a wash of the ground's own contrast colour, so they lift off a pale
-        // sample as readily as off a dark one.
-        backgroundColor: colour ?? palette.tile,
-        color: (theme) => (colour ? theme.palette.getContrastText(colour) : undefined),
-      }}
-    >
-      <Typography
-        component="div"
-        // Tabular figures so a row of tiles lines its digits up rather than shifting with the
-        // widths of whichever numerals the data happened to produce.
-        sx={{
-          fontWeight: 700,
-          fontSize: TILE_FIGURE[tile],
-          lineHeight: 1.2,
-          fontVariantNumeric: "tabular-nums",
-        }}
-      >
-        {figure(value)}
-      </Typography>
-      <Typography
-        variant="caption"
-        // A coloured tile's caption is its own contrast text held back, because `muted` is mixed
-        // from the card's ground and this tile is not sitting on it.
-        sx={{ color: colour ? undefined : palette.muted, opacity: colour ? 0.8 : 1, ...LABEL_SX }}
-      >
-        {label}
-      </Typography>
-    </Box>
-  );
-};
-
-/**
- * The figures an expanded card leads with, directly under its strip: the two or three numbers
- * that answer "how much of this was there?" before any of the prose beneath is read.
- *
- * Callers pass only the stats they actually hold. A tile reading zero because the sheet recorded
- * nothing says something false where saying nothing says the truth, so the omission is the
- * caller's to make and this shell lays out whatever it is handed.
- */
-export const HeroStatRow = ({ stats }: { stats: CardStat[] }) => {
-  if (stats.length === 0) return null;
-
-  return (
-    <Grid size={12}>
-      <StatTileGrid
-        stats={stats}
-        size="hero"
-      />
-    </Grid>
-  );
-};
-
-/** One fact about an item: what it is called, what it says, and its colour where it has one. */
-export interface LedgerRow {
-  label: string;
-  value: ReactNode;
-  /** Only where a chart or a chip elsewhere in the app already paints this field. */
-  swatch?: Colour;
-  /**
-   * The value's parts, where any is a value of a filter category: each then names its own way in —
-   * a franchise to its page, a genre or a director to everything carrying it (`ValueLink`) — and
-   * the rest stand as words. `value` is the same parts joined, which is what a row states without
-   * them (`ledgerParts`).
-   */
-  parts?: readonly LedgerPart[];
-}
-
-const LedgerRowContent = ({ row }: { row: LedgerRow }) =>
-  row.parts ? (
-    <>
-      {row.parts.map((part, index) => (
-        // By position: a row's parts are a fixed list, and two may share their words.
-        <Fragment key={index}>
-          {index > 0 && LEDGER_SEPARATOR}
-          {part.category ? (
-            <ValueLink
-              category={part.category}
-              value={part.text}
-            />
-          ) : (
-            part.text
-          )}
-        </Fragment>
-      ))}
-    </>
-  ) : (
-    <>{row.value}</>
-  );
-
-/**
- * The facts about an item that are not headline stat figures, laid out as a 3-column Bento grid inside
- * the wide unified card (`2` columns below `md`, `3` columns from `md` up) so label and value stay
- * paired without wide empty gaps across the card.
- */
-export const MetadataLedger = ({ rows }: { rows: LedgerRow[] }) => {
-  const palette = useArtworkPalette();
-  if (rows.length === 0) return null;
-
-  return (
-    <Grid size={12}>
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" },
-          gap: 1,
-        }}
-      >
-        {rows.map((row) => (
-          <Box
-            key={row.label}
-            sx={{
-              minWidth: 0,
-              paddingX: 1.5,
-              paddingY: 1,
-              borderRadius: 1,
-              backgroundColor: palette.tile,
-              border: `1px solid ${palette.line}`,
-            }}
-          >
-            <Typography
-              variant="caption"
-              sx={{ display: "block", color: palette.muted, ...LABEL_SX }}
-            >
-              {row.label}
-            </Typography>
-            <Stack
-              direction="row"
-              spacing={0.75}
-              sx={{ alignItems: "center", minWidth: 0, marginTop: 0.25 }}
-            >
-              {row.swatch && (
-                <Swatch
-                  colour={row.swatch}
-                  size={INLINE_SWATCH_SIZE}
-                />
-              )}
-              <Typography
-                variant="body2"
-                sx={{ fontWeight: 500, minWidth: 0, overflowWrap: "anywhere" }}
-              >
-                <LedgerRowContent row={row} />
-              </Typography>
-            </Stack>
-          </Box>
-        ))}
-      </Box>
-    </Grid>
-  );
-};
-
-/**
- * The ledger's rows as two-column ruled lines, for surfaces such as a franchise's full page dossier.
- */
-export const LedgerList = ({ rows, columns }: { rows: LedgerRow[]; columns: { xs: number; md: number } }) => {
-  const palette = useArtworkPalette();
-
-  return (
-    <Box sx={{ columnCount: columns, columnGap: 3 }}>
-      {rows.map((row) => (
-        <Box
-          key={row.label}
-          sx={{
-            breakInside: "avoid",
-            display: "flex",
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            gap: 2,
-            paddingY: 0.75,
-            borderBottom: `1px solid ${palette.line}`,
-          }}
-        >
-          <Typography
-            variant="caption"
-            sx={{ color: palette.muted, flexShrink: 0, ...LABEL_SX }}
-          >
-            {row.label}
-          </Typography>
-          <Stack
-            direction="row"
-            spacing={0.75}
-            // Centred against the line rather than sat on its baseline: a square has no
-            // baseline of its own and would hang below the text it belongs to.
-            sx={{ alignItems: "center", minWidth: 0 }}
-          >
-            {row.swatch && (
-              <Swatch
-                colour={row.swatch}
-                size={INLINE_SWATCH_SIZE}
-              />
-            )}
-            <Typography
-              variant="body2"
-              sx={{ textAlign: "right" }}
-            >
-              <LedgerRowContent row={row} />
-            </Typography>
-          </Stack>
-        </Box>
-      ))}
-    </Box>
-  );
-};
-
-/**
- * The strip under a thumbnail. Painted from the same recipe as the hover card's panel, so the two
- * are one system and the type does not have to invert on a pale sample to stay readable.
- *
- * Rows read bottom-up: the last one carries the figures and anything above it is the context they
- * belong to, which is why only the last is given the full tone. A label builder adding a row is
- * adding context, and belongs above the figures for the same reason. The two ranks are set as well
- * as toned — a label over a line, which is the kicker-and-title the hero and the Now band already
- * state a date and its subject in. At one size they differ only in tone, and two rows of the same
- * type read as one line dimmed rather than as a hierarchy.
- *
- * Beside a poster the same rows are read down a column instead of across a strip. A strip's width is
- * the whole card and a column's is what the artwork left, so the row that fits on one line under a
- * banner is three or four words wide here — the names are given lines to wrap onto, and a ceiling
- * that stops one from outgrowing the picture it belongs to.
- */
-const BESIDE_LABEL_LINES = 3;
-
-/** The line a strip caption is set on: a 12px `caption` with room to sit off the seam above it. */
-const STRIP_CAPTION_LINE = 17;
-
-/** The space between the caption's line and the two edges it stands between. */
-const STRIP_CAPTION_INSET = 5;
-
-/**
- * How tall a strip card's caption stands, seam included.
- *
- * Stated rather than measured because the strip it sits in fixes the card's height: the picture's
- * height plus this is what a caller hands `Filmstrip`, so a caption free to be its own height would
- * either clip under the card's `overflow` or leave a band of ground below the words. The line and
- * the insets below are what make the figure true, and the seam is a border and so part of the box.
- */
-/**
- * Two lines, one a cell: a date on the first and the figure under it, each whole, where one phrase
- * of both breaks wherever the card's width falls — after "8" on a phone's poster. A single cell
- * stands centred in the two, since the strip fixes one height for every card in it.
- */
-const STRIP_CAPTION_LINES = 2;
-
-export const STRIP_CAPTION_HEIGHT = SEAM_WIDTH + 2 * STRIP_CAPTION_INSET + STRIP_CAPTION_LINES * STRIP_CAPTION_LINE;
-
-/** One line of a strip caption, under the picture or down its spine. */
-const STRIP_CAPTION_LINE_SX = {
-  display: "block",
-  fontWeight: 600,
-  // Stated, so the height above is the height this actually takes rather than whatever the
-  // variant's ratio works out to.
-  lineHeight: `${STRIP_CAPTION_LINE}px`,
-  // One size down from the variant, so a date fits a cover's line; every strip card takes it, the
-  // strip being read across its captions.
-  fontSize: 11,
-  fontVariantNumeric: "tabular-nums",
-} as const;
-
-/** The closing line, carrying the chevron beside its words. */
-const CLOSING_CAPTION_LINE_SX = { display: "flex", alignItems: "center", columnGap: "2px" } as const;
-
-/**
- * A spine's lines, centred along the picture's height, where a date at the top of the column
- * reads as a label for the band above it.
- */
-const SPINE_TYPE_SX = {
-  ...VERTICAL_FILL_SX,
-  paddingY: `${STRIP_CAPTION_INSET + 1}px`,
-  paddingX: `${STRIP_CAPTION_INSET}px`,
-  overflow: "hidden",
-  textAlign: "center",
-} as const;
-
-/** The chevron's 14px glyph, and the room the spine's lines leave it at the foot. */
-const SPINE_CHEVRON = 14;
-const SPINE_TYPE_ABOVE_CHEVRON_SX = {
-  ...SPINE_TYPE_SX,
-  paddingBottom: `${STRIP_CAPTION_INSET + SPINE_CHEVRON}px`,
-} as const;
-const SPINE_CHEVRON_SX = {
-  position: "absolute",
-  bottom: `${STRIP_CAPTION_INSET}px`,
-  left: "50%",
-  transform: "translateX(-50%)",
-  fontSize: SPINE_CHEVRON,
-} as const;
-
-/**
- * The name on a group's closing row under the artwork, beside its figure: cut short with an
- * ellipsis rather than broken onto a line of its own. A list of groups stands beside a list of
- * items in every tab's Explore band, and a name long enough to wrap makes its card a line taller
- * than the rest, so the list ends 22px to 66px short of or past its neighbour — Games grouped by
- * publisher at 1,133px, Movies by director at 1,000. The name is the group's whole label
- * elsewhere: the card's accessible name, and the drill-down's title.
- */
-const GROUP_NAME_SX = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } as const;
-/** The figure beside it, which the list is ordered by and so stays whole. */
-const GROUP_FIGURE_SX = { flexShrink: 0 } as const;
-
-export const FooterComponent = ({
-  labels,
-  divider,
-  caption,
-  captionText,
-  chevron,
-}: {
-  labels: string[][];
-  divider?: boolean;
-  /**
-   * A › at the end of the last row, for a card whose press opens something other than the item in
-   * it: a grouped card fronts its group, and the whole card is the handle. The glyph is the only
-   * thing that says so — a worded button there stands a row taller than the plain footers beside
-   * it, and a chip over the artwork covers the one thing a fronting picture is for. A strip card's
-   * caption carries it on its closing line, the phone's grouped lists being the one place a
-   * fronting card is drawn at no other size.
-   */
-  chevron?: boolean;
-  /**
-   * One line instead of the stack, for a card in a strip: the picture stands at a fixed height and
-   * what is left is a single line of words. `stripCaption` decides which of the rows it is — never
-   * the name, which the artwork carries and the image's `alt` keeps.
-   */
-  caption?: boolean;
-  /** The caption's lines, where a caller states them; `stripCaption` over the labels otherwise. */
-  captionText?: string[];
-}) => {
-  const palette = useArtworkPalette();
-  const beside = useCardArrangement() === "beside";
-  const lines = caption ? (captionText ?? stripCaption(labels)).slice(0, STRIP_CAPTION_LINES) : [];
-
-  // Beside a portrait picture in a strip, the caption is a spine: its lines set down the column, as
-  // the Now band's phone cells set a date beside a poster, the column as wide as its lines. With
-  // nothing to say it is no column at all, the picture already standing at the card's height.
-  if (caption && beside && lines.length === 0 && !chevron) return null;
-  if (caption && beside)
-    return (
-      <CardContent
-        sx={{
-          flex: "0 0 auto",
-          width: Math.max(lines.length, 1) * STRIP_CAPTION_LINE + 2 * STRIP_CAPTION_INSET,
-          padding: 0,
-          ":last-child": { paddingBottom: 0 },
-          position: "relative",
-          backgroundColor: palette.ground,
-          color: palette.onGround,
-          ...seamEdge(palette, true),
-        }}
-      >
-        <Box sx={chevron ? SPINE_TYPE_ABOVE_CHEVRON_SX : SPINE_TYPE_SX}>
-          {lines.map((line) => (
-            <Typography
-              key={line}
-              variant="caption"
-              noWrap
-              sx={STRIP_CAPTION_LINE_SX}
-            >
-              {line}
-            </Typography>
-          ))}
-        </Box>
-        {/* At the foot of the spine, where a caption under the picture carries it at the end of its
-            closing line: the mark that the card opens a group rather than the item in it. */}
-        {chevron && <ChevronRight sx={{ ...SPINE_CHEVRON_SX, color: palette.muted }} />}
-      </CardContent>
-    );
-
-  if (caption)
-    return (
-      <CardContent
-        sx={{
-          // A strip card is shrink-to-fit around its picture, so a caption free to ask for its own
-          // width would set the card's — a poster 82px wide standing under a line of text twice
-          // that, and the ellipsis below never reached.
-          ...FULL_WIDTH_NO_BASIS,
-          height: STRIP_CAPTION_HEIGHT,
-          // Tighter across than down: a poster at this height is 82px wide, so every pixel of inset
-          // is a character of the line the caption is held to.
-          padding: `${STRIP_CAPTION_INSET}px 6px`,
-          ":last-child": { paddingBottom: `${STRIP_CAPTION_INSET}px` },
-          overflow: "hidden",
-          display: "flex",
-          alignItems: "center",
-          backgroundColor: palette.ground,
-          color: palette.onGround,
-          borderTop: palette.seam,
-        }}
-      >
-        <Box sx={{ minWidth: 0, width: "100%" }}>
-          {lines.map((line, index) => {
-            // The glyph rides the caption's *last* line, which is the figure — the shorter of the
-            // two. On the last line the date above keeps the card's full width, where a glyph
-            // standing beside both lines takes 16 of an 82px poster's caption from a date that
-            // already ellipsizes there.
-            const closing = chevron === true && index === lines.length - 1;
-
-            return (
-              <Typography
-                key={line}
-                variant="caption"
-                noWrap={!closing}
-                sx={[STRIP_CAPTION_LINE_SX, closing && CLOSING_CAPTION_LINE_SX]}
-              >
-                {closing ? (
-                  <Box
-                    component="span"
-                    sx={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                  >
-                    {line}
-                  </Box>
-                ) : (
-                  line
-                )}
-                {/* Under the caption's own 17px line rather than the footer's 18px glyph: an icon
-                    taller than the line box sets the line's height, and the caption's height is
-                    what the strip reserved the card's picture out of. */}
-                {closing && <ChevronRight sx={{ fontSize: 14, color: palette.muted, flexShrink: 0 }} />}
-              </Typography>
-            );
-          })}
-        </Box>
-      </CardContent>
-    );
-
-  return (
-    <CardContent
-      sx={{
-        padding: "10px",
-        ":last-child": { paddingBottom: "10px" },
-        // Basis zero and free to grow, so the column is exactly the card minus the artwork rather
-        // than a share of it; the floor is what lets a long word wrap instead of setting the width.
-        ...(beside ? { flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column" } : { width: "100%" }),
-        // Centred against the artwork's height, which is what the card's height is. Under a banner
-        // there is no spare height to place the rows in.
-        ...(beside && { justifyContent: "center" }),
-        backgroundColor: palette.ground,
-        color: palette.onGround,
-        // The one edge the two halves share.
-        ...seamEdge(palette, beside),
-      }}
-    >
-      {labels.map((stacks, index) => {
-        const closing = chevron && index === labels.length - 1;
-        const row = (
-          <Stack
-            key={`stacks-${index}`}
-            direction="row"
-            divider={
-              divider && !beside ? (
-                <Divider
-                  orientation="vertical"
-                  flexItem
-                  sx={{ borderColor: palette.line }}
-                />
-              ) : null
-            }
-            sx={{
-              // Beside, a row opens a line of prose; under the artwork it is spread across the card.
-              justifyContent: beside ? "flex-start" : stacks.length === 1 ? "center" : "space-between",
-              columnGap: beside ? 0.75 : 1,
-              // Under the artwork a row that does not fit breaks between its cells, never inside a
-              // date: each cell keeps its words together and the second takes a line of its own.
-              // A group's closing row is the exception (`GROUP_NAME_SX`).
-              flexWrap: closing && !beside ? "nowrap" : "wrap",
-              color: index < labels.length - 1 ? palette.muted : undefined,
-              // The row takes the width the glyph leaves, so its cells still spread across the card.
-              ...(closing && { flex: "1 1 0", minWidth: 0 }),
-            }}
-          >
-            {stacks.map((val, cell) => (
-              <Typography
-                key={val}
-                // A context row is set as a label and the closing row as the card's own line: the
-                // hero and the Now band already state a date as a kicker over the thing it dates,
-                // and a stat card is the same card smaller. Left at one size the two rows differ
-                // only in tone, which reads as one line dimmed rather than as two ranks.
-                variant={index < labels.length - 1 ? "caption" : "subtitle2"}
-                sx={[
-                  index < labels.length - 1 ? LABEL_SX : { fontWeight: 600 },
-                  beside
-                    ? {
-                        lineHeight: 1.3,
-                        overflowWrap: "break-word",
-                        minWidth: 0,
-                        display: "-webkit-box",
-                        WebkitBoxOrient: "vertical",
-                        WebkitLineClamp: BESIDE_LABEL_LINES,
-                        overflow: "hidden",
-                      }
-                    : {
-                        whiteSpace: "nowrap",
-                        // On a card under 210px — six posters across a 1,200px page — a date and a
-                        // "days in" at the caption's size and tracking are a line and a half; one
-                        // size down with half the tracking they are one line.
-                        ...(index < labels.length - 1 && {
-                          "@container (max-width: 210px)": { fontSize: 10, letterSpacing: "0.04em" },
-                        }),
-                      },
-                  closing === true && !beside && stacks.length > 1 && (cell === 0 ? GROUP_NAME_SX : GROUP_FIGURE_SX),
-                ]}
-              >
-                {val}
-              </Typography>
-            ))}
-          </Stack>
-        );
-
-        // Beside the row rather than inside it. The row wraps between its cells, so a third item in
-        // it takes a line of its own wherever the name and the figure already fill the width —
-        // a second line on the long names alone, which is the uneven height the glyph is here to
-        // avoid. Outside, it sits within the closing line and the footer is a plain footer's height.
-        // The tone is the footer's own: the ground is a sampled colour, and a glyph stating the
-        // theme's muted ink can land invisible on it.
-        return closing ? (
-          <Box
-            key={`stacks-${index}`}
-            sx={{ display: "flex", alignItems: "center", columnGap: 0.5 }}
-          >
-            {row}
-            <ChevronRight sx={{ fontSize: 18, color: palette.muted, flexShrink: 0 }} />
-          </Box>
-        ) : (
-          row
-        );
-      })}
     </CardContent>
   );
 };

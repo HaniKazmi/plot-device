@@ -4,7 +4,7 @@ import { shapeRatioValues, type ArtworkShape } from "./cardArrangement";
 import { TimelineAxis, TimelineScale } from "./TimelineBand";
 import { buildTicks, percentAtDate, percentOfSpan, type TimelineData } from "./timelineLayout";
 import { pictureLanes, yearLog } from "./yearDetailData";
-import { useElementWidth } from "./useElementWidth";
+import { useElementWidth } from "./useElementReading";
 import { useCoarsePointer } from "./useCoarsePointer";
 import { PictureHover } from "./PictureHover";
 import { MUTED_FIGURE_SX, NUMERIC_LABEL_SX } from "./typography";

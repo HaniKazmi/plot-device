@@ -5,17 +5,22 @@ export type YearNumber = Distinct<number, "Year">;
 export abstract class PlainDate {
   static from(string: string) {
     if (string.length === 10) {
-      const [year, month, day] = string.split("-").map((part) => parseInt(part));
-      return YearMonthDay.get(year, month, day);
+      return YearMonthDay.get(
+        parseInt(string.slice(0, 4), 10),
+        parseInt(string.slice(5, 7), 10),
+        parseInt(string.slice(8, 10), 10),
+      );
     } else if (string.length === 4) {
-      return Year.get(parseInt(string));
+      return Year.get(parseInt(string, 10));
     } else {
       throw new Error(`Unkown Date Format: ${string}`);
     }
   }
 
+  abstract readonly iso: string;
+
   lte(date: PlainDate) {
-    return this.toString() <= date.toString();
+    return this.iso <= date.iso;
   }
 
   abstract increment(): this;
@@ -30,7 +35,17 @@ export abstract class PlainDate {
     return array;
   }
 
-  abstract toString(): string;
+  toString(): string {
+    return this.iso;
+  }
+
+  toJSON(): string {
+    return this.iso;
+  }
+
+  valueOf(): string {
+    return this.iso;
+  }
 }
 
 export class Year extends PlainDate {
@@ -45,21 +60,20 @@ export class Year extends PlainDate {
     return val;
   }
 
+  readonly iso: string;
+
   private constructor(public readonly year: YearNumber) {
     super();
+    this.iso = year.toString();
   }
 
   increment() {
     return Year.get(this.year + 1) as this;
   }
 
-  yearString = () => {
-    return this.year.toString();
-  };
-
-  toString = this.yearString;
-  toJSON = this.toString;
-  valueOf = this.toString;
+  yearString(): string {
+    return this.iso;
+  }
 
   toYear() {
     return this;
@@ -79,11 +93,14 @@ export class YearMonth extends PlainDate {
     return val;
   }
 
+  readonly iso: string;
+
   private constructor(
     public readonly year: YearNumber,
     public readonly month: number,
   ) {
     super();
+    this.iso = `${year}-${padZero(month)}`;
   }
 
   increment() {
@@ -91,17 +108,15 @@ export class YearMonth extends PlainDate {
     return YearMonth.get(newYear, newMonth) as this;
   }
 
-  yearMonthString = () => {
-    return `${this.year}-${padZero(this.month)}`;
-  };
+  yearMonthString(): string {
+    return this.iso;
+  }
 
-  monthString = () => {
+  monthString(): string {
     return monthStringsArray[this.month - 1];
-  };
+  }
 
-  toString = this.yearMonthString;
-  valueOf = this.toString;
-  toJSON() {
+  override toJSON(): never {
     throw new Error("Not Implemented");
   }
 
@@ -109,6 +124,17 @@ export class YearMonth extends PlainDate {
     return YearMonthDay.get(this.year, this.month, 1);
   }
 }
+
+/** Days elapsed in a non-leap year before the first day of each 1-indexed month. */
+const CUMULATIVE_MONTH_DAYS = [0, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+
+const toDayNumber = (year: number, month: number, day: number) =>
+  year * 365 +
+  Math.floor((year - 1) / 4) +
+  1 +
+  CUMULATIVE_MONTH_DAYS[month] +
+  (month > 2 && year % 4 === 0 ? 1 : 0) +
+  (day - 1);
 
 export class YearMonthDay extends PlainDate {
   static #cache = new Map<number, YearMonthDay>();
@@ -128,23 +154,25 @@ export class YearMonthDay extends PlainDate {
     return YearMonthDay.get(date.getFullYear(), date.getMonth() + 1, date.getDate());
   }
 
+  readonly iso: string;
+  readonly dayNumber: number;
+  readonly #yearMonthIso: string;
+  readonly #yearIso: string;
+
   private constructor(
     public readonly year: YearNumber,
     public readonly month: number,
     public readonly day: number,
   ) {
     super();
+    this.#yearIso = year.toString();
+    this.#yearMonthIso = `${this.#yearIso}-${padZero(month)}`;
+    this.iso = `${this.#yearMonthIso}-${padZero(day)}`;
+    this.dayNumber = toDayNumber(year, month, day);
   }
 
-  toString = () => {
-    return `${this.yearMonthString()}-${padZero(this.day)}`;
-  };
-
-  toJSON = this.toString;
-  valueOf = this.toString;
-
   yearMonthString() {
-    return `${this.yearString()}-${padZero(this.month)}`;
+    return this.#yearMonthIso;
   }
 
   toYear() {
@@ -156,26 +184,11 @@ export class YearMonthDay extends PlainDate {
    * which is a sheet cell worth stopping for rather than a negative figure to draw.
    */
   daysTo(end: YearMonthDay): number {
-    if (this > end) {
+    if (this.dayNumber > end.dayNumber) {
       throw new Error("Invalid comparison");
     }
 
-    let daysToStart = this.day - 1;
-    for (let i = 1; i < this.month; i++) {
-      daysToStart += monthToDays(i, this.year);
-    }
-
-    let daysToEnd = end.day;
-
-    for (let i = this.year; i < end.year; i++) {
-      daysToEnd += i % 4 === 0 ? 366 : 365;
-    }
-
-    for (let i = 1; i < end.month; i++) {
-      daysToEnd += monthToDays(i, end.year);
-    }
-
-    return daysToEnd - daysToStart;
+    return end.dayNumber - this.dayNumber + 1;
   }
 
   toYearMonth() {
@@ -183,7 +196,7 @@ export class YearMonthDay extends PlainDate {
   }
 
   yearString() {
-    return this.year.toString();
+    return this.#yearIso;
   }
 
   addMonth() {

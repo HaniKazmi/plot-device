@@ -1,6 +1,6 @@
 import { Suspense, useEffect, type ComponentType } from "react";
 import { SheetErrorSnackbar } from "../common/SheetErrorSnackbar";
-import { upToSlice, type FilterDispatchFor } from "../common/filterReducer";
+import { applyFilter, filterSlice, type FilterDispatchFor } from "../common/filterReducer";
 import type { Medium, Predicate } from "../utils/types";
 import { useLibrary } from "./library";
 import type { LibraryRecord } from "./records";
@@ -32,10 +32,10 @@ interface TabGraphsProps<T, S> {
  * tab's entry component eagerly. At module scope this downloads all four domains' charts on any
  * visit, and pulls Highcharts into the node test process along with them.
  */
-const usePrefetchGraphs = (loadGraphs: () => Promise<unknown>) =>
+export const usePrefetch = (load: () => Promise<unknown>) =>
   useEffect(() => {
-    void loadGraphs().catch(() => {});
-  }, [loadGraphs]);
+    void load().catch(() => {});
+  }, [load]);
 
 /**
  * A tracked tab's entry component: its slice of the library, its filter state, its charts and the
@@ -69,7 +69,7 @@ export const createTabEntry = <
   useFilterReducer: () => readonly [S, FilterDispatchFor<S>];
 }) => {
   const TabEntry = () => {
-    usePrefetchGraphs(loadGraphs);
+    usePrefetch(loadGraphs);
     // The tab's own slice of the one library the shell fetched, with guest mode already applied:
     // the mode hides content rather than narrowing a view, so it belongs to the data every surface
     // here reads and not to this page's filters.
@@ -86,15 +86,17 @@ export const createTabEntry = <
     // is a remount that sees only the second half of it.
     const notice = <SheetErrorSnackbar error={error[medium]} />;
 
-    const filteredData = data?.filter(filterState.filter);
+    const filteredData = data ? applyFilter(data, filterState.filter) : undefined;
+    const upToData =
+      data && filteredData ? filterSlice(data, filteredData, filterState.filter, filterState.filterUpTo) : undefined;
 
     return (
       <>
-        {data && filteredData && (
+        {data && filteredData && upToData && (
           <Suspense>
             <Graphs
               filteredData={filteredData}
-              upToData={upToSlice(data, filteredData, filterState)}
+              upToData={upToData}
               unfilteredData={data}
               filterState={filterState}
             />

@@ -3,29 +3,29 @@ import { Box, Card, CardContent, Link, Stack, Typography } from "@mui/material";
 import Grid from "@mui/material/Grid";
 import { useState, type ReactNode } from "react";
 import { Link as RouterLink } from "react-router-dom";
-import { LedgerList } from "../common/Card";
+import { LedgerList } from "../common/CardTiles";
 import { CURRENT_PLAINDATE, CURRENT_YEAR } from "../common/date";
 import { yearPredicates } from "../common/filterReducer";
 import type { YearScope } from "../common/scope";
 import type { OmniItem } from "../common/medium";
 import { countByMedium } from "../common/medium";
 import { NoticeCard } from "../common/NoticeCard";
-import { ChartPair, Section, SectionRail, StatBand } from "../common/SectionRail";
+import { ChartPair, Section, StatBand } from "../common/PageLayout";
+import { SectionRail } from "../common/SectionRail";
 import { SectionHeader } from "../common/SectionHeader";
 import { SegmentedControl, type SegmentOption, type YearDispatch } from "../common/SelectionComponents";
-import { StatCard, TotalsBand } from "../common/Stats";
+import { StatCard, TotalsBand } from "../common/Vitals";
 import { Swatch } from "../common/Swatch";
 import { TopCategoryBand } from "../common/TopList";
 import { segments } from "../common/segments";
 import { useReadingKeys } from "../common/readingKeys";
-import { earliestYear } from "./filterUtils";
+import { earliestYear, MEASURES as MEASURE_KEYS } from "./filters";
 import { useScheme } from "../common/useScheme";
 import { franchiseToColour, MEDIA, mediumToColour, mediumToLabel, mediumUnit } from "../utils/types";
-import { measureOf } from "../app/library";
+import { measureOf, type Measure } from "../app/library";
 import { moduleOf } from "../app/media";
 import { galleryColour, worksIn } from "../app/galleryData";
 import { MediaCounts } from "../app/MediaCounts";
-import type { Measure } from "../app/types";
 import { barColour, useChromeTab } from "../tabs";
 import OmnibusBarchart from "./Barchart";
 import FranchiseCredits from "./FranchiseCredits";
@@ -63,8 +63,6 @@ const HEADER_STRIP_SX = {
   overflow: "hidden",
 } as const;
 const HEADER_CELL_SX = { height: "100%", flex: "0 0 auto" } as const;
-
-const MEASURE_KEYS = ["Hours", "Items"] as const;
 
 /** Every layout, Pictures included: a franchise is few enough works for the clock to hold. */
 const FRANCHISE_LAYOUTS: readonly TimelineLayout[] = ["Across", "Stacked", "Grid", "Pictures"];

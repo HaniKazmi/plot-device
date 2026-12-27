@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { CURRENT_YEAR, YearMonthDay, type YearNumber } from "../../src/common/date";
-import { allInFlight, electNow, hasNow, omniTitle, recentlyFinished, unionTotals } from "../../src/omnibus/adapter";
+import {
+  allInFlight,
+  closedLaterFirst,
+  electNow,
+  hasNow,
+  omniTitle,
+  recentlyFinished,
+  unionTotals,
+} from "../../src/omnibus/adapter";
 import type { MediumLazy } from "../../src/common/medium";
 import { MEDIA as MEDIA_ORDER, type Medium } from "../../src/utils/types";
-import { earliestYear } from "../../src/omnibus/filterUtils";
+import { earliestYear } from "../../src/omnibus/filters";
 import { measureOf, omniHours, toOmniItems, visibleLibrary } from "../../src/app/library";
 import { omniArtwork } from "../../src/app/media";
 import { measureOf as movieMeasureOf } from "../../src/movie/statsData";
@@ -344,6 +352,18 @@ describe("electing what each medium is on now", () => {
 
     expect(now.game).toBeUndefined();
     expect(now.movie).toBe(latest);
+  });
+});
+
+describe("closedLaterFirst", () => {
+  it("treats two in-progress items as tied rather than NaN", () => {
+    const items = toOmniItems(
+      library({
+        game: [videoGame({ name: "A", endDate: undefined }), videoGame({ name: "B", endDate: undefined })],
+      }),
+    );
+
+    expect(closedLaterFirst(items[0], items[1])).toBe(0);
   });
 });
 

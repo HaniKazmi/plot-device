@@ -1,5 +1,6 @@
 import { formatDate } from "../common/date";
 import { shapeRatioValues } from "../common/cardArrangement";
+import type { OmniItem } from "../common/medium";
 import type { CardRowSizing } from "../common/Stats";
 import type { ShelfItem } from "./galleryData";
 import { moduleOf } from "./media";
@@ -31,12 +32,18 @@ export const MIXED_CARD_SIZING: CardRowSizing = {
   pictureHeightFor: (width) => Math.round(width / shapeRatioValues.banner),
 };
 
+const datedLabels = (item: Pick<OmniItem, "closeDate">, title: string): string[][] => [
+  [item.closeDate ? formatDate(item.closeDate) : "In progress"],
+  [title],
+];
+
 /**
  * The strip under a shelf card in a drill-down: the work's name when the card stands for the whole
  * work (or a folded shared-poster run), and the entry's own disambiguated title (`Show S2`) when a
  * show's seasons carry unique posters and stand individually beside one another.
  */
-export const workLabels = (item: ShelfItem): string[][] => [
-  [item.closeDate ? formatDate(item.closeDate) : "In progress"],
-  [item.posterEntry ? moduleOf(item).title(item.source) : item.name],
-];
+export const workLabels = (item: ShelfItem): string[][] =>
+  datedLabels(item, item.posterEntry ? moduleOf(item).title(item.source) : item.name);
+
+/** The strip under an individual union entry thumbnail: when it closed, over its medium-specific title. */
+export const omniLabels = (item: OmniItem): string[][] => datedLabels(item, moduleOf(item).title(item.source));

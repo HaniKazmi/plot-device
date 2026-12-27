@@ -1,5 +1,5 @@
 import type { CardZoomScope } from "../common/cardHierarchy";
-import { groupByCategory, type DrilldownGroup } from "../common/statsData";
+import type { DrilldownGroup } from "../common/statsData";
 import { latestOf, type YearMonthDay } from "../common/date";
 import { byDate } from "../common/finishedData";
 import {
@@ -18,9 +18,8 @@ import {
 } from "../utils/types";
 import { IN_PROGRESS } from "../common/finishedData";
 import { moduleOf, omniArtwork, omniWork } from "./media";
-import { measureOf } from "./library";
+import { measureOf, type Measure } from "./library";
 import type { OmniItem } from "../common/medium";
-import type { Measure } from "./types";
 import "../utils/arrayUtils";
 import "../utils/mapUtils";
 
@@ -205,6 +204,25 @@ const collapseEntries = (
   ...(posterEntry ? { posterEntry: true } : {}),
 });
 
+const collapseShelfWorks = (
+  works: Map<unknown, Map<string, OmniItem[]>>,
+  artsByWork: Map<unknown, Set<string>>,
+  today: YearMonthDay,
+): ShelfItem[] => {
+  const merged: ShelfItem[] = [];
+  for (const [work, byPoster] of works.entries()) {
+    const workHasMultiplePosters = (artsByWork.get(work)?.size ?? 0) > 1;
+    for (const entries of byPoster.values()) {
+      const top = galleryTop(entries);
+      const folded = entries.some((entry) => entry.seriesNumber !== entries[0].seriesNumber);
+      const hasCustomEntryPoster = omniArtwork(top) !== omniArtwork(omniWork(top));
+      const posterEntry = !folded && (workHasMultiplePosters || hasCustomEntryPoster);
+      merged.push(collapseEntries(entries, today, top, posterEntry));
+    }
+  }
+  return merged;
+};
+
 /**
  * One item per `(work, artwork)` per shelf, carrying that poster group's whole time on that shelf.
  *
@@ -233,18 +251,7 @@ export const galleryWorks = (items: OmniItem[], category: GalleryCategory, today
       .push(item);
   }
 
-  return [...shelves.values()].flatMap((works) =>
-    [...works.entries()].flatMap(([work, byPoster]) => {
-      const workHasMultiplePosters = (artsByWork.get(work)?.size ?? 0) > 1;
-      return [...byPoster.values()].map((entries) => {
-        const top = galleryTop(entries);
-        const folded = entries.some((entry) => entry.seriesNumber !== entries[0].seriesNumber);
-        const hasCustomEntryPoster = omniArtwork(top) !== omniArtwork(omniWork(top));
-        const posterEntry = !folded && (workHasMultiplePosters || hasCustomEntryPoster);
-        return collapseEntries(entries, today, top, posterEntry);
-      });
-    }),
-  );
+  return [...shelves.values()].flatMap((works) => collapseShelfWorks(works, artsByWork, today));
 };
 
 /**
@@ -272,29 +279,34 @@ export const galleryGroups = (
   sort: GallerySort,
   /** Taken as the date of anything still open: an item with no close is the one being met now. */
   today: YearMonthDay,
-): Shelf[] =>
-  groupByCategory(
-    galleryWorks(items, category, today),
-    (item) => galleryValue(item, category),
-    (group) => (measure === "Items" ? worksIn(group) : measureOf(group, measure)),
-    // No picker: the shelf reorders its own members below and fronts itself with the first of
-    // them, so one chosen here would be reduced over every group and then thrown away.
-    undefined,
-  )
-    // Ordered once here rather than again at each surface: the shelf, its drill-down and the card
-    // fronting it all read one array, so the strip cannot open with a different picture than the
-    // one the group claims. `top` is taken from that array rather than from `groupByCategory`'s own
-    // pick, because the two agree only while the strip is ordered by size.
-    .map((group) => {
-      const all = galleryStripOrder(group.all, sort);
-      // A shelf's date is the latest `metDate` among its works, not the latest close: a close read
-      // here would be each work's representative's, and a representative is the biggest entry
-      // rather than the last one.
-      return { ...group, all, top: all[0], metDate: latestOf(all, (item) => item.metDate) };
-    })
-    // Re-sorted rather than left as `groupByCategory` ordered it, so the one rule that decides the
-    // shelves' order is stated here whichever sort is on.
-    .toSorted(sort === "recent" ? byLatestMet : byMeasure);
+): Shelf[] => {
+  const artsByWork = new Map<unknown, Set<string>>();
+  const shelves = new Map<string, Map<unknown, Map<string, OmniItem[]>>>();
+
+  for (const item of items) {
+    const work = workOf(item);
+    const art = omniArtwork(item);
+    if (art) artsByWork.setIfAbsent(work, new Set()).add(art);
+    const key = galleryValue(item, category);
+    if (!key) continue;
+    shelves
+      .setIfAbsent(key, new Map<unknown, Map<string, OmniItem[]>>())
+      .setIfAbsent(work, new Map<string, OmniItem[]>())
+      .setIfAbsent(art ?? "", [])
+      .push(item);
+  }
+
+  const groups: Shelf[] = [];
+  for (const [name, works] of shelves.entries()) {
+    const merged = collapseShelfWorks(works, artsByWork, today);
+    const count = measure === "Items" ? works.size : measureOf(merged, measure);
+    if (count <= 0) continue;
+    const all = galleryStripOrder(merged, sort);
+    groups.push({ name, count, all, top: all[0], metDate: latestOf(all, (item) => item.metDate) });
+  }
+
+  return groups.toSorted(sort === "recent" ? (a, b) => byLatestMet(a, b) || byMeasure(a, b) : byMeasure);
+};
 
 /** A shelf, and when anything standing on it was last met. */
 export interface Shelf extends DrilldownGroup<ShelfItem> {

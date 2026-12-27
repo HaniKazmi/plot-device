@@ -1,13 +1,13 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
 import { preload } from "react-dom";
-// A type import and not a plain one: `tabs.ts` imports the five entry components eagerly and each
-// reaches the medium registry, so evaluating it from here — which every `module.ts` reaches through
-// `useData` — would build the registry from inside `tabs.ts`'s own temporal dead zone. Only the
-// statement form is erased per file, which is what a bundler transpiling one file at a time reads.
-import type { SheetTab } from "../tabs.ts";
 import { arrayToJson } from "../utils/arrayUtils.ts";
 import { isGrant, parseSession, type Session } from "./token.ts";
+
+export interface SheetRange {
+  spreadsheetId: string;
+  range: string;
+}
 
 const g_script = "https://accounts.google.com/gsi/client";
 
@@ -79,7 +79,7 @@ interface GoogleAuthContextType {
   signedIn: boolean;
   authorise?: () => void;
   signOut?: () => void;
-  fetchAndConvertSheet: <T>(tab: SheetTab, jsonConverter: (array: Record<string, string>[]) => T) => Promise<T>;
+  fetchAndConvertSheet: <T>(tab: SheetRange, jsonConverter: (array: Record<string, string>[]) => T) => Promise<T>;
 }
 
 const GoogleAuthContext = createContext<GoogleAuthContextType | null>(null);
@@ -187,7 +187,7 @@ export const GoogleAuthProvider = ({ children }: { children: ReactNode }) => {
   const signOut = signedIn ? endSession : undefined;
 
   const fetchAndConvertSheet = async <T,>(
-    { spreadsheetId, range }: SheetTab,
+    { spreadsheetId, range }: SheetRange,
     jsonConverter: (array: Record<string, string>[]) => T,
   ): Promise<T> => {
     // Only the request is guarded. A converter throw means the sheet holds something it should

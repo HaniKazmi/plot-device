@@ -1,7 +1,6 @@
 import type { YearNumber } from "../common/date";
 import type { OmniItem } from "../common/medium";
-import { media } from "../app/types";
-import type { Medium } from "../utils/types";
+import { MEDIA, type Medium } from "../utils/types";
 import { closedLaterFirst } from "./adapter";
 
 /** One year of the union: everything it counts, and the work each medium is remembered by. */
@@ -20,10 +19,10 @@ export interface YearbookYear {
  * goes to the one closed later, the year's end being nearer to how it is remembered; a work still
  * going counts as the latest of all.
  */
-const ahead = (medium: Medium) => (a: OmniItem, b: OmniItem) => {
-  const by = medium === "movie" ? (item: OmniItem) => item.score ?? -1 : (item: OmniItem) => item.hours;
-  const difference = by(b) - by(a);
-  return difference || closedLaterFirst(a, b);
+const isAhead = (candidate: OmniItem, incumbent: OmniItem, medium: Medium): boolean => {
+  const diff =
+    medium === "movie" ? (candidate.score ?? -1) - (incumbent.score ?? -1) : candidate.hours - incumbent.hours;
+  return diff !== 0 ? diff > 0 : closedLaterFirst(candidate, incumbent) < 0;
 };
 
 /**
@@ -35,12 +34,18 @@ export const yearbook = (items: readonly OmniItem[]): YearbookYear[] => {
   const byYear = Map.groupBy(items, (item) => item.year);
   return [...byYear.entries()]
     .toSorted(([a], [b]) => b - a)
-    .map(([year, inYear]) => ({
-      year,
-      items: inYear,
-      headliners: media.flatMap((medium) => {
-        const ofMedium = inYear.filter((item) => item.medium === medium);
-        return ofMedium.length ? [ofMedium.toSorted(ahead(medium))[0]] : [];
-      }),
-    }));
+    .map(([year, inYear]) => {
+      const best: Partial<Record<Medium, OmniItem>> = {};
+      for (let i = 0; i < inYear.length; i++) {
+        const item = inYear[i];
+        const incumbent = best[item.medium];
+        if (!incumbent || isAhead(item, incumbent, item.medium)) best[item.medium] = item;
+      }
+      const headliners: OmniItem[] = [];
+      for (const medium of MEDIA) {
+        const winner = best[medium];
+        if (winner) headliners.push(winner);
+      }
+      return { year, items: inYear, headliners };
+    });
 };

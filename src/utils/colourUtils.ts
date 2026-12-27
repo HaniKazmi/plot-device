@@ -1,7 +1,4 @@
-import { FastAverageColor, type FastAverageColorResult } from "fast-average-color";
 import { Colour } from "./types";
-
-const fac = new FastAverageColor();
 
 /** The colour read for each picture, one per picture wherever it is drawn: the hero, a card, a dialog. */
 const map: Record<string, Colour> = {};
@@ -91,16 +88,6 @@ const colourForImgAsync = (img: HTMLImageElement, onColour: (colour: Colour) => 
 };
 
 /**
- * Whether the canvas read produced no pixels at all.
- *
- * Every fast-average-color algorithm bails to its `defaultColor` — fully transparent, and so
- * `#000000` in hex — the moment the accumulated alpha is zero. A drawn image always carries
- * alpha, so a zero total means `drawImage` wrote nothing, not that the banner is black. The two
- * are indistinguishable from the hex alone, which is why the alpha channel is the thing checked.
- */
-const isEmptyRead = (colour: FastAverageColorResult) => colour.value[3] === 0;
-
-/**
  * A second pass costs one more decode and rescues an image whose pixels were not ready for the
  * first. Past that the failure is not transient and retrying in a loop just burns main thread.
  */
@@ -122,9 +109,7 @@ const extractColourFromImg = async (img: HTMLImageElement, key: string): Promise
       // decodes lazily and discards the decoded frame of an image it is not currently painting,
       // and drawing an image in that state to a canvas silently writes transparent pixels.
       // `decode()` resolves only once there is a frame ready to draw; it also subsumes waiting
-      // for load, so an image that has not arrived yet is handled by the same await. A rejection
-      // still leaves the read worth attempting: fast-average-color reports its own error if the
-      // image really is unreadable.
+      // for load, so an image that has not arrived yet is handled by the same await.
       await img.decode().catch(() => {});
 
       const pixels = readPixels(img);
@@ -132,21 +117,13 @@ const extractColourFromImg = async (img: HTMLImageElement, key: string): Promise
       const vivid = vividColour(pixels);
       if (vivid) return (map[key] = vivid);
 
-      let colour = await fac.getColorAsync(img, {
-        algorithm: "dominant",
-        ignoredColor: [
-          [255, 255, 255, 255, 5], // white
-          [0, 0, 0, 255, 5], // black
-        ],
-      });
-      if (isEmptyRead(colour)) continue;
+      const fallback = dominantColour(pixels);
+      if (!fallback) continue;
+      if (isUsableColour(fallback)) return (map[key] = fallback);
 
-      if (!isUsableColour(colour.hex)) {
-        const simple = await fac.getColorAsync(img, { algorithm: "simple" });
-        if (!isEmptyRead(simple)) colour = simple;
-      }
-
-      return (map[key] = colour.hex as Colour);
+      const simple = averageColour(pixels);
+      if (simple && isUsableColour(simple)) return (map[key] = simple);
+      return (map[key] = fallback);
     }
 
     // Deliberately not cached and not applied: a card left with no colour keeps the theme's own
@@ -167,17 +144,35 @@ const extractColourFromImg = async (img: HTMLImageElement, key: string): Promise
  */
 const VIVID_SAMPLE_SIDE = 128;
 
+/**
+ * One lazily created software-backed scratch canvas shared across all reads so scrolling through
+ * cards never allocates hundreds of `<canvas>` elements or triggers GPU readbacks.
+ */
+let scratchCanvas: HTMLCanvasElement | undefined;
+let scratchContext: CanvasRenderingContext2D | null | undefined;
+
 const readPixels = (img: HTMLImageElement): Uint8ClampedArray | undefined => {
   const scale = Math.min(1, VIVID_SAMPLE_SIDE / Math.max(img.naturalWidth, img.naturalHeight, 1));
   const width = Math.max(1, Math.round(img.naturalWidth * scale));
   const height = Math.max(1, Math.round(img.naturalHeight * scale));
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) return undefined;
-  context.drawImage(img, 0, 0, width, height);
-  return context.getImageData(0, 0, width, height).data;
+  if (!scratchCanvas) {
+    scratchCanvas = document.createElement("canvas");
+    scratchContext = scratchCanvas.getContext("2d", { willReadFrequently: true });
+  }
+  if (!scratchContext) return undefined;
+  if (scratchCanvas.width !== width) scratchCanvas.width = width;
+  if (scratchCanvas.height !== height) scratchCanvas.height = height;
+  scratchContext.clearRect(0, 0, width, height);
+  try {
+    scratchContext.drawImage(img, 0, 0, width, height);
+    return scratchContext.getImageData(0, 0, width, height).data;
+  } catch (err) {
+    // Drawing a tainted image permanently flips the canvas's origin-clean flag; drop the shared
+    // canvas so subsequent clean images are not rejected with SecurityError.
+    scratchCanvas = undefined;
+    scratchContext = undefined;
+    throw err;
+  }
 };
 
 /** Whether a canvas read wrote anything: `drawImage` on an undecoded frame writes transparency. */
@@ -207,6 +202,59 @@ const hueOf = (red: number, green: number, blue: number, max: number, chroma: nu
 
 const toHex = (channel: number) => Math.round(channel).toString(16).padStart(2, "0");
 
+const rgbToHex = (r: number, g: number, b: number): Colour => `#${toHex(r)}${toHex(g)}${toHex(b)}` as Colour;
+
+/**
+ * Dominant colour over already-read RGBA pixels (quantised in 24-step buckets, ignoring near-white
+ * and near-black pixels), used when a picture holds no vivid hue (monochrome/greyscale artwork).
+ */
+const dominantColour = (pixels: ArrayLike<number>): Colour | undefined => {
+  const buckets = new Map<number, [r: number, g: number, b: number, count: number]>();
+  for (let i = 0; i + 3 < pixels.length; i += 4) {
+    const alpha = pixels[i + 3];
+    if (alpha === 0) continue;
+    const red = pixels[i];
+    const green = pixels[i + 1];
+    const blue = pixels[i + 2];
+    if ((red >= 250 && green >= 250 && blue >= 250) || (red <= 5 && green <= 5 && blue <= 5)) continue;
+
+    const key =
+      ((Math.round(red / 24) & 0xf) << 8) | ((Math.round(green / 24) & 0xf) << 4) | (Math.round(blue / 24) & 0xf);
+    const entry = buckets.get(key);
+    if (entry) {
+      entry[0] += red * alpha;
+      entry[1] += green * alpha;
+      entry[2] += blue * alpha;
+      entry[3] += alpha;
+    } else {
+      buckets.set(key, [red * alpha, green * alpha, blue * alpha, alpha]);
+    }
+  }
+
+  let best: [number, number, number, number] | undefined;
+  for (const entry of buckets.values()) {
+    if (!best || entry[3] > best[3]) best = entry;
+  }
+  return best ? rgbToHex(best[0] / best[3], best[1] / best[3], best[2] / best[3]) : undefined;
+};
+
+/** Simple alpha-weighted average over already-read RGBA pixels. */
+const averageColour = (pixels: ArrayLike<number>): Colour | undefined => {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let totalAlpha = 0;
+  for (let i = 0; i + 3 < pixels.length; i += 4) {
+    const alpha = pixels[i + 3];
+    if (alpha === 0) continue;
+    r += pixels[i] * alpha;
+    g += pixels[i + 1] * alpha;
+    b += pixels[i + 2] * alpha;
+    totalAlpha += alpha;
+  }
+  return totalAlpha > 0 ? rgbToHex(r / totalAlpha, g / totalAlpha, b / totalAlpha) : undefined;
+};
+
 /**
  * The most vivid colour a picture holds a real share of, from its RGBA pixels: the hue whose
  * pixels add up to the most saturation, each pixel counting by how saturated it is, averaged over
@@ -216,31 +264,41 @@ const toHex = (channel: number) => Math.round(channel).toString(16).padStart(2, 
  * hue covers `MIN_COVERAGE` of the picture.
  */
 export const vividColour = (pixels: ArrayLike<number>): Colour | undefined => {
-  const weight = new Array<number>(HUE_BUCKETS).fill(0);
-  const count = new Array<number>(HUE_BUCKETS).fill(0);
-  const sums = Array.from({ length: HUE_BUCKETS }, () => [0, 0, 0]);
+  const weight = new Float64Array(HUE_BUCKETS);
+  const count = new Uint32Array(HUE_BUCKETS);
+  const sumR = new Float64Array(HUE_BUCKETS);
+  const sumG = new Float64Array(HUE_BUCKETS);
+  const sumB = new Float64Array(HUE_BUCKETS);
   let opaque = 0;
 
   for (let i = 0; i + 3 < pixels.length; i += 4) {
-    const [red, green, blue, alpha] = [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]];
+    const alpha = pixels[i + 3];
     if (alpha < 128) continue;
     opaque++;
-    const max = Math.max(red, green, blue);
-    const chroma = max - Math.min(red, green, blue);
+    const red = pixels[i];
+    const green = pixels[i + 1];
+    const blue = pixels[i + 2];
+    const max = red >= green ? (red >= blue ? red : blue) : green >= blue ? green : blue;
+    const min = red <= green ? (red <= blue ? red : blue) : green <= blue ? green : blue;
+    const chroma = max - min;
     const lightness = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
     if (chroma < MIN_CHROMA || lightness < 30 || lightness >= 230) continue;
 
     const bucket = Math.floor(hueOf(red, green, blue, max, chroma) / (360 / HUE_BUCKETS)) % HUE_BUCKETS;
     weight[bucket] += chroma;
     count[bucket]++;
-    sums[bucket][0] += red * chroma;
-    sums[bucket][1] += green * chroma;
-    sums[bucket][2] += blue * chroma;
+    sumR[bucket] += red * chroma;
+    sumG[bucket] += green * chroma;
+    sumB[bucket] += blue * chroma;
   }
 
-  const best = weight.indexOf(Math.max(...weight));
+  let best = 0;
+  for (let b = 1; b < HUE_BUCKETS; b++) {
+    if (weight[b] > weight[best]) best = b;
+  }
   if (weight[best] === 0 || count[best] < opaque * MIN_COVERAGE) return undefined;
 
-  const colour = ("#" + sums[best].map((sum) => toHex(sum / weight[best])).join("")) as Colour;
+  const w = weight[best];
+  const colour = rgbToHex(sumR[best] / w, sumG[best] / w, sumB[best] / w);
   return isUsableColour(colour) ? colour : undefined;
 };

@@ -2,7 +2,7 @@ import { type TypedCardMediaImage } from "../common/Card";
 import type { CardZoomScope } from "../common/cardHierarchy";
 import { MEDIA_LAZY } from "./mediaLazy";
 import { type OmniItem } from "../common/medium";
-import { mediumToShape } from "./types";
+import { mediumToShape } from "./media";
 
 /**
  * One item of the union as its own tab's card.

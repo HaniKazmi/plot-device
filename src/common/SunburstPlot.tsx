@@ -1,0 +1,114 @@
+import { useTheme } from "@mui/material";
+import { SunburstSeries } from "@highcharts/react/series/Sunburst";
+import type {} from "@mui/material/themeCssVarsAugmentation";
+import { Chart } from "../highcharts";
+import { format } from "../utils/mathUtils";
+import type { SunburstEntry } from "./sunburstData";
+
+/**
+ * The tooltip's line, Highcharts' own `<b>{point.name}</b>: {point.value}` with the value printed
+ * through the caller's `displayValue`. At module scope because Highcharts binds the point to
+ * `this`, which opts a component out of the React Compiler.
+ */
+const wedgeFormatter = (displayValue: (value: number) => number) =>
+  function (this: { name: string; value?: number }) {
+    return `<b>${this.name}</b>: ${format(displayValue(this.value ?? 0))}<br/>`;
+  };
+
+/**
+ * Fades the outermost ring so leaf items read as detail rather than structure.
+ * Lives outside the component because the React Compiler cannot compile a function
+ * containing `this`, and Highcharts binds the chart to `this` on its render event.
+ */
+const dimLeafRing = (leafLevel: number) =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function (this: any) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.series[0].points.forEach((point: any) => {
+      if (point.node.level === leafLevel && point.graphic) {
+        point.graphic.css({ opacity: 0.5 });
+      }
+    });
+  };
+
+export interface SunburstPlotProps {
+  chartKey: string;
+  height: string;
+  generatedData: SunburstEntry[];
+  rootId: string;
+  leafLevel: number;
+  hide: boolean;
+  leaves?: "drilled" | "always";
+  displayValue: (value: number) => number;
+  onDrill: (newRootId: string) => void;
+}
+
+/**
+ * The Highcharts Sunburst plot, split into its own lazy chunk so Omnibus (which never renders a
+ * Sunburst) and folded phone cards never download `SunburstSeries` or Highcharts.
+ */
+const SunburstPlot = ({
+  chartKey,
+  height,
+  generatedData,
+  rootId,
+  leafLevel,
+  hide,
+  leaves,
+  displayValue,
+  onDrill,
+}: SunburstPlotProps) => {
+  const theme = useTheme();
+
+  return (
+    <Chart
+      key={chartKey}
+      containerProps={{ style: { height } }}
+      options={{
+        chart: {
+          backgroundColor: "transparent",
+          style: {
+            color: theme.vars.palette.text.primary,
+          },
+          events: {
+            // Asked for from the top, the ring is the reading rather than detail under it.
+            render: leaves === "always" ? undefined : dimLeafRing(leafLevel),
+          },
+        },
+      }}
+    >
+      <SunburstSeries
+        data={generatedData}
+        options={{
+          allowTraversingTree: true,
+          rootId,
+          name: "All",
+          tooltip: { pointFormatter: wedgeFormatter(displayValue) },
+          events: {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            setRootNode: (event: any) => {
+              onDrill(event.newRootId);
+            },
+          },
+          levels: [
+            {
+              level: 1,
+              colorByPoint: true,
+            },
+            {
+              level: leafLevel,
+              dataLabels: {
+                enabled: !hide,
+              },
+              levelSize: {
+                value: hide ? 0 : 1,
+              },
+            },
+          ],
+        }}
+      />
+    </Chart>
+  );
+};
+
+export default SunburstPlot;

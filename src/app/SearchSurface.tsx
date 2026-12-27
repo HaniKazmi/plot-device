@@ -29,14 +29,13 @@ import { useScheme } from "../common/useScheme";
 import { franchiseToColour, mediumToColour, type Colour, type Medium, type Scheme } from "../utils/types";
 import type { OmniItem } from "../common/medium";
 import { Dot, MediumDot } from "./MediaCounts";
-import { MEDIA as MEDIA_MODULES, moduleOf, omniArtwork } from "./media";
+import { MEDIA as MEDIA_MODULES, mediumToShape, moduleOf, omniArtwork } from "./media";
 import OmniCardMediaImage from "./CardMediaImage";
 import { MIXED_CARD_SIZING, workLabels } from "./cardData";
 import { shelfItemScope } from "./galleryData";
 import { useLibrary, type Library } from "./library";
 import { mediumBand } from "./mediumBand";
-import { usePage } from "./page";
-import { PAGE_MODULES, PAGE_STORES, pageCount } from "./pageState";
+import { PAGE_MODULES, pageCount, usePage } from "./pageState";
 import {
   attributeAction,
   attributeWorks,
@@ -55,8 +54,9 @@ import {
   type SearchEntry,
   type SearchGroup,
 } from "./searchData";
-import { media, mediumToShape } from "./types";
-import Tabs, { atTabRoot, tabForId, tabInk, useOtherTabs } from "../tabs";
+import { MEDIA } from "../utils/types";
+import Tabs, { atTabRoot, tabInk, useOtherTabs } from "../tabs";
+import type { SvgIconComponent } from "@mui/icons-material";
 
 /**
  * What a chosen hit opens over the page: one work's or franchise's expanded card, or an attribute's
@@ -66,15 +66,50 @@ type Picked = (
   { kind: "item"; item: OmniItem; scope?: CardZoomScope } | { kind: "shelf"; attribute: AttributeEntry }
 ) & { at: string };
 
-interface FranchiseLayer {
-  item: OmniItem;
-  at: string;
-}
+const HIDDEN_HOST_SX = {
+  position: "fixed",
+  width: "1px",
+  height: "1px",
+  overflow: "hidden",
+  opacity: 0,
+  pointerEvents: "none",
+} as const;
 
-interface ShelfLayer {
-  attribute: AttributeEntry;
-  at: string;
-}
+/** Renders either an offscreen-mounted expanded card or an attribute shelf for one opened layer. */
+const LayerHost = ({
+  layer,
+  prefix,
+  library,
+  onClose,
+}: {
+  layer: Picked;
+  prefix: string;
+  library: Library | undefined;
+  onClose: () => void;
+}) =>
+  layer.kind === "shelf" ? (
+    library ? (
+      <AttributeShelf
+        attribute={layer.attribute}
+        library={library}
+        onClose={onClose}
+      />
+    ) : null
+  ) : (
+    <Box
+      aria-hidden
+      sx={HIDDEN_HOST_SX}
+    >
+      <OmniCardMediaImage
+        key={`${prefix}:${layer.item.key}:${layer.scope ?? ""}`}
+        item={layer.item}
+        initialScope={layer.scope}
+        extractColour
+        openOnMount
+        onDetailClosed={onClose}
+      />
+    </Box>
+  );
 
 /**
  * The thumbnail at a hit's left: a banner at the lead's full width, a poster or a cover standing
@@ -100,6 +135,7 @@ const Thumb = ({ item, scheme }: { item: OmniItem; scheme: Scheme }) => {
       // sampling load of the same URL for as long as the cache keeps it.
       crossOrigin="anonymous"
       loading="lazy"
+      decoding="async"
       sx={{ ...size, objectFit: "cover", borderRadius: 0.5, display: "block" }}
     />
   );
@@ -170,6 +206,8 @@ interface TabEntry {
   secondary: readonly string[];
   size: number;
   id: string;
+  icon: SvgIconComponent;
+  colour: string;
   jump: () => void;
 }
 
@@ -227,16 +265,14 @@ const categoryGroup = (categories: CategorySearchEntry[], query: string, scopeTo
     onOpen: () => scopeTo(entry.category),
   }));
 
-const tabGroup = (tabs: TabEntry[], query: string, scheme: Scheme, close: () => void) =>
+const tabGroup = (tabs: TabEntry[], query: string, close: () => void) =>
   chipsGroup("tabs", "Go to", tabs, query, ({ entry, matched }) => {
-    const tab = tabForId(entry.id);
-    const Icon = tab?.icon;
-    const colour = scheme === "dark" ? tab?.darkBar?.ink : tab?.primaryColour;
+    const Icon = entry.icon;
     return {
       key: entry.id,
       title: entry.name,
       matched,
-      lead: Icon && <Icon sx={{ color: colour ?? "text.secondary" }} />,
+      lead: <Icon sx={{ color: entry.colour }} />,
       onOpen: () => {
         close();
         entry.jump();
@@ -252,7 +288,7 @@ const tabGroup = (tabs: TabEntry[], query: string, scheme: Scheme, close: () => 
 const firstTab = (entry: AttributeEntry): string | undefined => Object.keys(entry.counts)[0];
 
 /** Where a tab stands in the app's own order, which is the one every other list of tabs reads in. */
-const TAB_ORDER = new Map(Tabs.map((tab, index) => [tab.id, index]));
+const TAB_ORDER = new Map<string, number>(Tabs.map((tab, index) => [tab.id, index]));
 const tabAt = (tab: string) => TAB_ORDER.get(tab) ?? TAB_ORDER.size;
 
 /**
@@ -263,15 +299,14 @@ const tabAt = (tab: string) => TAB_ORDER.get(tab) ?? TAB_ORDER.size;
  * at 1.25:1, where the ink it pairs with clears 7:1.
  */
 const TabDot = ({ tab, scheme }: { tab: string; scheme: Scheme }) => {
-  const medium = PAGE_MODULES[tab]?.medium;
-  const held = tabForId(tab);
-  return medium ? (
+  const entry = PAGE_MODULES[tab];
+  return entry?.medium ? (
     <MediumDot
-      medium={medium}
+      medium={entry.medium}
       scheme={scheme}
     />
   ) : (
-    <Dot colour={held && (tabInk(held, scheme) as Colour | undefined)} />
+    <Dot colour={entry && (tabInk(entry.tab, scheme) as Colour)} />
   );
 };
 
@@ -291,7 +326,7 @@ const TabDot = ({ tab, scheme }: { tab: string; scheme: Scheme }) => {
  * and its dot states the figure the cut beside it already carries. Two are a comparison.
  */
 const MediumCounts = ({ counts, scheme }: { counts: Partial<Record<Medium, number>>; scheme: Scheme }) => {
-  const held = media.filter((medium) => counts[medium]);
+  const held = MEDIA.filter((medium) => counts[medium]);
   if (held.length < 2) return null;
   return (
     <Stack
@@ -328,7 +363,7 @@ const MediumCounts = ({ counts, scheme }: { counts: Partial<Record<Medium, numbe
  * dots would add to twice what the cut beside them states.
  */
 const mediumCounts = (entry: AttributeEntry): Partial<Record<Medium, number>> =>
-  Object.fromEntries(media.map((medium) => [medium, entry.counts[MEDIA_MODULES[medium].tabId]]));
+  Object.fromEntries(MEDIA.map((medium) => [medium, entry.counts[MEDIA_MODULES[medium].tab.id]]));
 
 /**
  * The swatch an attribute wears, from the vocabulary the schema holding that category already
@@ -368,20 +403,12 @@ export const SearchSurface = ({
   /** A value named elsewhere in the app whose layer was asked for (`openValue`). */
   valueRequest: ValueRequest | null;
 }) => {
-  const scheme = useScheme();
-  const phone = usePhone();
-  const navigate = useNavigate();
   // A page standing under a tab — a franchise's, under the Omnibus — is not that tab's own page:
   // it has none of its filters, and a filter set on the tab is only seen by going there.
   const { pathname } = useLocation();
-  const atRoot = atTabRoot(pathname);
   const library = useLibrary();
   const items = library.items;
-  const index = items && library.whole ? buildSearchIndex(items, library.whole) : undefined;
   const [query, setQuery] = useState("");
-  // The scan runs on the settled text: a keystroke lands in the box at once and the groups follow
-  // at lower priority, so a fast typist is never held behind the previous letter's scan.
-  const deferredQuery = useDeferredValue(query);
   // A layer stands only over the page it was opened over. It is mounted here, beside the page and
   // not inside it, so leaving the page — a franchise named on the card is a way to its own page —
   // would otherwise leave the card standing over the next one. Put away during the render that
@@ -393,51 +420,50 @@ export const SearchSurface = ({
   // once the index it looks the value up in is here, so a press made while the sheets land opens
   // once they have. A slot of its own rather than `picked`, so a value pressed on a card the box
   // opened stands over that card instead of putting it away; it lapses with the path as `picked` does.
+  // Separate slots for franchise cards and attribute shelves so a value pressed on an opened
+  // franchise card opens its shelf above the card, and closing the shelf returns to the card.
   const [answered, setAnswered] = useState<ValueRequest | null>(null);
   const [pending, setPending] = useState<{ request: ValueRequest; at: string } | null>(null);
-  const [franchiseLayer, setFranchiseLayer] = useState<FranchiseLayer | null>(null);
-  const [shelfLayer, setShelfLayer] = useState<ShelfLayer | null>(null);
+  const [franchiseLayer, setFranchiseLayer] = useState<Picked | null>(null);
+  const [shelfLayer, setShelfLayer] = useState<Picked | null>(null);
   const [valueCount, setValueCount] = useState(0);
   if (valueRequest && valueRequest !== answered) {
     setAnswered(valueRequest);
     setPending({ request: valueRequest, at: pathname });
   }
   if (pending && pending.at !== pathname) setPending(null);
-  else if (pending && index) {
-    setPending(null);
-    if (pending.request.category === FRANCHISE_KEY) {
-      const franchise = findFranchise(index, pending.request.value);
-      if (franchise) {
-        setValueCount(valueCount + 1);
-        setFranchiseLayer({ item: franchise.item, at: pathname });
-      }
-    } else {
-      const attribute = findAttribute(index, pending.request.category, pending.request.value);
-      if (attribute) setShelfLayer({ attribute, at: pathname });
-    }
-  }
-  if (franchiseLayer && franchiseLayer.at !== pathname) setFranchiseLayer(null);
-  if (shelfLayer && shelfLayer.at !== pathname) setShelfLayer(null);
+  const pendingHere = pending && pending.at === pathname ? pending : null;
   // Counted so that picking the item whose card is still leaving remounts the card rather than
   // reusing the instance, whose open flag is read once on mount.
   const [pickCount, setPickCount] = useState(0);
   // Set by the box's own transition: true from the moment it has finished leaving the screen, so a
   // close reached by Esc, the ✕ or a hit still fades out with its list under it.
   const [exited, setExited] = useState(true);
-  const tabs: TabEntry[] = useOtherTabs().map((tab) => ({ name: tab.label, secondary: [], size: 0, ...tab }));
-  // The page the box is standing over: its own schema, store, measures and rows. Subscribed to
-  // through the store the tab's charts read, so a filter set here is the filter they are drawn by.
-  const { tab, page: surface, state: pageState } = usePage();
-  // The footer's Clear and ⌘⌫ in This page, one press under two handles.
-  const clearPage = surface && (() => surface.store.dispatch({ type: "resetFilters" }));
-
-  const close = closeSearch;
+  // On screen, which outlasts being open by the exit transition the dialog draws its children
+  // through. `open` alone is what the box animates on; this is what its contents are built for.
+  const drawn = open || !exited;
+  const index = (drawn || pendingHere) && items && library.whole ? buildSearchIndex(items, library.whole) : undefined;
+  if (pendingHere && index) {
+    setPending(null);
+    if (pendingHere.request.category === FRANCHISE_KEY) {
+      const franchise = findFranchise(index, pendingHere.request.value);
+      if (franchise) {
+        setValueCount(valueCount + 1);
+        setFranchiseLayer({ kind: "item", item: franchise.item, scope: "franchise", at: pathname });
+      }
+    } else {
+      const attribute = findAttribute(index, pendingHere.request.category, pendingHere.request.value);
+      if (attribute) setShelfLayer({ kind: "shelf", attribute, at: pathname });
+    }
+  }
+  if (franchiseLayer && franchiseLayer.at !== pathname) setFranchiseLayer(null);
+  if (shelfLayer && shelfLayer.at !== pathname) setShelfLayer(null);
 
   /**
    * Both franchises and works open their Unified Card over whatever page is being read.
    */
   const choose = (entry: FranchiseSearchEntry | ItemSearchEntry) => {
-    close();
+    closeSearch();
     setPickCount(pickCount + 1);
     if (entry.kind === "franchise") {
       setPicked({ kind: "item", item: entry.item, scope: "franchise", at: pathname });
@@ -451,6 +477,108 @@ export const SearchSurface = ({
     });
   };
 
+  /** The same attribute across every library recording it, as the gallery's own drill-down draws a shelf. */
+  const openShelf = (entry: AttributeEntry) => {
+    closeSearch();
+    setPicked({ kind: "shelf", attribute: entry, at: pathname });
+  };
+
+  return (
+    <>
+      {drawn && (
+        <SearchPaletteHost
+          open={open}
+          mode={mode}
+          focusRequest={focusRequest}
+          scope={scope}
+          pathname={pathname}
+          query={query}
+          onQueryChange={setQuery}
+          items={items}
+          index={index}
+          onChoose={choose}
+          onOpenShelf={openShelf}
+          onDrawn={(shown) => setExited(!shown)}
+        />
+      )}
+      {franchiseLayer && (
+        <LayerHost
+          layer={franchiseLayer}
+          prefix={`franchise:${valueCount}`}
+          library={library.whole}
+          onClose={() => setFranchiseLayer(null)}
+        />
+      )}
+      {shelfLayer && (
+        <LayerHost
+          layer={shelfLayer}
+          prefix={`shelf:${valueCount}`}
+          library={library.whole}
+          onClose={() => setShelfLayer(null)}
+        />
+      )}
+      {picked && (
+        <LayerHost
+          layer={picked}
+          prefix={String(pickCount)}
+          library={library.whole}
+          onClose={() => setPicked(null)}
+        />
+      )}
+    </>
+  );
+};
+
+/**
+ * The palette's own host, mounted only while the box is on screen (`open || !exited`).
+ *
+ * Kept below `SearchSurface` so closing the box drops its `usePage()` and `useOtherTabs()`
+ * subscriptions completely — a filter toggle on the page below never re-renders the palette or
+ * rebuilds its chip groups while the box is shut.
+ */
+const SearchPaletteHost = ({
+  open,
+  mode,
+  focusRequest,
+  scope,
+  pathname,
+  query,
+  onQueryChange,
+  items,
+  index,
+  onChoose,
+  onOpenShelf,
+  onDrawn,
+}: {
+  open: boolean;
+  mode: SearchMode;
+  focusRequest: number;
+  scope: string | null;
+  pathname: string;
+  query: string;
+  onQueryChange: (next: string) => void;
+  items: OmniItem[] | undefined;
+  index: ReturnType<typeof buildSearchIndex> | undefined;
+  onChoose: (entry: FranchiseSearchEntry | ItemSearchEntry) => void;
+  onOpenShelf: (entry: AttributeEntry) => void;
+  onDrawn: (shown: boolean) => void;
+}) => {
+  const scheme = useScheme();
+  const phone = usePhone();
+  const navigate = useNavigate();
+  const atRoot = atTabRoot(pathname);
+  // The scan runs on the settled text: a keystroke lands in the box at once and the groups follow
+  // at lower priority, so a fast typist is never held behind the previous letter's scan.
+  const deferredQuery = useDeferredValue(query);
+  const tabs: TabEntry[] = useOtherTabs().map((tab) => ({ name: tab.label, secondary: [], size: 0, ...tab }));
+  // The page the box is standing over: its own schema, store, measures and rows. Subscribed to
+  // through the store the tab's charts read, so a filter set here is the filter they are drawn by.
+  const { tab, page: surface, state: pageState } = usePage();
+  // The footer's Clear and ⌘⌫ in This page, one press under two handles.
+  const clearPage = surface && (() => surface.store.dispatch({ type: "resetFilters" }));
+
+  const close = closeSearch;
+
   /**
    * What ↵ on an attribute does: set it on the tab that holds the category, and go there where
    * that tab is not the one being read.
@@ -460,7 +588,7 @@ export const SearchSurface = ({
    * page has ever been mounted.
    */
   const applyAttribute = (entry: PlacedAttribute) => {
-    const store = PAGE_STORES[entry.tab];
+    const store = PAGE_MODULES[entry.tab].pageState;
     const held = fieldsOf(store.get())[entry.category] as readonly string[];
     store.dispatch(attributeAction(entry, held ?? []));
     close();
@@ -470,12 +598,6 @@ export const SearchSurface = ({
       navigate(`/${entry.tab}`);
       window.scrollTo({ top: 0 });
     }
-  };
-
-  /** The same attribute across every library recording it, as the gallery's own drill-down draws a shelf. */
-  const openShelf = (entry: AttributeEntry) => {
-    close();
-    setPicked({ kind: "shelf", attribute: entry, at: pathname });
   };
 
   /**
@@ -507,8 +629,8 @@ export const SearchSurface = ({
         // worded by what each will list, which for a franchise is the works its view collapses to
         // and not the union entries behind them.
         franchise
-          ? { key: "view", label: `${all(franchise.works)} ›`, onOpen: () => choose(franchise) }
-          : { key: "shelf", label: `${all(attribute.size)} ›`, onOpen: () => openShelf(attribute) },
+          ? { key: "view", label: `${all(franchise.works)} ›`, onOpen: () => onChoose(franchise) }
+          : { key: "shelf", label: `${all(attribute.size)} ›`, onOpen: () => onOpenShelf(attribute) },
         // One chip per tab holding the value, each named by that tab and counted in that tab's own
         // rows — the page the press leaves behind. The tab in hand is among them rather than
         // worded apart: a strip whose chips change with the tab is one a reader has to read again
@@ -521,7 +643,7 @@ export const SearchSurface = ({
           .toSorted((a, b) => tabAt(a.tab) - tabAt(b.tab))
           .map((placed): PaletteReading => ({
             key: placed.tab,
-            label: tabForId(placed.tab)?.name ?? placed.tab,
+            label: PAGE_MODULES[placed.tab]?.tab.name ?? placed.tab,
             count: format(placed.counts[placed.tab]),
             lead: (
               <TabDot
@@ -579,20 +701,12 @@ export const SearchSurface = ({
         />
       ),
       trailing: yearLabel(String(entry.year)),
-      onOpen: () => choose(entry),
+      onOpen: () => onChoose(entry),
     };
   };
 
   const finding = mode === "find";
-  // On screen, which outlasts being open by the exit transition the dialog draws its children
-  // through. `open` alone is what the box animates on; this is what its contents are built for.
-  const drawn = open || !exited;
 
-  // The surface is mounted for the life of the page once opened and subscribes to the store the
-  // tab's own charts are drawn from, so it re-renders on every filter set anywhere. Both of the
-  // answers only a drawn box shows — the scan across the four libraries, and the page's own
-  // filtered population — are built behind that, or a chip pressed in the rail would pay for a
-  // search nobody asked for.
   const paletteGroup = (group: SearchGroup): PaletteGroup => ({
     key: group.key,
     label: group.label,
@@ -611,7 +725,7 @@ export const SearchSurface = ({
   // word nothing can clear.
   const scoped = (scope && index?.categories.find((entry) => entry.category === scope)) || undefined;
   const found: PaletteGroup[] =
-    !drawn || !finding || !index
+    !finding || !index
       ? []
       : (scoped
           ? searchScope(index, scoped.category, deferredQuery)
@@ -623,159 +737,110 @@ export const SearchSurface = ({
   // they are the shortest way anywhere. Offered even while the libraries are still landing — but
   // not inside a scope, where the reader asked for one category's values and a line of places to go
   // is the one thing on the list that is not one of them. The vocabularies go with them.
-  const goTo = scoped ? undefined : tabGroup(tabs, deferredQuery, scheme, close);
+  const goTo = !finding || scoped ? undefined : tabGroup(tabs, deferredQuery, close);
   // The query named the category, so inside it that query matches nothing: the field is handed back
   // empty for the vocabulary it now narrows. A chip is only visible once the query matches its own
   // name, and a category's name is never one of its values, so leaving the query would empty the
   // list every time the row is used as intended.
   const scopeTo = (category: string) => {
-    setQuery("");
+    onQueryChange("");
     setSearchScope(category);
   };
-  const browse = scoped || !index ? undefined : categoryGroup(index.categories, deferredQuery, scopeTo);
+  const browse = !finding || scoped || !index ? undefined : categoryGroup(index.categories, deferredQuery, scopeTo);
   const groups = finding ? [goTo, browse, ...found].filter((group) => group !== undefined) : [];
 
   return (
-    <>
-      <SearchPalette
-        open={open}
-        mode={mode}
-        onMode={setSearchMode}
-        focusRequest={focusRequest}
-        onClose={close}
-        query={query}
-        onQueryChange={setQuery}
-        scope={scoped && { label: keyLabel(scoped.name), onClear: () => setSearchScope(null) }}
-        groups={groups}
-        loading={finding && !index}
-        placeholder={
-          // Unworded inside a scope: the chip beside the field already names the category, where a
-          // placeholder pluralising the label itself reads "Narrow these watcheds…" on the one whose
-          // label is a participle.
-          scoped
-            ? "Narrow these values…"
-            : finding
-              ? "Search games, shows, films, books and franchises"
-              : "Narrow these lists…"
-        }
-        pageContent={
-          surface ? (
-            <SchemaPageControls
-              schema={surface.schema}
-              state={pageState}
-              dispatch={surface.store.dispatch}
-              data={surface.data}
-              measures={surface.measures}
-              earliestYear={surface.earliestYear}
-              query={deferredQuery}
-            />
-          ) : !atRoot ? (
-            <Typography
-              variant="body2"
-              sx={{ ...MUTED_FIGURE_SX, padding: 2 }}
-            >
-              Nothing on this page to narrow. Find still searches every library.
-            </Typography>
-          ) : (
-            /* A page whose sheet is still in flight has no vocabularies to offer and no population
-               to state, and the chord opens this pane from anywhere — the first seconds of a cold
-               visit included. The line is what keeps that from reading as a surface that failed to
-               draw. */
-            <Typography
-              variant="body2"
-              sx={{ ...MUTED_FIGURE_SX, padding: 2 }}
-            >
-              Still loading this page&rsquo;s rows.
-            </Typography>
-          )
-        }
-        onDrawn={(shown) => setExited(!shown)}
-        onClearPage={clearPage}
-        footer={
-          !drawn || finding
-            ? undefined
-            : surface && (
-                <>
-                  {/* What the settings above have left, which the rail's chip states at every other
-                    width: the figure and the controls that moved it belong on one surface, and the
-                    Clear beside it is what undoes the difference. */}
-                  <Typography
-                    variant="caption"
-                    sx={{ color: "text.secondary", flexGrow: 1 }}
-                  >
-                    {narrowedTo(
-                      stated(pageCount(surface, pageState), surface.noun),
-                      surface.store.activeCountOf(pageState),
-                    )}
-                  </Typography>
-                  {/* The chord beside the button it presses, where there is a keyboard to press it on. */}
-                  {!phone && <Kbd>{`${modKey()}⌫`}</Kbd>}
-                  <Button
-                    size="small"
-                    onClick={clearPage}
-                  >
-                    Clear
-                  </Button>
-                </>
-              )
-        }
-        emptyState={
+    <SearchPalette
+      open={open}
+      mode={mode}
+      onMode={setSearchMode}
+      focusRequest={focusRequest}
+      onClose={close}
+      query={query}
+      onQueryChange={onQueryChange}
+      scope={scoped && { label: keyLabel(scoped.name), onClear: () => setSearchScope(null) }}
+      groups={groups}
+      loading={finding && !index}
+      placeholder={
+        // Unworded inside a scope: the chip beside the field already names the category, where a
+        // placeholder pluralising the label itself reads "Narrow these watcheds…" on the one whose
+        // label is a participle.
+        scoped
+          ? "Narrow these values…"
+          : finding
+            ? "Search games, shows, films, books and franchises"
+            : "Narrow these lists…"
+      }
+      pageContent={
+        finding ? null : surface ? (
+          <SchemaPageControls
+            schema={surface.schema}
+            state={pageState}
+            dispatch={surface.store.dispatch}
+            data={surface.data}
+            measures={surface.measures}
+            earliestYear={surface.earliestYear}
+            query={deferredQuery}
+          />
+        ) : !atRoot ? (
           <Typography
             variant="body2"
             sx={{ ...MUTED_FIGURE_SX, padding: 2 }}
           >
-            Nothing named &ldquo;{query.trim()}&rdquo; in the libraries.
+            Nothing on this page to narrow. Find still searches every library.
           </Typography>
-        }
-      />
-      {franchiseLayer && (
-        <Box
-          aria-hidden
-          sx={{ position: "fixed", width: "1px", height: "1px", overflow: "hidden", opacity: 0, pointerEvents: "none" }}
+        ) : (
+          /* A page whose sheet is still in flight has no vocabularies to offer and no population
+             to state, and the chord opens this pane from anywhere — the first seconds of a cold
+             visit included. The line is what keeps that from reading as a surface that failed to
+             draw. */
+          <Typography
+            variant="body2"
+            sx={{ ...MUTED_FIGURE_SX, padding: 2 }}
+          >
+            Still loading this page&rsquo;s rows.
+          </Typography>
+        )
+      }
+      onDrawn={onDrawn}
+      onClearPage={clearPage}
+      footer={
+        finding
+          ? undefined
+          : surface && (
+              <>
+                {/* What the settings above have left, which the rail's chip states at every other
+                  width: the figure and the controls that moved it belong on one surface, and the
+                  Clear beside it is what undoes the difference. */}
+                <Typography
+                  variant="caption"
+                  sx={{ color: "text.secondary", flexGrow: 1 }}
+                >
+                  {narrowedTo(
+                    stated(pageCount(surface, pageState), surface.noun),
+                    surface.store.activeCountOf(pageState),
+                  )}
+                </Typography>
+                {/* The chord beside the button it presses, where there is a keyboard to press it on. */}
+                {!phone && <Kbd>{`${modKey()}⌫`}</Kbd>}
+                <Button
+                  size="small"
+                  onClick={clearPage}
+                >
+                  Clear
+                </Button>
+              </>
+            )
+      }
+      emptyState={
+        <Typography
+          variant="body2"
+          sx={{ ...MUTED_FIGURE_SX, padding: 2 }}
         >
-          <OmniCardMediaImage
-            key={`value:${valueCount}:${franchiseLayer.item.key}`}
-            item={franchiseLayer.item}
-            initialScope="franchise"
-            extractColour
-            openOnMount
-            onDetailClosed={() => setFranchiseLayer(null)}
-          />
-        </Box>
-      )}
-      {shelfLayer && library.whole && (
-        <AttributeShelf
-          attribute={shelfLayer.attribute}
-          library={library.whole}
-          onClose={() => setShelfLayer(null)}
-        />
-      )}
-      {picked?.kind === "shelf" && library.whole && (
-        <AttributeShelf
-          attribute={picked.attribute}
-          library={library.whole}
-          onClose={() => setPicked(null)}
-        />
-      )}
-      {picked?.kind === "item" && (
-        /* The card exists for its dialog alone. Fixed at a pixel rather than `display: none`, so
-           its thumbnail loads and samples the colour the dialog is themed from; hidden from
-           assistive technology and the pointer, since the dialog is what is on screen. */
-        <Box
-          aria-hidden
-          sx={{ position: "fixed", width: "1px", height: "1px", overflow: "hidden", opacity: 0, pointerEvents: "none" }}
-        >
-          <OmniCardMediaImage
-            key={`${pickCount}:${picked.item.key}:${picked.scope ?? ""}`}
-            item={picked.item}
-            initialScope={picked.scope}
-            extractColour
-            openOnMount
-            onDetailClosed={() => setPicked(null)}
-          />
-        </Box>
-      )}
-    </>
+          Nothing named &ldquo;{query.trim()}&rdquo; in the libraries.
+        </Typography>
+      }
+    />
   );
 };
 

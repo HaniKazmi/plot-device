@@ -1,10 +1,10 @@
 import type { YearNumber } from "../common/date";
 import { franchiseIndex } from "../common/franchiseIndex";
-import { countByMedium, type OmniItem } from "../common/medium";
+import type { OmniItem } from "../common/medium";
 import { workOf } from "../app/galleryData";
-import { measureOf } from "../app/library";
+import type { Measure } from "../app/library";
 import { omniWork } from "../app/media";
-import { media, type Measure, type Medium } from "../app/types";
+import { MEDIA, type Medium } from "../utils/types";
 import { closedLaterFirst } from "./adapter";
 
 /** How many of a franchise's works its card pictures, newest first. */
@@ -46,18 +46,38 @@ export const franchiseWorks = (entries: readonly OmniItem[]): OmniItem[] => {
  * vitals counts them: on the raw franchise column, a standalone work being a franchise of one. A
  * tie goes to the one met more recently.
  */
-export const topFranchises = (items: readonly OmniItem[], measure: Measure): FranchiseCard[] =>
-  [...franchiseIndex(items, (item) => item.franchise).entries()]
-    .map(([franchise, entries]) => {
-      const years = entries.map((item) => item.year);
-      const counts = countByMedium(entries);
-      return {
-        franchise,
-        figure: measureOf(entries, measure),
-        from: Math.min(...years) as YearNumber,
-        to: Math.max(...years) as YearNumber,
-        media: media.flatMap((medium) => (counts[medium] ? [{ medium, entries: counts[medium] }] : [])),
-        entries,
-      };
-    })
-    .toSorted((a, b) => b.figure - a.figure || b.to - a.to);
+export const topFranchises = (items: readonly OmniItem[], measure: Measure): FranchiseCard[] => {
+  const byHours = measure === "Hours";
+  const cards: FranchiseCard[] = [];
+
+  for (const [franchise, entries] of franchiseIndex(items, (item) => item.franchise).entries()) {
+    let from = entries[0].year;
+    let to = entries[0].year;
+    let hours = 0;
+    const counts: Record<Medium, number> = { game: 0, show: 0, movie: 0, book: 0 };
+
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (entry.year < from) from = entry.year;
+      if (entry.year > to) to = entry.year;
+      hours += entry.hours;
+      counts[entry.medium]++;
+    }
+
+    const media: { medium: Medium; entries: number }[] = [];
+    for (const medium of MEDIA) {
+      if (counts[medium]) media.push({ medium, entries: counts[medium] });
+    }
+
+    cards.push({
+      franchise,
+      figure: byHours ? Math.floor(hours) : entries.length,
+      from,
+      to,
+      media,
+      entries,
+    });
+  }
+
+  return cards.toSorted((a, b) => b.figure - a.figure || b.to - a.to);
+};

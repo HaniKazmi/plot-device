@@ -2,7 +2,7 @@ import Barchart from "../common/Barchart";
 import { useSelectBox } from "../common/SelectBoxHook";
 import type { OmniItem } from "../common/medium";
 import { BARCHART_SPLITS, omniBarchartRows } from "./barchartData";
-import type { Measure } from "../app/types";
+import type { Measure } from "../app/library";
 import { useScheme } from "../common/useScheme";
 
 /**

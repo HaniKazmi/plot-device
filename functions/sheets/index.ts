@@ -1,8 +1,14 @@
 import { http } from "@google-cloud/functions-framework";
 import { promisify } from "node:util";
-import { gunzip as gunzipCallback, gzip as gzipCallback } from "node:zlib";
+import {
+  brotliCompress as brotliCallback,
+  constants as zlibConstants,
+  gunzip as gunzipCallback,
+  gzip as gzipCallback,
+} from "node:zlib";
 import { createBookStore } from "./book.ts";
 import { loadConfig } from "./config.ts";
+import { acceptsEncoding } from "./encoding.ts";
 import {
   createTokenCache,
   fetchServiceAccountToken,
@@ -23,8 +29,16 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 // by side instead of each waiting behind the last.
 const gzip = promisify(gzipCallback);
 const gunzip = promisify(gunzipCallback);
+const brotli = promisify(brotliCallback);
 
-const serviceAccountToken = createTokenCache(() => fetchServiceAccountToken(config.credentialsPath), nowSeconds);
+const serviceAccountToken = createTokenCache(
+  () => fetchServiceAccountToken(config.credentialsPath, Boolean(config.bookFileId)),
+  nowSeconds,
+);
+
+// Warm the token cache on container cold start so the first incoming read does not wait on the
+// metadata server / JWT exchange.
+void serviceAccountToken().catch(() => {});
 
 const handle = createHandler(config, {
   fetchTokenInfo,
@@ -47,14 +61,15 @@ const handle = createHandler(config, {
  * 494 KB as JSON and 98 KB gzipped, which is the difference between the free tier's 1 GB of egress
  * lasting about two thousand dashboard loads a month and about ten thousand.
  */
-const accepts = (header: string | undefined) => /\bgzip\b/.test(header ?? "");
+const BROTLI_OPTIONS = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } };
 
 http("sheets", async (req, res) => {
   const response = await handle(req);
   res.status(response.status).set(response.headers);
+  const accept = req.get("accept-encoding");
   if (response.gzipped) {
     res.append("Vary", "Accept-Encoding");
-    if (accepts(req.get("accept-encoding"))) res.set("Content-Encoding", "gzip").send(response.gzipped);
+    if (acceptsEncoding(accept, "gzip")) res.set("Content-Encoding", "gzip").send(response.gzipped);
     else res.send(await gunzip(response.gzipped));
     return;
   }
@@ -64,6 +79,7 @@ http("sheets", async (req, res) => {
   }
   const body = JSON.stringify(response.body);
   res.append("Vary", "Accept-Encoding");
-  if (accepts(req.get("accept-encoding"))) res.set("Content-Encoding", "gzip").send(await gzip(body));
+  if (acceptsEncoding(accept, "br")) res.set("Content-Encoding", "br").send(await brotli(body, BROTLI_OPTIONS));
+  else if (acceptsEncoding(accept, "gzip")) res.set("Content-Encoding", "gzip").send(await gzip(body));
   else res.send(body);
 });

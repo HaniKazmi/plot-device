@@ -1,7 +1,7 @@
 import { credits, spanUntil, type MediumModule, type OmniItem } from "../common/medium";
+import { ShowsTab } from "../tabs";
 import { showDataConfig } from "./converter";
-import { guestFilter, showFilters } from "./filters";
-import { pageState } from "./filterUtils";
+import { guestFilter, pageState, showFilters } from "./filters";
 import { earliestYear as earliestYearOf } from "../common/statsData";
 import { asWork, seasonEntry, seasonKey, type Measure, type Season } from "./types";
 
@@ -33,7 +33,8 @@ const seasonItems = (seasons: Season[]): OmniItem[] =>
 
 export const showModule: MediumModule<Season, Measure> = {
   medium: "show",
-  tabId: "shows",
+  tab: ShowsTab,
+  shape: "poster",
   noun: "seasons",
   data: showDataConfig,
   guestFilter,

@@ -1,4 +1,4 @@
-import { useMediaQuery } from "@mui/material";
+import { useMediaMatch } from "./mediaQuery";
 
 /**
  * The primary pointer, which is what decides whether hovering is a thing the reader can do.
@@ -19,4 +19,4 @@ const COARSE = "(pointer: coarse)";
  *
  * Subscribed, so a tablet with a mouse plugged in changes the answer while the page is open.
  */
-export const useCoarsePointer = () => useMediaQuery(COARSE, { noSsr: true });
+export const useCoarsePointer = () => useMediaMatch(COARSE);

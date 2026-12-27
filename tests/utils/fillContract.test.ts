@@ -35,7 +35,7 @@ import {
   VENUES,
   venueToColour,
 } from "../../src/movie/types";
-import { media, mediumToColour } from "../../src/app/types";
+import { MEDIA as media, mediumToColour } from "../../src/utils/types";
 import { groupToColour as bookGroupToColour } from "../../src/book/types";
 import Tabs from "../../src/tabs";
 import { PAPERS, contrast, liveGenres } from "../fixtures/colour";

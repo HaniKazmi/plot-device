@@ -7,11 +7,11 @@ import Tabs, {
   GamesTab,
   allTabs,
   atTabRoot,
+  franchiseAt,
+  franchisePath,
   franchiseTab,
   spreadsheetFor,
   tabForPath,
-  type DarkBar,
-  type Tab,
 } from "../src/tabs";
 import { PAPERS, contrast } from "./fixtures/colour";
 import { FRANCHISE_NAMES, franchiseToColour } from "../src/utils/types";
@@ -143,17 +143,8 @@ describe("allTabs", () => {
 });
 
 describe("the dark app-bar triples", () => {
-  const isColoured = (tab: Tab): tab is Tab & { primaryColour: string; darkBar: DarkBar } =>
-    !!tab.primaryColour && !!tab.darkBar;
-
-  const colouredTabs = Tabs.filter(isColoured);
-
-  it("gives a dark bar to every tab that carries a primary colour", () => {
-    expect(colouredTabs.map((tab) => tab.id)).toEqual(Tabs.filter((tab) => tab.primaryColour).map((tab) => tab.id));
-  });
-
   it("clears 4.5:1 for the ink and 3:1 for the rule against the tint", () => {
-    for (const tab of colouredTabs) {
+    for (const tab of Tabs) {
       const { tint, rule, ink } = tab.darkBar;
       expect(contrast(ink, tint), `${tab.name} ink (${ink}) on tint (${tint})`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(rule, tint), `${tab.name} rule (${rule}) on tint (${tint})`).toBeGreaterThanOrEqual(3);
@@ -161,15 +152,30 @@ describe("the dark app-bar triples", () => {
   });
 
   it("clears the same floors against the dark paper, where both are drawn away from the bar", () => {
-    // `rule` is the dark scheme's `primary.main` (`Google.tsx`), so it draws a lit segment's word
-    // and a picker's lit edge on the paper; `ink` names a tab on a rail chip there. Neither is on
-    // the tint at those sites, and a value solved against the tint alone can be the wrong side of
-    // the floor on the paper — 3:1 for a mark, 4.5 for type.
-    for (const tab of colouredTabs) {
+    for (const tab of Tabs) {
       const { rule, ink } = tab.darkBar;
       expect(contrast(rule, PAPERS.dark), `${tab.name} rule (${rule}) on the dark paper`).toBeGreaterThanOrEqual(3);
       expect(contrast(ink, PAPERS.dark), `${tab.name} ink (${ink}) on the dark paper`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe("franchiseAt", () => {
+  it("names the franchise a page's path was built for, a space included", () => {
+    expect(franchiseAt(franchisePath("Star Wars"))).toBe("Star Wars");
+  });
+
+  it("keeps a slash inside the name as part of it", () => {
+    expect(franchiseAt(franchisePath("AC/DC"))).toBe("AC/DC");
+  });
+
+  it("names nothing on a path that is no franchise's page", () => {
+    expect(franchiseAt("/omnibus")).toBeUndefined();
+    expect(franchiseAt("/games")).toBeUndefined();
+  });
+
+  it("reads a malformed escape as written rather than throwing", () => {
+    expect(franchiseAt("/omnibus/franchise/100%")).toBe("100%");
   });
 });
 

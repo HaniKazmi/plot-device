@@ -2,13 +2,13 @@ import { rankHits, type Hit, type Searchable } from "../common/searchData";
 import { categoryTally, FRANCHISE_KEY, groupHolds, selectedPredicates, type PageSchema } from "../common/filterSchema";
 import { franchiseIndex } from "../common/franchiseIndex";
 import type { YearMonthDay } from "../common/date";
-import { mediumToLabel, type Medium } from "../utils/types";
+import { byDate } from "../common/finishedData";
+import { MEDIA, mediumToLabel, type Medium } from "../utils/types";
 import { eachMedium, moduleOf, omniWork } from "./media";
 import { countByMedium, type OmniItem } from "../common/medium";
 import type { PageAction } from "../common/filterReducer";
 import { omniHours, type Library } from "./library";
-import { galleryGroups, galleryStripOrder, galleryWorks, workOf, type ShelfItem } from "./galleryData";
-import { media } from "./types";
+import { galleryStripOrder, galleryWorks, workOf, type ShelfItem } from "./galleryData";
 import { PAGE_MODULES, type PageRows } from "./pageState";
 import "../utils/arrayUtils";
 import "../utils/mapUtils";
@@ -145,7 +145,9 @@ export type SearchEntry = ItemSearchEntry | ValueSearchEntry;
 
 export interface SearchIndex {
   franchises: FranchiseSearchEntry[];
+  franchiseByName: Map<string, FranchiseSearchEntry>;
   items: ItemSearchEntry[];
+  itemsByMedium: Record<Medium, ItemSearchEntry[]>;
   attributes: AttributeEntry[];
   /** The categories those attributes belong to, as things a query can name. */
   categories: CategorySearchEntry[];
@@ -248,10 +250,15 @@ const indexOver = (items: OmniItem[], library: Library): SearchIndex => {
   });
 
   const attributes = buildAttributeIndex(pages);
+  const franchiseByName = new Map(franchises.map((entry) => [entry.franchise, entry]));
+  const itemsByMedium: Record<Medium, ItemSearchEntry[]> = { game: [], show: [], movie: [], book: [] };
+  for (const entry of workEntries) itemsByMedium[entry.medium].push(entry);
 
   return {
     franchises,
+    franchiseByName,
     items: workEntries,
+    itemsByMedium,
     attributes,
     categories: buildCategoryIndex(attributes, franchises),
     franchiseRows: franchiseRowsByTab(pages),
@@ -508,7 +515,7 @@ export const attributeAction = (entry: PlacedAttribute, held: readonly string[])
 const attributeItems = (library: Library, entry: AttributeEntry): OmniItem[] =>
   eachMedium((medium, module) => {
     const category = module.filters.categories.find((candidate) => (candidate.key as string) === entry.category);
-    const values = entry.values[module.tabId];
+    const values = entry.values[module.tab.id];
     if (!category || !values) return [];
     // A recorded medium always pushed a cell, so the list is never the empty selection that
     // `selectedPredicates` answers with no predicate at all.
@@ -618,8 +625,8 @@ const valueHit = (index: SearchIndex, hit: Hit<AttributeEntry | FranchiseSearchE
  * says more about a value than a shelf of works does.
  */
 export const searchUnion = (index: SearchIndex, query: string, limit = HITS_PER_GROUP): SearchGroup[] => {
-  const attributes = rankHits(index.attributes, query, Infinity);
-  const franchises = rankHits(index.franchises, query, Infinity);
+  const attributes = rankHits(index.attributes, query, limit);
+  const franchises = rankHits(index.franchises, query, limit);
 
   // Merged rather than concatenated, then cut, and only the survivors have their readings worked
   // out: a hit in the merged top N has fewer than N ahead of it and so fewer than N from its own
@@ -636,17 +643,13 @@ export const searchUnion = (index: SearchIndex, query: string, limit = HITS_PER_
       key: "values",
       label: "Genres, tags and series",
       hits: values,
-      total: franchises.hits.length + attributes.hits.length,
+      total: franchises.total + attributes.total,
     },
-    ...media.map((medium) => ({
+    ...MEDIA.map((medium) => ({
       key: medium,
       label: mediumToLabel(medium),
       medium,
-      ...rankHits(
-        index.items.filter((entry) => entry.medium === medium),
-        query,
-        limit,
-      ),
+      ...rankHits(index.itemsByMedium[medium], query, limit),
     })),
   ];
   return groups.filter((group) => group.total > 0);
@@ -679,20 +682,34 @@ export const findAttribute = (index: SearchIndex, category: string, value: strin
 
 /** The franchise entry for a franchise named elsewhere in the app (`openValue`). */
 export const findFranchise = (index: SearchIndex, franchise: string): FranchiseSearchEntry | undefined =>
-  index.franchises.find((entry) => entry.franchise === franchise);
+  index.franchiseByName.get(franchise);
 
 /** The works an attribute holds, for the shelf its own row opens over every library recording it. */
 export const attributeWorks = (library: Library, entry: AttributeEntry, today: YearMonthDay): ShelfItem[] =>
   worksOf(attributeItems(library, entry), today);
 
 /**
- * The franchises met most recently, for the palette before anything is typed: the gallery's own
- * recent order over its franchise shelves, a standalone work's own among them.
+ * The franchises met most recently, for the palette before anything is typed: ordered by the latest
+ * close date (or `today` while an entry is open) across each franchise's items.
  */
-export const recentFranchises = (items: OmniItem[], today: YearMonthDay, limit: number): string[] =>
-  galleryGroups(items, "franchise", "Items", "recent", today)
+export const recentFranchises = (items: OmniItem[], today: YearMonthDay, limit: number): string[] => {
+  const byFranchise = new Map<string, { met: YearMonthDay; works: Set<unknown> }>();
+  for (const item of items) {
+    if (!item.franchise) continue;
+    const met = item.closeDate ?? today;
+    const entry = byFranchise.get(item.franchise);
+    if (!entry) {
+      byFranchise.set(item.franchise, { met, works: new Set([workOf(item)]) });
+    } else {
+      if (byDate(met, entry.met) > 0) entry.met = met;
+      entry.works.add(workOf(item));
+    }
+  }
+  return [...byFranchise.entries()]
+    .toSorted(([, a], [, b]) => byDate(b.met, a.met) || b.works.size - a.works.size)
     .slice(0, limit)
-    .map((shelf) => shelf.name);
+    .map(([name]) => name);
+};
 
 /**
  * One category's values, which is what Find lists once the reader has named it.
@@ -750,9 +767,8 @@ export const searchScope = (index: SearchIndex, category: string, query: string)
  * box draws what it offers and what a query answers with through one mapping.
  */
 export const recentValues = (index: SearchIndex, items: OmniItem[], today: YearMonthDay): SearchGroup[] => {
-  const byName = new Map(index.franchises.map((entry) => [entry.franchise, entry]));
   const lately = recentFranchises(items, today, HITS_PER_GROUP)
-    .map((franchise) => byName.get(franchise))
+    .map((franchise) => index.franchiseByName.get(franchise))
     .filter((entry) => entry !== undefined);
 
   if (lately.length === 0) return [];

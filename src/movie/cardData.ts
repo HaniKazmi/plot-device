@@ -1,8 +1,10 @@
 import type { CardStat, LedgerRow, PanelSubtitlePart } from "../common/Card";
 import {
+  avgScoreStat,
   buildDomainFallbackHierarchy,
   buildSeriesDescriptor,
   seriesIdentifier,
+  sharedFranchiseRow,
   type CardEntryDescriptor,
   type CardFallbackHierarchy,
   type CardSeriesDescriptor,
@@ -133,22 +135,12 @@ export const movieEntryDescriptor = (movie: Movie): CardEntryDescriptor => ({
 });
 
 export const movieSeriesStats = (movies: readonly Movie[], scheme: Scheme): CardStat[] => {
-  const scored = movies.filter((m): m is Movie & { score: number } => m.score !== undefined);
-  const avgScore =
-    scored.length > 0 ? Math.round((scored.map((m) => m.score).sum() / scored.length) * 10) / 10 : undefined;
+  const avg = avgScoreStat(movies, scheme);
   const totalMinutes = movies.map((m) => m.minutes).sum();
   const hours = Math.round((totalMinutes / 60) * 10) / 10;
 
   return [
-    ...(avgScore !== undefined
-      ? [
-          {
-            label: "Avg Score",
-            value: `${avgScore}/10`,
-            colour: scoreBandToColour(scoreBand(Math.round(avgScore)), scheme),
-          },
-        ]
-      : []),
+    ...(avg ? [avg] : []),
     { label: movies.length === 1 ? "Film" : "Films", value: movies.length },
     ...(hours ? [{ label: "Hours", value: hours }] : [{ label: "Minutes", value: totalMinutes }]),
   ];
@@ -170,13 +162,8 @@ export const movieSeriesRows = (movies: readonly Movie[], scheme: Scheme): Ledge
       swatch: genreToColour(latest.genre, scheme),
     },
   ];
-  if (latest.franchise && ordered.every((m) => m.franchise === latest.franchise)) {
-    rows.push({
-      label: "Franchise",
-      ...linked(FRANCHISE_KEY, latest.franchise),
-      swatch: franchiseToColour(latest, scheme) || undefined,
-    });
-  }
+  const franchiseRow = sharedFranchiseRow(ordered, scheme);
+  if (franchiseRow) rows.push(franchiseRow);
   return rows;
 };
 

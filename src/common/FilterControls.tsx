@@ -145,13 +145,18 @@ const colourSx = (colour: Colour | undefined, selected: boolean) => {
  */
 let lastTallies: { schema: PageSchema; data: readonly unknown[]; tallies: CategoryTally[] } | undefined;
 
-type CategoryTally = ReturnType<typeof categoryTally>;
+type CategoryTally = ReturnType<typeof categoryTally> & { folded: Map<string, string> };
 
-/** Every category's vocabulary and figures, one scan of the library apiece. */
+/** Every category's vocabulary, folded strings and figures, one scan of the library apiece. */
 const categoryTallies = (schema: PageSchema, data: readonly unknown[]): CategoryTally[] => {
   if (lastTallies && lastTallies.schema === schema && lastTallies.data === data) return lastTallies.tallies;
 
-  const tallies = schema.categories.map((category) => categoryTally(category, data));
+  const tallies = schema.categories.map((category) => {
+    const tally = categoryTally(category, data);
+    const folded = new Map<string, string>();
+    for (const value of tally.values) folded.set(value, foldText(value));
+    return { ...tally, folded };
+  });
   lastTallies = { schema, data, tallies };
   return tallies;
 };
@@ -314,40 +319,43 @@ const ChipRuns = ({
   scheme: Scheme;
   onToggle: (value: string) => void;
   onToggleGroup: (values: readonly string[], choose: boolean) => void;
-}) => (
-  <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
-    {categoryRuns(values, counts, group, shown).map((run) => {
-      const parent = run.group;
-      const whole = runIsWhole(run, selected);
-      return (
-        <Box
-          key={parent ?? ""}
-          sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}
-        >
-          {parent !== undefined && (
-            <ValueChip
-              value={parent}
-              count={run.count}
-              selected={whole}
-              colour={group?.colourFor?.(parent, scheme)}
-              onToggle={() => onToggleGroup(run.values, !whole)}
-            />
-          )}
-          {(run.shown ?? run.values).map((value) => (
-            <ValueChip
-              key={value}
-              value={parent === undefined ? value : (group?.labelFor?.(value) ?? value)}
-              count={counts.get(value) ?? 0}
-              selected={selected.includes(value)}
-              colour={parent === undefined ? colourFor?.(value) : undefined}
-              onToggle={() => onToggle(value)}
-            />
-          ))}
-        </Box>
-      );
-    })}
-  </Box>
-);
+}) => {
+  const chosenSet = new Set(selected);
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
+      {categoryRuns(values, counts, group, shown).map((run) => {
+        const parent = run.group;
+        const whole = runIsWhole(run, selected);
+        return (
+          <Box
+            key={parent ?? ""}
+            sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}
+          >
+            {parent !== undefined && (
+              <ValueChip
+                value={parent}
+                count={run.count}
+                selected={whole}
+                colour={group?.colourFor?.(parent, scheme)}
+                onToggle={() => onToggleGroup(run.values, !whole)}
+              />
+            )}
+            {(run.shown ?? run.values).map((value) => (
+              <ValueChip
+                key={value}
+                value={parent === undefined ? value : (group?.labelFor?.(value) ?? value)}
+                count={counts.get(value) ?? 0}
+                selected={chosenSet.has(value)}
+                colour={parent === undefined ? colourFor?.(value) : undefined}
+                onToggle={() => onToggle(value)}
+              />
+            ))}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+};
 
 /**
  * A short category stated in one row: its name, then its values as chips.
@@ -424,6 +432,7 @@ const CategoryValues = ({
   label,
   searchable,
   values,
+  folded,
   shown: offered,
   group,
   counts,
@@ -436,6 +445,7 @@ const CategoryValues = ({
   label: string;
   searchable: boolean;
   values: readonly string[];
+  folded: ReadonlyMap<string, string>;
   shown: readonly string[];
   group: FilterGroup | undefined;
   counts: Map<string, number>;
@@ -453,9 +463,13 @@ const CategoryValues = ({
   // — the only place the choice is shown, and the only place it can be taken back. With the field
   // empty the vocabulary keeps its own order, or a short list would reorder itself under a thumb
   // on every press.
+  const selectedSet = searchable && phrase ? new Set(selected) : undefined;
   const shown =
-    searchable && phrase
-      ? [...selected, ...offered.filter((value) => !selected.includes(value) && foldText(value).includes(phrase))]
+    selectedSet && phrase
+      ? [
+          ...selected,
+          ...offered.filter((value) => !selectedSet.has(value) && (folded.get(value) ?? "").includes(phrase)),
+        ]
       : offered;
 
   // The runs are built over the whole vocabulary and only their chips are cut, so a phrase leaving
@@ -587,8 +601,8 @@ export const SchemaPageControls = ({
       <Divider sx={{ marginY: 1 }} />
       {schema.categories.map((category, index) => {
         const chosen = fields[category.key] as readonly string[];
-        const { values, counts } = tallies[index];
-        const matching = phrase ? values.filter((value) => foldText(value).includes(phrase)) : values;
+        const { values, counts, folded } = tallies[index];
+        const matching = phrase ? values.filter((value) => (folded.get(value) ?? "").includes(phrase)) : values;
         // With something typed, a category answering it is open and one answering nothing is
         // dimmed and shut; otherwise the reader opens one at a time, two open lists on a phone
         // pushing the rest of the page below the fold.
@@ -656,6 +670,7 @@ export const SchemaPageControls = ({
                 label={category.label}
                 searchable={Boolean(category.searchable)}
                 values={values}
+                folded={folded}
                 shown={matching}
                 group={category.group}
                 counts={counts}

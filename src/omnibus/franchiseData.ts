@@ -1,19 +1,23 @@
 import type { YearMonthDay } from "../common/date";
-import { franchiseIndex } from "../common/franchiseIndex";
-import { spansMedia, type CreditRole, type OmniItem } from "../common/medium";
+import type { CreditRole, OmniItem } from "../common/medium";
 import type { TopGroup } from "../common/statsData";
-import { byStart, franchiseSummaryRows, franchiseYears, startOf } from "../app/cardHierarchyData";
+import {
+  byStart,
+  franchiseRankings,
+  franchiseSummaryRows,
+  franchiseTally,
+  franchiseYears,
+  startOf,
+} from "../app/franchiseSummary";
 import { galleryStripOrder, galleryValue, workOf, worksIn, type ShelfItem } from "../app/galleryData";
-import { measureOf } from "../app/library";
+import { measureOf, type Measure } from "../app/library";
 import { moduleOf, omniArtwork } from "../app/media";
-import type { Measure } from "../app/types";
 import { mediumToLabel, MEDIA, type Medium } from "../utils/types";
 import { lineOf } from "./timelineData";
 import "../utils/arrayUtils";
 import "../utils/mapUtils";
-import { topFranchises } from "./topFranchisesData";
 
-export { franchiseYears };
+export { franchiseTally, franchiseYears };
 
 /** Every row of the union one franchise column names. */
 export const franchiseItems = (items: OmniItem[], franchise: string): OmniItem[] =>
@@ -21,25 +25,11 @@ export const franchiseItems = (items: OmniItem[], franchise: string): OmniItem[]
 
 /**
  * Where a franchise stands among every franchise in the library by hours — a standalone work being
- * a franchise of one — the same population the Omnibus's own franchise figure counts. Read off the
- * Top franchises wall's own order under Hours, so the card in ninth place opens a page saying ninth.
+ * a franchise of one — using the shared `franchiseRankings` order.
  */
 export const franchiseRank = (items: OmniItem[], franchise: string): { rank: number; of: number } => {
-  const ranked = topFranchises(items, "Hours");
-  return { rank: ranked.findIndex((card) => card.franchise === franchise) + 1, of: ranked.length };
-};
-
-/**
- * How many franchises the union holds, a standalone work's own name included — the Omnibus's own
- * franchise figure, and the population `franchiseRank` ranks within — and how many of them were met
- * in more than one medium, the one figure about franchises no single tab can state.
- */
-export const franchiseTally = (items: readonly OmniItem[]): { franchises: number; acrossMedia: number } => {
-  const index = franchiseIndex(items, (item) => item.franchise);
-  return {
-    franchises: index.size,
-    acrossMedia: [...index.values()].filter(spansMedia).length,
-  };
+  const { rankOf, total } = franchiseRankings(items);
+  return { rank: rankOf.get(franchise) ?? 0, of: total };
 };
 
 /** One line of the dossier. */

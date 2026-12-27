@@ -1,4 +1,4 @@
-import { useRef, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { initialLongPressState, longPress, type LongPressEvent, type LongPressState } from "./longPressReducer";
 
 const useLongPress = (onLongPress: () => void, onClick?: () => void, ms = 300) => {
@@ -12,6 +12,8 @@ const useLongPress = (onLongPress: () => void, onClick?: () => void, ms = 300) =
     onLongPressRef.current = onLongPress;
     onClickRef.current = onClick;
   });
+
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   // What each event means lives in longPress; this only carries the effects out.
   const run = (event: LongPressEvent) => {

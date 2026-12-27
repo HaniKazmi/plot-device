@@ -13,17 +13,19 @@ import { SegmentedControl, type SegmentOption } from "../common/SelectionCompone
 import { useState } from "react";
 import { BRIDGE_KEYS, genreBridge, mediumBridge, type BridgeKey } from "./genreBridgeData";
 import type { OmniItem } from "../common/medium";
-import { media, mediumToColour, mediumToLabel, type Measure } from "../app/types";
+import { galleryColour } from "../app/galleryData";
+import type { Measure } from "../app/library";
 import { useScheme } from "../common/useScheme";
 import {
   decadeToColour,
-  genreToColour,
-  certificateBandToColour,
+  MEDIA,
+  mediumToColour,
+  mediumToLabel,
+  neutralFill,
   releaseDecade,
-  styleToColour,
+  type Colour,
   type Scheme,
 } from "../utils/types";
-import { neutralFill, type Colour } from "../utils/types";
 
 /** The figure's unit, short enough to sit beside a five-digit number in the figure column. */
 const UNIT: Record<Measure, string> = { Hours: "hrs", Items: "items" };
@@ -46,20 +48,8 @@ type Orientation = "byMedium" | "byKey";
  * year wears its decade's, the one time vocabulary the page colours, and a style the fill its
  * band on every home tab wears.
  */
-const rowColour = (name: string, key: BridgeKey, scheme: Scheme): Colour | undefined => {
-  switch (key) {
-    case "genre":
-      return genreToColour(name, scheme);
-    case "certificate":
-      return certificateBandToColour(name, scheme);
-    case "decade":
-      return decadeToColour(name, scheme);
-    case "year":
-      return decadeToColour(releaseDecade(Number(name)), scheme);
-    case "style":
-      return styleToColour(name, scheme);
-  }
-};
+const rowColour = (name: string, key: BridgeKey, scheme: Scheme): Colour | undefined =>
+  key === "year" ? decadeToColour(releaseDecade(Number(name)), scheme) : galleryColour(name, key, scheme);
 
 /**
  * Every genre the reader has spent time in, and how it divides between the four media in the
@@ -165,45 +155,47 @@ const GenreBridge = ({ items, measure }: { items: OmniItem[]; measure: Measure }
         ),
       })}
     >
-      <CardContent>
-        <Stack spacing={1.5}>
-          {/* The key to the bars' colours, above them in the order every bar runs them: the four
-              media, or turned over, the values. Hovering one dims it down every row. */}
-          <Stack
-            direction="row"
-            sx={{ flexWrap: "wrap", columnGap: 1.5, rowGap: 0.5 }}
-          >
-            {(turned
-              ? unturned.map((value) => ({ name: value.name, colour: value.colour ?? neutralFill(scheme) }))
-              : media.map((medium) => ({ name: mediumToLabel(medium), colour: mediumToColour(medium, scheme) }))
-            ).map((entry) => (
-              <Stack
-                key={entry.name}
-                direction="row"
-                spacing={0.5}
-                sx={{ alignItems: "center", cursor: "default" }}
-                onMouseEnter={() => setHovered(entry.name)}
-                onMouseLeave={() => setHovered(null)}
-              >
-                <Swatch
-                  colour={entry.colour}
-                  size={INLINE_SWATCH_SIZE}
-                />
-                <Typography variant="caption">{entry.name}</Typography>
-              </Stack>
+      {() => (
+        <CardContent>
+          <Stack spacing={1.5}>
+            {/* The key to the bars' colours, above them in the order every bar runs them: the four
+                media, or turned over, the values. Hovering one dims it down every row. */}
+            <Stack
+              direction="row"
+              sx={{ flexWrap: "wrap", columnGap: 1.5, rowGap: 0.5 }}
+            >
+              {(turned
+                ? unturned.map((value) => ({ name: value.name, colour: value.colour ?? neutralFill(scheme) }))
+                : MEDIA.map((medium) => ({ name: mediumToLabel(medium), colour: mediumToColour(medium, scheme) }))
+              ).map((entry) => (
+                <Stack
+                  key={entry.name}
+                  direction="row"
+                  spacing={0.5}
+                  sx={{ alignItems: "center", cursor: "default" }}
+                  onMouseEnter={() => setHovered(entry.name)}
+                  onMouseLeave={() => setHovered(null)}
+                >
+                  <Swatch
+                    colour={entry.colour}
+                    size={INLINE_SWATCH_SIZE}
+                  />
+                  <Typography variant="caption">{entry.name}</Typography>
+                </Stack>
+              ))}
+            </Stack>
+            {rows.map((row) => (
+              <BridgeRow
+                key={row.name}
+                row={row}
+                unit={UNIT[measure]}
+                hovered={hovered}
+                onHover={setHovered}
+              />
             ))}
           </Stack>
-          {rows.map((row) => (
-            <BridgeRow
-              key={row.name}
-              row={row}
-              unit={UNIT[measure]}
-              hovered={hovered}
-              onHover={setHovered}
-            />
-          ))}
-        </Stack>
-      </CardContent>
+        </CardContent>
+      )}
     </FoldedChart>
   );
 };

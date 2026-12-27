@@ -31,14 +31,12 @@ describe("the medium registry", () => {
     expect(misfiled).toEqual([]);
   });
 
-  it("names a real tab, without importing one", () => {
-    const ids = Tabs.map((tab) => tab.id);
-
-    expect(mediaModules.map((module) => module.tabId).filter((id) => !ids.includes(id))).toEqual([]);
+  it("points at a registered tab", () => {
+    expect(mediaModules.map((module) => module.tab).filter((tab) => !Tabs.includes(tab))).toEqual([]);
   });
 
   it("gives each tab at most one module, so a tab's page has one medium to read", () => {
-    const ids = mediaModules.map((module) => module.tabId);
+    const ids = mediaModules.map((module) => module.tab.id);
 
     expect(new Set(ids).size).toBe(ids.length);
   });

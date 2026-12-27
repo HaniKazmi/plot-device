@@ -301,15 +301,20 @@ export const scrollBehaviourFor = (distance: number, viewport: number): ScrollBe
  */
 export const assignRows = <T extends { start: YearMonthDay; end: YearMonthDay }>(items: readonly T[]) => {
   /** The day each row's last item ends, from which the row is free again. */
-  const rowEnds: YearMonthDay[] = [];
+  const rowEnds: number[] = [];
 
   return items.map((item) => {
-    // `lte` stringifies both sides and `toString` rebuilds the string every call, so the probe
-    // would re-derive this one once per row it walks past.
-    const start = item.start.toString();
-    let row = rowEnds.findIndex((end) => end.toString() <= start);
-    if (row === -1) row = rowEnds.push(item.end) - 1;
-    else rowEnds[row] = item.end;
+    const start = item.start.dayNumber;
+    const end = item.end.dayNumber;
+    let row = -1;
+    for (let i = 0; i < rowEnds.length; i++) {
+      if (rowEnds[i] <= start) {
+        row = i;
+        break;
+      }
+    }
+    if (row === -1) row = rowEnds.push(end) - 1;
+    else rowEnds[row] = end;
     return row;
   });
 };
@@ -322,7 +327,7 @@ export const assignRows = <T extends { start: YearMonthDay; end: YearMonthDay }>
 export const overlaps = (
   a: { start: YearMonthDay; end: YearMonthDay },
   b: { start: YearMonthDay; end: YearMonthDay },
-) => a.start < b.end && b.start < a.end;
+) => a.start.dayNumber < b.end.dayNumber && b.start.dayNumber < a.end.dayNumber;
 
 /**
  * The items, less each one `apart` answers for that overlaps any other — another such item
@@ -334,7 +339,59 @@ export const overlaps = (
 export const dropOverlapping = <T extends { start: YearMonthDay; end: YearMonthDay }>(
   items: readonly T[],
   apart: (item: T) => boolean,
-): T[] => items.filter((item) => !apart(item) || !items.some((other) => other !== item && overlaps(item, other)));
+): T[] => {
+  const n = items.length;
+  if (n <= 1) return [...items];
+
+  const isApart = items.map(apart);
+  if (!isApart.some(Boolean)) return [...items];
+
+  // Sweep in O(N log N) when all intervals are ordered (`start <= end`); fall back only if an
+  // inverted span was passed directly.
+  for (let i = 0; i < n; i++) {
+    if (items[i].start.dayNumber > items[i].end.dayNumber) {
+      return items.filter(
+        (item, index) => !isApart[index] || !items.some((other) => other !== item && overlaps(item, other)),
+      );
+    }
+  }
+
+  const order = Array.from({ length: n }, (_, i) => i).sort(
+    (a, b) => items[a].start.dayNumber - items[b].start.dayNumber,
+  );
+  const dropped = new Uint8Array(n);
+  let maxEndBefore = -Infinity;
+  let i = 0;
+
+  while (i < n) {
+    const start = items[order[i]].start.dayNumber;
+    let groupEnd = i + 1;
+    while (groupEnd < n && items[order[groupEnd]].start.dayNumber === start) groupEnd++;
+
+    const nextStart = groupEnd < n ? items[order[groupEnd]].start.dayNumber : Infinity;
+    let nonZeroInGroup = 0;
+    let groupMaxEnd = -Infinity;
+    for (let k = i; k < groupEnd; k++) {
+      const end = items[order[k]].end.dayNumber;
+      if (end > start) nonZeroInGroup++;
+      if (end > groupMaxEnd) groupMaxEnd = end;
+    }
+
+    for (let k = i; k < groupEnd; k++) {
+      const idx = order[k];
+      if (!isApart[idx]) continue;
+      const end = items[idx].end.dayNumber;
+      if (maxEndBefore > start || (end > start && nonZeroInGroup >= 2) || nextStart < end) {
+        dropped[idx] = 1;
+      }
+    }
+
+    if (groupMaxEnd > maxEndBefore) maxEndBefore = groupMaxEnd;
+    i = groupEnd;
+  }
+
+  return items.filter((_, idx) => dropped[idx] === 0);
+};
 
 /**
  * Start order, and the shorter item first where two start on the same day.
@@ -354,10 +411,7 @@ export const dropOverlapping = <T extends { start: YearMonthDay; end: YearMonthD
 export const byStartThenShortest = (
   a: { start: YearMonthDay; end: YearMonthDay },
   b: { start: YearMonthDay; end: YearMonthDay },
-) => {
-  const start = a.start.toString().localeCompare(b.start.toString());
-  return start !== 0 ? start : a.end.toString().localeCompare(b.end.toString());
-};
+) => a.start.dayNumber - b.start.dayNumber || a.end.dayNumber - b.end.dayNumber;
 
 /**
  * The packed rows, plus the highest row index used (-1 when there is no data). Links each item to

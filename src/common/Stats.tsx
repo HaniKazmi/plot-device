@@ -1,36 +1,8 @@
-import {
-  Box,
-  Card,
-  CardContent,
-  CardHeader,
-  Dialog,
-  Divider,
-  IconButton,
-  Stack,
-  type SxProps,
-  type Theme,
-  Typography,
-} from "@mui/material";
+import { Box, Card, CardContent, Stack } from "@mui/material";
 import Grid from "@mui/material/Grid";
-import { useHoverDim } from "./hoverDim";
-import { format } from "../utils/mathUtils";
-import { all, stated } from "./population";
-import { groupTotals } from "./statsData";
-import {
-  FooterComponent,
-  ROW_FOOTER_HEIGHT,
-  STRIP_CAPTION_HEIGHT,
-  type CardMediaImageProps,
-  type MediaBand,
-  type TypedCardMediaImage,
-} from "./Card";
-import type { CardZoomScope } from "./cardHierarchy";
-import { ProportionalBar } from "./ProportionalBar";
-import { INLINE_SWATCH_SIZE, Swatch } from "./Swatch";
-import { dimSx, LABEL_SX, MUTED_FIGURE_SX } from "./typography";
-import { NothingMatches } from "./NothingMatches";
-import { useNothingMatches } from "./nothingMatchesContext";
-import { SectionHeader } from "./SectionHeader";
+import type { ReactNode } from "react";
+import type { CardMediaImageProps, MediaBand, TypedCardMediaImage } from "./Card";
+import { FooterComponent, ROW_FOOTER_HEIGHT, STRIP_CAPTION_HEIGHT } from "./CardFooter";
 import {
   pictureAtHeight,
   shapeRatioValues,
@@ -38,333 +10,20 @@ import {
   tiledArtworkSx,
   type ArtworkShape,
 } from "./cardArrangement";
-import { rowCardSize } from "./rowSizing";
-import { Filmstrip, STRIP_GAP } from "./Filmstrip";
-import { useElementWidth } from "./useElementWidth";
-import { CONTAIN_SIDEWAYS_SCROLL } from "./scrollbarSx";
-import { useStackedCharts } from "./breakpoints";
-import type { ReactNode } from "react";
-import type { Colour } from "../utils/types";
-import { scopeLabel } from "./scope";
-import type { YearType } from "./filterReducer";
-import { CURRENT_YEAR, type YearNumber } from "./date";
-import { Fullscreen, Timer, Update } from "@mui/icons-material";
-import { CutButton } from "./SelectionComponents";
-import { useDialogMount } from "./useDialogMount";
-import { SheetBar } from "./SheetBar";
+import type { CardZoomScope } from "./cardHierarchy";
 import { CARD_LIST } from "./cardStep";
+import { EXPANDED_CARDS, ExpandableCard } from "./ExpandableCard";
+import { Filmstrip, STRIP_GAP } from "./Filmstrip";
+import { NothingMatches } from "./NothingMatches";
+import { useNothingMatches } from "./nothingMatchesContext";
+import { all } from "./population";
+import { rowCardSize } from "./rowSizing";
+import { CONTAIN_SIDEWAYS_SCROLL } from "./scrollbarSx";
+import { SectionHeader } from "./SectionHeader";
+import { useStackedCharts } from "./breakpoints";
+import { useElementWidth } from "./useElementReading";
 
-type StatCardSpan = { xs?: number; sm?: number; md?: number | "grow" };
-
-/** The container a stat card's figures are laid out against: the card's own width, not the screen's. */
-const STAT_CARD = "stat-card";
-
-/**
- * From this width a card's figures stand abreast, each over its word; under it they read down as a
- * ledger, the figure and its word on one line and the lines under each other.
- *
- * The card's width rather than the screen's, because how wide a card is follows how many share its
- * row and where the row stands: a phone's half row is 175px, a band of four at 1,133 gives each 265,
- * and the column beside the Omnibus's Now band is 193. Abreast, every figure takes an equal share and
- * the widest decides: Books' 204,111 pages is 94px of a third, a card of 316 with its inset, and a
- * figure that does not fit its share runs into the next one.
- *
- * One width for every card whatever it counts, so cards of one width are one form: a band holding a
- * ledger of three beside two figures abreast reads as two kinds of card.
- */
-const FIGURES_ABREAST = `@container ${STAT_CARD} (min-width: 320px)`;
-
-const STAT_CARD_SX = { height: "100%", containerType: "inline-size", containerName: STAT_CARD } as const;
-const SCOPED_STAT_CARD_SX = {
-  ...STAT_CARD_SX,
-  // Inset, so the rule stands inside the card's own border rather than adding a pixel to its box: a
-  // lit card in a stretched row must not stand taller than the one beside it.
-  boxShadow: (theme: Theme) => `inset 0 3px 0 0 ${theme.vars.palette.primary.main}`,
-  borderColor: "primary.main",
-} as const;
-const FIGURES_SX = {
-  flexDirection: "column",
-  [FIGURES_ABREAST]: { flexDirection: "row", justifyContent: "space-evenly" },
-} as const;
-const FIGURE_SX = {
-  display: "flex",
-  // Its own height in a ledger, an equal share of the row abreast: a share of the height would
-  // spread two lines apart down a card sized by the tallest one beside it.
-  flex: "0 0 auto",
-  // In a ledger the word sits on the figure's own baseline rather than under it, and wraps beneath
-  // it where the two are wider than the card.
-  alignItems: "baseline",
-  flexWrap: "wrap",
-  columnGap: 0.75,
-  [FIGURES_ABREAST]: { flexDirection: "column", flex: "1 1 0", alignItems: "stretch", columnGap: 0 },
-} as const;
-const FIGURE_TEXT_SX = { textAlign: "left", [FIGURES_ABREAST]: { textAlign: "center" } } as const;
-// The rule between two figures abreast. In a ledger they are under each other, where a vertical
-// rule would stand across them.
-const FIGURE_RULE_SX = { display: "none", [FIGURES_ABREAST]: { display: "block" } } as const;
-
-export const StatCard = ({
-  icon,
-  title,
-  action,
-  content,
-  span,
-  scoped,
-}: {
-  icon: ReactNode;
-  title: ReactNode;
-  action?: ReactNode;
-  content: [string, number][];
-  /**
-   * That this card is the reading the whole page is filtered to, drawn as a rule along its top
-   * edge in the tab's own primary.
-   *
-   * The band states two readings of one library side by side and only one of them is what the
-   * charts, the timeline and the wall below are counting. The card the page is scoped to is the
-   * figure a reader carries down the page, so it is marked where it stands and not only on the
-   * control that set it.
-   */
-  scoped?: boolean;
-  /**
-   * The cell this card takes, where the band's default pairing would leave it standing alone.
-   *
-   * A band of four pairs cleanly at every width; one of three leaves its last card beside a gap,
-   * which reads as a card that lost its neighbour rather than as one the row has no more of.
-   * Stated per card because only the caller knows how many it is placing.
-   */
-  span?: StatCardSpan;
-}) => {
-  const formattedContent = (
-    <Stack
-      divider={
-        <Divider
-          orientation="vertical"
-          flexItem
-          sx={FIGURE_RULE_SX}
-        />
-      }
-      sx={FIGURES_SX}
-    >
-      {content.map(([key, val]) => (
-        <Box
-          key={key}
-          sx={FIGURE_SX}
-        >
-          <Typography
-            variant="h5"
-            // A row of figures that refresh under the filters, so proportional digits would move
-            // each one sideways as its own width changed while its neighbours stood still.
-            sx={[FIGURE_TEXT_SX, { fontVariantNumeric: "tabular-nums" }]}
-          >
-            {format(val)}
-          </Typography>
-          <Typography
-            variant="subtitle2"
-            sx={[FIGURE_TEXT_SX, { color: "text.secondary" }]}
-          >
-            {key}
-          </Typography>
-        </Box>
-      ))}
-    </Stack>
-  );
-  return (
-    <Grid
-      size={{
-        // Two to a row on a phone. A vitals band is four cards and a full-width band or two, so at
-        // one card a row the figures a tab opens with run two screens deep before the first chart.
-        xs: 6,
-        sm: 6,
-        // A quarter is only right for a row of four. A domain's vitals band varies its card
-        // count with what the sheet holds — the Omnibus opens with as few as two — so a fixed
-        // quarter leaves whatever the row is short of four as a gap. `"grow"` divides the row instead
-        // of naming a fraction of it, which is what keeps three cards at a third and two at a
-        // half without a card count to branch on.
-        md: "grow",
-        ...span,
-      }}
-    >
-      <Card sx={scoped ? SCOPED_STAT_CARD_SX : STAT_CARD_SX}>
-        <CardHeader
-          title={title}
-          avatar={icon}
-          sx={{ paddingBottom: "5px" }}
-          action={action}
-          slotProps={{
-            title: { variant: "h6" },
-          }}
-        />
-        <CardContent sx={{ paddingTop: "5px" }}>{formattedContent}</CardContent>
-      </Card>
-    </Grid>
-  );
-};
-
-/**
- * Each `statsData` total is already keyed by the label it renders under, in display order, so the
- * key is the word and only its case is this layer's.
- */
-const statRows = (stats: Record<string, number>): [string, number][] =>
-  Object.entries(stats).map(([key, value]) => [key[0].toUpperCase() + key.slice(1), value]);
-
-export const StatSummary = ({
-  icon,
-  title,
-  stats,
-}: {
-  icon: ReactNode;
-  title: string;
-  stats: Record<string, number>;
-}) => (
-  <StatCard
-    icon={icon}
-    title={title}
-    content={statRows(stats)}
-  />
-);
-
-/**
- * The pair of year cards every tab opens its vitals band with: the library up to a year, and the
- * library inside it.
- *
- * Neither card is a control. The scope is one page-wide reading and it is set in the rail, which
- * stays on screen past the band; here the pair states the two readings side by side and the one
- * the page is filtered to wears the lit rule, so a reader who has scrolled to the wall and back
- * can see which of the two figures the rest of the page is counting.
- *
- * They are one component rather than two placed side by side at each of the five call sites,
- * because everything that makes them a pair is fixed — the two icons, the wording of each title
- * and which of them the scope lights. What a tab varies is the two sets of figures it counts, and
- * a tab that stated the rest again could state it differently.
- *
- * A fragment rather than a container: they are two cards of the band they sit in, beside whatever
- * else that tab puts there, not a group within it.
- */
-export const YearVitalsPair = ({
-  yearTo,
-  yearType,
-  allTime,
-  inYear,
-  span,
-}: {
-  yearTo: YearNumber;
-  yearType: YearType;
-  allTime: Record<string, number>;
-  inYear: Record<string, number>;
-  /** The cell each of the two takes, as `StatCard`'s own. */
-  span?: StatCardSpan;
-}) => (
-  <>
-    <StatCard
-      icon={<Timer />}
-      // Each card titles itself with the reading it stands for rather than with the page's, so
-      // the two read as a pair whichever one is lit: the same words the rail's picker states,
-      // through the same rule, so the control and the card it lights cannot word one scope twice.
-      title={scopeLabel(yearTo, "upto", CURRENT_YEAR)}
-      scoped={yearType === "upto"}
-      content={statRows(allTime)}
-      span={span}
-    />
-    <StatCard
-      icon={<Update />}
-      title={scopeLabel(yearTo, "matching", CURRENT_YEAR)}
-      scoped={yearType === "matching"}
-      content={statRows(inYear)}
-      span={span}
-    />
-  </>
-);
-
-/**
- * How many cards a strip shows collapsed, and how many its fullscreen dialog shows.
- *
- * The collapsed figure is what a half-width card holds without growing past the charts beside it;
- * a strip laid out differently passes its own through `StatList`'s `collapsed`.
- */
 const COLLAPSED_CARDS = 6;
-export const EXPANDED_CARDS = 500;
-
-/**
- * A card that can also present itself fullscreen.
- *
- * `renderContent` is called twice — once inline, once for the dialog — and is handed the
- * expand/collapse control to place wherever its header wants it. Only the body is gated on
- * `useDialogMount`'s `mounted`, so a strip of media cards is not built a second time behind a
- * closed dialog while the one `Dialog` this card holds stays where it is.
- *
- * `cutLabel` is what the card's own control reads where the card is showing fewer than it holds:
- * "All 1,539 ›" in place of the ⤢, so the figure and the way to the rest of it are one object and
- * the header stops stating "10 of 1,539" beside an icon that says nothing about how much is behind
- * it. Left off — a wall drawing everything, a gallery whose shelves all fit — the icon stands,
- * there being no figure to word.
- *
- * The dialog carries no control of its own: it opens with the `SheetBar` every layer wears, whose
- * ✕ is the way out at every width. The bar names the card as well, which the content's own
- * `SectionHeader` then states again directly below — the header cannot be dropped, since it is
- * where the card's controls live, and a layer that does not name itself is the thing the bar
- * exists to fix.
- */
-export const ExpandableCard = ({
-  renderContent,
-  title,
-  expandable: expandableProp,
-  cutLabel,
-  sx,
-}: {
-  renderContent: (isDialog: boolean, toggle: ReactNode) => ReactNode;
-  /** What the layer is, for its bar. */
-  title: string;
-  expandable?: boolean;
-  /** The worded cut, from `common/population.ts`'s `all` — see above. */
-  cutLabel?: string;
-  sx?: SxProps<Theme>;
-}) => {
-  // Applied after the pattern: a default inside it bails the component out of the React Compiler.
-  const expandable = expandableProp ?? true;
-  const dialog = useDialogMount();
-
-  // The card's own control, and the dialog's nothing: the layer's bar carries the ✕ instead, which
-  // also answers for a caller whose content shrinks while it is open — a select switching to a
-  // category with fewer groups — where a control in the header would go with the content.
-  const toggle = expandable ? (
-    cutLabel ? (
-      <CutButton
-        label={cutLabel}
-        onClick={dialog.show}
-      />
-    ) : (
-      <IconButton
-        aria-label="Expand"
-        onClick={dialog.show}
-      >
-        <Fullscreen />
-      </IconButton>
-    )
-  ) : null;
-
-  return (
-    <Card sx={sx}>
-      {renderContent(false, toggle)}
-      <Dialog
-        open={dialog.open}
-        fullScreen
-        // Escape and a press outside leave the sheet, as every other dialog in the app answers to.
-        onClose={dialog.hide}
-        slotProps={{ transition: { onExited: dialog.onExited } }}
-      >
-        {dialog.mounted && (
-          <>
-            <SheetBar
-              title={title}
-              onClose={dialog.hide}
-            />
-            {renderContent(true, null)}
-          </>
-        )}
-      </Dialog>
-    </Card>
-  );
-};
 
 /**
  * A strip of media cards, capped so a long list does not render in full.
@@ -442,7 +101,7 @@ export const StatsListGrid = <T,>(
   // cell and not the props, since a list laid out as a strip measures nothing and would otherwise
   // wait forever for a width nothing is reading.
   const drawn = "rowSize" in cell && rowWidth === undefined ? [] : content.slice(0, limit);
-  const cards = drawn.map((entry) => (
+  const cards = drawn.map((entry, index) => (
     <StatsListCard
       key={cardKey(entry)}
       item={entry}
@@ -458,6 +117,7 @@ export const StatsListGrid = <T,>(
       shape={shape}
       band={band}
       divider={divider}
+      deferPaint={index >= 12}
       MediaComponent={MediaComponent}
     />
   ));
@@ -831,6 +491,7 @@ const StatsListCard = <T,>({
   shape,
   band,
   divider,
+  deferPaint,
   MediaComponent,
 }: {
   item: T;
@@ -846,6 +507,7 @@ const StatsListCard = <T,>({
   shape?: ArtworkShape;
   band?: MediaBand<T>;
   divider?: boolean;
+  deferPaint?: boolean;
   MediaComponent: TypedCardMediaImage<T>;
 }) => {
   const rowSize = "rowSize" in cell ? cell.rowSize : undefined;
@@ -950,8 +612,24 @@ const StatsListCard = <T,>({
     </Card>
   );
 
-  // At one card size, a card is a flex item of that size; otherwise a grid cell.
-  if (rowSize) return <Box sx={{ flex: "0 0 auto", width: rowSize.width, height: rowSize.height }}>{card}</Box>;
+  // At one card size, a card is a flex item of that size; otherwise a grid cell. Dynamic width and
+  // height ride in `style` so resizing a 500-card drill-down never mints new Emotion classes, and
+  // off-screen cards below the fold skip layout/paint until scrolled near.
+  if (rowSize)
+    return (
+      <Box
+        style={{
+          flex: "0 0 auto",
+          width: rowSize.width,
+          height: rowSize.height,
+          ...(deferPaint
+            ? { contentVisibility: "auto", containIntrinsicSize: `${rowSize.width}px ${rowSize.height}px` }
+            : undefined),
+        }}
+      >
+        {card}
+      </Box>
+    );
 
   const { pictureWidth } = cell as Extract<CardCell, { pictureWidth: unknown }>;
   return (
@@ -970,141 +648,3 @@ const StatsListCard = <T,>({
     </Grid>
   );
 };
-
-/**
- * The card the vitals bands sit in — one card however many bands a domain stacks in it.
- *
- * A band has no card of its own because two of them side by side spent most of a screen saying
- * what the library is made of. Sharing the card is what makes them read as one figure at one
- * altitude rather than as two competing summaries.
- */
-export const VitalsCard = ({ children }: { children: ReactNode }) => (
-  <Grid size={12}>
-    <Card sx={{ height: "100%" }}>
-      <CardContent sx={{ ":last-child": { paddingBottom: 2 } }}>
-        <Stack spacing={2}>{children}</Stack>
-      </CardContent>
-    </Card>
-  </Grid>
-);
-
-/** The container a totals band's legend is laid out against: the band's own width. */
-const TOTALS = "totals";
-/**
- * From this width the legend wraps along a line; under it the entries are a list, one a line with
- * the count at the right edge. Two entries abreast in under 400px break "141 Games" across two lines
- * under a name as long as "PlayStation", and a wrapping row lands each count wherever its name ends.
- * The band's width rather than the screen's: a phone gives it 326px and so does the column beside
- * the Omnibus's Now band at 1,280.
- */
-const LEGEND_WRAPS = `@container ${TOTALS} (min-width: 400px)`;
-// A size container takes no width from its content, so the band is drawn in a box that gives it
-// one — a grid cell or a card's own width — and never in a shrink-to-fit one, where it would
-// stand at nothing.
-const TOTALS_SX = { containerType: "inline-size", containerName: TOTALS } as const;
-const LEGEND_SX = {
-  display: "flex",
-  flexDirection: "column",
-  flexWrap: "wrap",
-  columnGap: 2,
-  rowGap: 0.5,
-  [LEGEND_WRAPS]: { flexDirection: "row" },
-} as const;
-const LEGEND_NAME_SX = { flexGrow: 1, [LEGEND_WRAPS]: { flexGrow: 0 } } as const;
-
-/**
- * What a library is made of, as one proportional bar and a legend: statuses, platforms.
- *
- * Read at a glance rather than studied, so the legend wraps along one line beside the figures
- * instead of standing each group in a column of its own — five groups as five headings, five
- * figures and a swatch each is a card the height of the charts it is meant to introduce.
- */
-export const TotalsBand = <T extends string, U>(props: {
-  title: string;
-  data: U[];
-  /** How much each group counts for. Its own size, where a domain has nothing else to measure. */
-  measureFunc?: (data: U[]) => number;
-  group: readonly T[];
-  /** The group an item belongs to — a field read, or a derivation like a score band. */
-  groupOf: (item: U) => T;
-  groupToColour: (ele: T) => Colour;
-  /** How a group value reads in the legend, where the sheet's own casing should not. */
-  groupToLabel?: (ele: T) => string;
-  icon: ReactNode;
-  measureLabel: string;
-}) => {
-  const { title, data, measureFunc, group, groupOf, groupToColour, icon, measureLabel } = props;
-  // Read off `props` rather than defaulted in the destructuring pattern — a default there bails
-  // the component out of the React Compiler.
-  const groupToLabel = props.groupToLabel ?? String;
-  const totals = groupTotals(data, group, groupOf, measureFunc ?? countOf, groupToColour);
-  // Held per band rather than per card: a card stacks several bands, and hovering one group of a
-  // library should not fade the band answering a different question.
-  const [hovered, setHovered] = useHoverDim();
-
-  return (
-    <Stack
-      spacing={1}
-      sx={TOTALS_SX}
-    >
-      <Stack
-        direction="row"
-        spacing={1}
-        sx={{ alignItems: "center", color: "text.secondary" }}
-      >
-        {icon}
-        <Typography
-          variant="subtitle2"
-          sx={LABEL_SX}
-        >
-          {title}
-        </Typography>
-      </Stack>
-      <ProportionalBar
-        items={totals}
-        hovered={hovered}
-        onHover={setHovered}
-      />
-      {/* Wrapping rather than a column each: the legend is as wide as the words in it, so however
-        many groups there are they fill the lines they need and stop. Narrow, a list (`LEGEND_WRAPS`). */}
-      <Box sx={LEGEND_SX}>
-        {totals.map((struct) => (
-          <Stack
-            key={struct.name}
-            direction="row"
-            spacing={0.75}
-            onMouseEnter={() => setHovered(struct.name)}
-            onMouseLeave={() => setHovered(null)}
-            sx={{
-              alignItems: "center",
-              // A grid track is a width the entry did not choose, so a long name needs a floor of
-              // its own or it pushes its column past the half it was given.
-              minWidth: 0,
-              ...dimSx(hovered, struct.name),
-            }}
-          >
-            <Swatch
-              colour={struct.colour}
-              size={INLINE_SWATCH_SIZE}
-            />
-            <Typography
-              variant="body2"
-              sx={LEGEND_NAME_SX}
-            >
-              {groupToLabel(struct.name)}
-            </Typography>
-            <Typography
-              variant="body2"
-              sx={{ ...MUTED_FIGURE_SX, whiteSpace: "nowrap" }}
-            >
-              {stated(struct.count, measureLabel)}
-            </Typography>
-          </Stack>
-        ))}
-      </Box>
-    </Stack>
-  );
-};
-
-/** A group's own size, which is what a domain with nothing else to measure counts by. */
-const countOf = (data: unknown[]) => data.length;

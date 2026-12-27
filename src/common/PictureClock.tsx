@@ -8,7 +8,7 @@ import { ScrollFade } from "./ScrollFade";
 import { CHART_MAX_HEIGHT, CONTAIN_SIDEWAYS_SCROLL, scrollbarSx } from "./scrollbarSx";
 import type { TimelineData } from "./timelineLayout";
 import { PictureMark } from "./YearDetail";
-import { useElementWidth } from "./useElementWidth";
+import { useElementWidth } from "./useElementReading";
 import { useCoarsePointer } from "./useCoarsePointer";
 import { useOpenAtLatest } from "./useOpenAtLatest";
 import { useScrollEdges } from "./useScrollEdges";

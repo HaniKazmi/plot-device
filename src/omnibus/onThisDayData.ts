@@ -113,22 +113,18 @@ const matchItem = (
   const floor = scope?.yearType === "matching" ? Math.max(start.year, scope.yearTo) : start.year;
   if (floor > ceiling) return undefined;
 
-  let firstYear: YearNumber | undefined;
-  let lastYear: YearNumber | undefined;
+  const afterStart = target.month > start.month || (target.month === start.month && target.day > start.day);
+  const beforeEnd = target.month < end.month || (target.month === end.month && target.day < end.day);
+  let firstYear = Math.max(floor, afterStart ? start.year : start.year + 1);
+  let lastYear = Math.min(ceiling, beforeEnd ? end.year : end.year - 1);
 
-  for (let y = floor; y <= ceiling; y++) {
-    if (!yearAllowed(y, today.year, scope)) continue;
-    if (target.month === 2 && target.day === 29 && !isLeapYear(y)) continue;
-
-    const probe = YearMonthDay.get(y, target.month, target.day);
-    if (start < probe && probe < end) {
-      if (firstYear === undefined) firstYear = y as YearNumber;
-      lastYear = y as YearNumber;
-    }
+  if (target.month === 2 && target.day === 29) {
+    while (firstYear <= lastYear && !isLeapYear(firstYear)) firstYear++;
+    while (lastYear >= firstYear && !isLeapYear(lastYear)) lastYear--;
   }
 
-  if (firstYear === undefined || lastYear === undefined) return undefined;
-  return { item, kind: "active", startYear: firstYear, endYear: lastYear };
+  if (firstYear > lastYear) return undefined;
+  return { item, kind: "active", startYear: firstYear as YearNumber, endYear: lastYear as YearNumber };
 };
 
 const KIND_ORDER: Record<OnThisDayKind, number> = {
@@ -175,15 +171,26 @@ export const onThisDay = (
   return { moments, everything };
 };
 
+/** Whether any item in `items` matches `target` in prior years, short-circuiting on the first hit. */
+export const hasOnThisDay = (
+  items: readonly OmniItem[],
+  target: CalendarDay,
+  today: YearMonthDay,
+  scope?: YearScope,
+): boolean => {
+  for (let i = 0; i < items.length; i++) {
+    if (matchItem(items[i], target, today, scope) !== undefined) return true;
+  }
+  return false;
+};
+
 /**
  * Reference year for `stepCalendarDay`: includes `29 Feb` whenever `today.year` is a leap year or
  * any prior-year entry in `items` matches `29 Feb`, so historical leap-day moments remain reachable
  * in non-leap years while stepping back from `1 Mar` still lands on `28 Feb` otherwise.
  */
 export const stepperYear = (items: readonly OmniItem[], today: YearMonthDay, scope?: YearScope): number =>
-  isLeapYear(today.year) || onThisDay(items, { month: 2, day: 29 }, today, scope).everything.length > 0
-    ? LEAP_REFERENCE_YEAR
-    : today.year;
+  isLeapYear(today.year) || hasOnThisDay(items, { month: 2, day: 29 }, today, scope) ? LEAP_REFERENCE_YEAR : today.year;
 
 const VERB: Record<OnThisDayKind, string> = {
   finished: "Finished",

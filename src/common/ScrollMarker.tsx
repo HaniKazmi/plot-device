@@ -1,17 +1,44 @@
 import { Box } from "@mui/material";
+import type { RefObject } from "react";
 import { RailChip } from "./RailChip";
 import { bucketLabel } from "./finishedData";
-import { MARKER_TOP, MARKER_Z, type ScrollMarkerState } from "./ScrollMarkerHook";
+import { MARKER_TOP, MARKER_Z, useScrollMarker, type ScrollMarkerState } from "./ScrollMarkerHook";
 import { NUMERIC_LABEL_SX, RAIL_CHIP_HEIGHT } from "./typography";
 
-/** Where the marker stands: the pill and the rail replace each other, so both are pinned alike. */
-const markerAnchorSx = (left: number, centred: boolean) => ({
+/** Static position shared by the pill and rail; dynamic `left`/`transform`/`height` ride in `style`. */
+const MARKER_ANCHOR_SX = {
   position: "fixed" as const,
   top: `${MARKER_TOP}px`,
-  left: `${left}px`,
-  transform: centred ? "translateX(-50%)" : "none",
   zIndex: MARKER_Z,
-});
+} as const;
+
+const PILL_SX = {
+  ...MARKER_ANCHOR_SX,
+  pointerEvents: "none",
+  transition: "opacity 150ms",
+  paddingX: 1,
+  paddingY: 0.25,
+  borderRadius: 4,
+  border: 1,
+  borderColor: "divider",
+  backgroundColor: "background.paper",
+  boxShadow: 2,
+  ...NUMERIC_LABEL_SX,
+  fontWeight: 650,
+  // The pill is what stands in for the rail, so it is the height of a chip in it: the two
+  // never appear together, and a label that changed size as the viewport crossed the
+  // threshold would read as a different thing rather than the same one relocating.
+  lineHeight: `${RAIL_CHIP_HEIGHT}px`,
+} as const;
+
+const RAIL_SX = {
+  ...MARKER_ANCHOR_SX,
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "space-between",
+  alignItems: "center",
+  gap: 0.5,
+} as const;
 
 /**
  * A pill naming the reader's place in the sort, floating beside the wall it describes.
@@ -23,24 +50,11 @@ const markerAnchorSx = (left: number, centred: boolean) => ({
 export const ScrollMarker = ({ bucket, visible, left, centred }: ScrollMarkerState) => (
   <Box
     aria-hidden
-    sx={{
-      ...markerAnchorSx(left, centred),
-      pointerEvents: "none",
+    sx={PILL_SX}
+    style={{
+      left: `${left}px`,
+      transform: centred ? "translateX(-50%)" : "none",
       opacity: visible && bucket ? 1 : 0,
-      transition: "opacity 150ms",
-      paddingX: 1,
-      paddingY: 0.25,
-      borderRadius: 4,
-      border: 1,
-      borderColor: "divider",
-      backgroundColor: "background.paper",
-      boxShadow: 2,
-      ...NUMERIC_LABEL_SX,
-      fontWeight: 650,
-      // The pill is what stands in for the rail, so it is the height of a chip in it: the two
-      // never appear together, and a label that changed size as the viewport crossed the
-      // threshold would read as a different thing rather than the same one relocating.
-      lineHeight: `${RAIL_CHIP_HEIGHT}px`,
     }}
   >
     {bucket}
@@ -69,14 +83,11 @@ export const ScrollMarkerRail = ({ bucket, left, railHeight, buckets, jumpTo }: 
   <Box
     component="nav"
     aria-label="Jump to a position in the library"
-    sx={{
-      ...markerAnchorSx(left, true),
-      display: "flex",
+    sx={RAIL_SX}
+    style={{
+      left: `${left}px`,
+      transform: "translateX(-50%)",
       height: `${railHeight}px`,
-      flexDirection: "column",
-      justifyContent: "space-between",
-      alignItems: "center",
-      gap: 0.5,
     }}
   >
     {buckets.map((entry) => (
@@ -89,3 +100,22 @@ export const ScrollMarkerRail = ({ bucket, left, railHeight, buckets, jumpTo }: 
     ))}
   </Box>
 );
+
+/**
+ * Leaf host for `useScrollMarker`, isolating scroll-time bucket updates from the wall component
+ * holding hundreds of cards so crossing a bucket never re-renders the wall or its header.
+ */
+export const WallScrollMarker = ({
+  section,
+  grid,
+  sort,
+  items,
+}: {
+  section: RefObject<HTMLElement | null>;
+  grid: RefObject<HTMLElement | null>;
+  sort: string;
+  items: readonly unknown[];
+}) => {
+  const marker = useScrollMarker(section, grid, sort, items);
+  return marker.rail ? <ScrollMarkerRail {...marker} /> : <ScrollMarker {...marker} />;
+};

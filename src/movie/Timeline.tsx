@@ -11,7 +11,7 @@ import type { YearType } from "../common/filterReducer";
 import { groupToColour, type Movie } from "./types";
 import MovieCardMediaImage, { MovieHoverCard } from "./CardMediaImage";
 import { movieGroupValue, movieItemKey } from "./statsData";
-import { pageState } from "./filterUtils";
+import { pageState } from "./filters";
 
 /**
  * Stacked and the grid, so the timeline opens on Stacked: a film is watched in a day, and a row of

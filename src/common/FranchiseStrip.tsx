@@ -1,7 +1,16 @@
 import { Box, Stack, Typography } from "@mui/material";
-import { useContext, useState, type ReactNode } from "react";
-import { HoverSelectEntryContext, StripSelectContext } from "./cardHierarchy";
-import { MEDIA, franchiseToColour, mediumToColour, mediumUnit, pick, type Medium } from "../utils/types";
+import { useContext, useState, type ComponentProps, type ReactNode } from "react";
+import { CardDialogNavContext, HoverSelectEntryContext } from "./cardHierarchy";
+import {
+  MEDIA,
+  franchiseToColour,
+  mediumToColour,
+  mediumUnit,
+  pick,
+  type Colour,
+  type Medium,
+  type Scheme,
+} from "../utils/types";
 import { useArtworkPalette, type artworkPalette } from "./artworkPalette";
 
 type Palette = ReturnType<typeof artworkPalette>;
@@ -22,7 +31,8 @@ import {
   yearLabelEvery,
   type StripBand,
 } from "./timelineStripData";
-import { useElementWidth } from "./useElementWidth";
+import { useCoarsePointer } from "./useCoarsePointer";
+import { useElementWidth } from "./useElementReading";
 import { useScheme } from "./useScheme";
 import "../utils/arrayUtils";
 import { FranchiseLink } from "./ValueLink";
@@ -140,7 +150,10 @@ export const FranchiseStrip = (props: {
   const { entries, subject, subjectKeys, franchise, epoch, today } = props;
   const hero = props.variant === "hero";
   const place = stripPlace(hero, props.series, franchise);
+  const scheme = useScheme();
+  const coarse = useCoarsePointer();
   const palette = useArtworkPalette();
+  const selectEntry = useContext(CardDialogNavContext)?.selectEntry;
   const [chosen, setChosen] = useState<StripMode>(preferredMode);
   const mode = hero ? "order" : chosen;
 
@@ -172,12 +185,18 @@ export const FranchiseStrip = (props: {
       <BeadChain
         entries={ordered}
         markOf={markOf}
+        scheme={scheme}
+        coarse={coarse}
+        selectEntry={selectEntry}
         fit={hero ? "shrink" : "wrap"}
       />
     ) : (
       <WindowedStrip
         entries={ordered}
         markOf={markOf}
+        scheme={scheme}
+        coarse={coarse}
+        selectEntry={selectEntry}
         epoch={epoch}
         today={today}
       />
@@ -344,15 +363,16 @@ const BEAD_CENTRE = BEAD_ROW / 2;
 const BeadChain = ({
   entries,
   markOf,
+  scheme,
+  coarse,
+  selectEntry,
   fit,
 }: {
   entries: FranchiseEntry[];
   markOf: (entry: FranchiseEntry) => Mark;
-  /**
-   * What gives when the beads would fall closer than their pitch: `wrap` turns the chain onto
-   * another row, `shrink` keeps one row and closes the beads up, smaller, with the years stated
-   * only at the ends once there is no room to state them where they change.
-   */
+  scheme: Scheme;
+  coarse: boolean;
+  selectEntry?: (entryKey: string) => void;
   fit: "wrap" | "shrink";
 }) => {
   const [ref, width] = useElementWidth<HTMLDivElement>();
@@ -388,6 +408,9 @@ const BeadChain = ({
                 key={entry.key}
                 entry={entry}
                 mark={mark}
+                scheme={scheme}
+                coarse={coarse}
+                selectEntry={selectEntry}
                 size={mark === "focus" ? focusBead : bead}
                 lineLeft={column > 0}
                 lineRight={column < row.length - 1}
@@ -420,9 +443,41 @@ const BEAD_SX = {
 
 const CLICKABLE_SX = { cursor: "pointer" } as const;
 
+const StripEntryHover = ({
+  entry,
+  colour,
+  coarse,
+  selectEntry,
+  children,
+}: {
+  entry: FranchiseEntry;
+  colour: Colour;
+  coarse: boolean;
+  selectEntry?: (entryKey: string) => void;
+  children: ComponentProps<typeof HoverCardTooltip>["children"];
+}) => (
+  <HoverCardTooltip
+    colour={colour}
+    title={
+      <HoverSelectEntryContext.Provider value={selectEntry ? entry.key : undefined}>
+        <LazyTooltip render={entry.hoverCard} />
+      </HoverSelectEntryContext.Provider>
+    }
+    name={entry.label}
+    placement="top"
+    coarse={coarse}
+    dismissOnPress={selectEntry !== undefined}
+  >
+    {children}
+  </HoverCardTooltip>
+);
+
 const Bead = ({
   entry,
   mark,
+  scheme,
+  coarse,
+  selectEntry,
   size,
   lineLeft,
   lineRight,
@@ -431,15 +486,16 @@ const Bead = ({
 }: {
   entry: FranchiseEntry;
   mark: Mark;
+  scheme: Scheme;
+  coarse: boolean;
+  selectEntry?: (entryKey: string) => void;
   size: number;
   lineLeft: boolean;
   lineRight: boolean;
   year?: string;
   widthPercent: number;
 }) => {
-  const scheme = useScheme();
   const palette = useArtworkPalette();
-  const selectEntry = useContext(StripSelectContext);
   const colour = pick(entry.fill, scheme);
 
   return (
@@ -459,23 +515,18 @@ const Bead = ({
           style={{ backgroundColor: palette.line }}
         />
       )}
-      <HoverCardTooltip
+      <StripEntryHover
+        entry={entry}
         colour={colour}
-        title={
-          <HoverSelectEntryContext.Provider value={selectEntry ? entry.key : undefined}>
-            <LazyTooltip render={entry.hoverCard} />
-          </HoverSelectEntryContext.Provider>
-        }
-        name={entry.label}
-        placement="top"
-        dismissOnPress={selectEntry !== undefined}
+        coarse={coarse}
+        selectEntry={selectEntry}
       >
         <Box
           onClick={selectEntry ? () => selectEntry(entry.key) : undefined}
           sx={[BEAD_SX, TOUCH_TARGET_SX, mark === "none" && SIBLING_SX, selectEntry !== undefined && CLICKABLE_SX]}
           style={{ width: size, height: size, backgroundColor: colour, boxShadow: ring(mark, palette) }}
         />
-      </HoverCardTooltip>
+      </StripEntryHover>
       {year && (
         <Typography
           variant="caption"
@@ -543,11 +594,17 @@ const POINT = 8;
 const WindowedStrip = ({
   entries,
   markOf,
+  scheme,
+  coarse,
+  selectEntry,
   epoch,
   today,
 }: {
   entries: FranchiseEntry[];
   markOf: (entry: FranchiseEntry) => Mark;
+  scheme: Scheme;
+  coarse: boolean;
+  selectEntry?: (entryKey: string) => void;
   epoch: YearMonthDay;
   today: YearMonthDay;
 }) => {
@@ -577,6 +634,9 @@ const WindowedStrip = ({
             key={band.key}
             band={band}
             mark={markOf(band)}
+            scheme={scheme}
+            coarse={coarse}
+            selectEntry={selectEntry}
           />
         ))}
       </Box>
@@ -656,10 +716,20 @@ const SCALE_LABEL_SX = {
  * Geometry and fill go in `style`, since they differ per mark and a distinct value reaching `sx`
  * mints an emotion class of its own; what is left in `sx` is the handful of forms a mark takes.
  */
-const StripMark = ({ band, mark }: { band: StripBand<FranchiseEntry>; mark: Mark }) => {
-  const scheme = useScheme();
+const StripMark = ({
+  band,
+  mark,
+  scheme,
+  coarse,
+  selectEntry,
+}: {
+  band: StripBand<FranchiseEntry>;
+  mark: Mark;
+  scheme: Scheme;
+  coarse: boolean;
+  selectEntry?: (entryKey: string) => void;
+}) => {
   const palette = useArtworkPalette();
-  const selectEntry = useContext(StripSelectContext);
   const colour = pick(band.fill, scheme);
   const point = band.start === band.end;
   const laneTop = band.lane * LANE_PITCH;
@@ -667,39 +737,32 @@ const StripMark = ({ band, mark }: { band: StripBand<FranchiseEntry>; mark: Mark
   const boxShadow = ring(mark, palette);
 
   return (
-    <>
-      <HoverCardTooltip
-        colour={colour}
-        title={
-          <HoverSelectEntryContext.Provider value={selectEntry ? band.key : undefined}>
-            <LazyTooltip render={band.hoverCard} />
-          </HoverSelectEntryContext.Provider>
-        }
-        name={band.label}
-        placement="top"
-        dismissOnPress={selectEntry !== undefined}
-      >
-        {point ? (
-          <Box
-            onClick={selectEntry ? () => selectEntry(band.key) : undefined}
-            sx={[MARK_SX, POINT_SX, mark === "none" && SIBLING_SX, selectEntry !== undefined && CLICKABLE_SX]}
-            style={{ left: `${centre}%`, top: laneTop + (LANE_PITCH - POINT) / 2, backgroundColor: colour, boxShadow }}
-          />
-        ) : (
-          <Box
-            onClick={selectEntry ? () => selectEntry(band.key) : undefined}
-            sx={[MARK_SX, SPAN_SX, mark === "none" && SIBLING_SX, selectEntry !== undefined && CLICKABLE_SX]}
-            style={{
-              left: `${band.startPercent}%`,
-              width: `${band.widthPercent}%`,
-              top: laneTop + (LANE_PITCH - BAND_HEIGHT) / 2,
-              backgroundColor: colour,
-              boxShadow,
-            }}
-          />
-        )}
-      </HoverCardTooltip>
-    </>
+    <StripEntryHover
+      entry={band}
+      colour={colour}
+      coarse={coarse}
+      selectEntry={selectEntry}
+    >
+      {point ? (
+        <Box
+          onClick={selectEntry ? () => selectEntry(band.key) : undefined}
+          sx={[MARK_SX, POINT_SX, mark === "none" && SIBLING_SX, selectEntry !== undefined && CLICKABLE_SX]}
+          style={{ left: `${centre}%`, top: laneTop + (LANE_PITCH - POINT) / 2, backgroundColor: colour, boxShadow }}
+        />
+      ) : (
+        <Box
+          onClick={selectEntry ? () => selectEntry(band.key) : undefined}
+          sx={[MARK_SX, SPAN_SX, mark === "none" && SIBLING_SX, selectEntry !== undefined && CLICKABLE_SX]}
+          style={{
+            left: `${band.startPercent}%`,
+            width: `${band.widthPercent}%`,
+            top: laneTop + (LANE_PITCH - BAND_HEIGHT) / 2,
+            backgroundColor: colour,
+            boxShadow,
+          }}
+        />
+      )}
+    </StripEntryHover>
   );
 };
 

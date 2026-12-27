@@ -1,8 +1,7 @@
-import type { PageModule } from "../common/medium";
-import type { OmniItem } from "../common/medium";
-import type { Measure } from "../app/types";
-import { omniFilters } from "./filters";
-import { earliestYear, MEASURES, NOUN, pageState } from "./filterUtils";
+import type { PageModule, OmniItem } from "../common/medium";
+import { OmnibusTab } from "../tabs";
+import type { Measure } from "../app/library";
+import { earliestYear, MEASURES, NOUN, omniFilters, pageState } from "./filters";
 
 /**
  * The composing tab as a page: the fifth entry beside the four media's own modules.
@@ -17,7 +16,7 @@ import { earliestYear, MEASURES, NOUN, pageState } from "./filterUtils";
  * evaluate this module while `tabs.ts` was still in its own temporal dead zone.
  */
 export const omniPageModule: PageModule<OmniItem, Measure> = {
-  tabId: "omnibus",
+  tab: OmnibusTab,
   noun: NOUN,
   measures: MEASURES,
   filters: omniFilters,

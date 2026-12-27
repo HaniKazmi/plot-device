@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CURRENT_YEAR, YearMonthDay, type YearNumber } from "../../src/common/date";
-import { filters, initialState, reducer, type FilterState } from "../../src/book/filterUtils";
+import { filters, initialState, reducer, type FilterState } from "../../src/book/filters";
 import { book } from "../fixtures/books";
 import { bookFilters } from "../../src/book/filters";
 

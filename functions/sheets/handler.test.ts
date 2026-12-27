@@ -135,6 +135,38 @@ describe("GET /values", () => {
     assert.match((response.body as { error: string }).error, /Unable to parse range: Gamez!A:Z/);
   });
 
+  it("rejects an empty spreadsheetId or range with 400 before calling Sheets", async () => {
+    let reads = 0;
+    const handle = createHandler(
+      config,
+      deps({
+        readRange: async () => {
+          reads++;
+          return new Response("{}");
+        },
+      }),
+    );
+
+    const emptyId = await handle(
+      request({
+        path: "/values",
+        query: { spreadsheetId: "", range: "Games!A:Z" },
+        headers: { origin: "https://plot.hani.fyi", "x-plot-session": sessionToken() },
+      }),
+    );
+    const emptyRange = await handle(
+      request({
+        path: "/values",
+        query: { spreadsheetId: "sheet-1", range: "" },
+        headers: { origin: "https://plot.hani.fyi", "x-plot-session": sessionToken() },
+      }),
+    );
+
+    assert.equal(emptyId.status, 400);
+    assert.equal(emptyRange.status, 400);
+    assert.equal(reads, 0);
+  });
+
   it("answers a thrown failure as a 500 that still carries the CORS headers", async () => {
     const handle = createHandler(
       config,

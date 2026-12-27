@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { PlainDate } from "./date";
-import { useGoogleAuth } from "../contexts/GoogleAuthContext";
-import type { SheetTab } from "../tabs";
+import { useGoogleAuth, type SheetRange } from "../contexts/GoogleAuthContext";
 
 // Resolved per call rather than at module load; see the note in GoogleAuthContext.
 const storage = () => localStorage;
@@ -104,7 +103,7 @@ export interface DataConfig<T> {
 
 const useData = <T>(
   { storageKey, converter }: DataConfig<T>,
-  tab: SheetTab,
+  tab: SheetRange,
 ): [T[] | undefined, boolean, string | undefined, () => void] => {
   /**
    * Whether this session has the sheet's own rows rather than a previous visit's copy.

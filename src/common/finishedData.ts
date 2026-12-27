@@ -303,9 +303,13 @@ export const finishedItems = <U extends FinishedItem>(
     // Sized over the cards the wall draws, so the biggest shelf is the biggest on screen. A blank
     // cell is no shelf at all and goes last, where the unbucketed run stands under every order.
     const sizes = new Map<string, number>();
-    for (const item of withArtwork) sizes.set(extra.word(item), (sizes.get(extra.word(item)) ?? 0) + 1);
+    for (const item of withArtwork) {
+      const word = extra.word(item);
+      sizes.set(word, (sizes.get(word) ?? 0) + 1);
+    }
     return withArtwork.toSorted((a, b) => {
-      const [x, y] = [extra.word(a), extra.word(b)];
+      const x = extra.word(a);
+      const y = extra.word(b);
       return Number(!x) - Number(!y) || sizes.get(y)! - sizes.get(x)! || collator.compare(x, y) || when(a, b);
     });
   }
@@ -314,7 +318,8 @@ export const finishedItems = <U extends FinishedItem>(
     // a film honestly scored 0 would head a wall sorted by score. When breaks a tie: many films
     // share a nine, and the recent ones say more.
     return withArtwork.toSorted((a, b) => {
-      const [x, y] = [extra.value(a), extra.value(b)];
+      const x = extra.value(a);
+      const y = extra.value(b);
       if (x === undefined || y === undefined)
         return (x === undefined ? 1 : 0) - (y === undefined ? 1 : 0) || when(a, b);
       return y - x || when(a, b);

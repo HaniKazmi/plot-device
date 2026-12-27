@@ -12,16 +12,8 @@ import {
   Whatshot,
 } from "@mui/icons-material";
 import { groupToColour, type Measure, type Season, type Status } from "./types";
-import {
-  StatCard,
-  StatList,
-  type GridListLayout,
-  type StatListBaseProps,
-  StatSummary,
-  TotalsBand,
-  VitalsCard,
-  YearVitalsPair,
-} from "../common/Stats";
+import { StatList, type GridListLayout, type StatListBaseProps } from "../common/Stats";
+import { StatCard, StatSummary, TotalsBand, VitalsCard, YearVitalsPair } from "../common/Vitals";
 import { TopCategoryBand } from "../common/TopList";
 import { GroupedStatList } from "../common/GroupedStatList";
 import { Hero } from "../common/Hero";
@@ -35,7 +27,7 @@ import { inProgressBeyondHero } from "../common/statsData";
 import type { ReactNode } from "react";
 import { CURRENT_PLAINDATE, type YearNumber } from "../common/date";
 import type { YearType } from "../common/filterReducer";
-import { Section, StatBand } from "../common/SectionRail";
+import { Section, StatBand } from "../common/PageLayout";
 import { SHOW_SECTIONS } from "./sections";
 import { stated } from "../common/population";
 import {

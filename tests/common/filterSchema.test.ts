@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   categoryKeys,
+  categoryOptions,
   categoryRuns,
   categoryTally,
   certificateCategory,
@@ -226,5 +227,25 @@ describe("categoryKeys", () => {
       bookSeries: "bookSeries",
       series: "bookSeries",
     });
+  });
+});
+
+describe("categoryOptions", () => {
+  it("returns each distinct value once, sorted", () => {
+    const data = [{ genre: "Puzzle" }, { genre: "Action" }, { genre: "Puzzle" }];
+
+    expect(categoryOptions(data, (item) => item.genre)).toEqual(["Action", "Puzzle"]);
+  });
+
+  it("keeps an empty value, sorted to the front", () => {
+    const data = [{ genre: "Action" }, { genre: "" }];
+
+    expect(categoryOptions(data, (item) => item.genre)).toEqual(["", "Action"]);
+  });
+
+  it("reads the value through the accessor, so derived categories cost the caller a function", () => {
+    const data = [{ nested: { network: "HBO" } }, { nested: { network: "BBC" } }];
+
+    expect(categoryOptions(data, (item) => item.nested.network)).toEqual(["BBC", "HBO"]);
   });
 });

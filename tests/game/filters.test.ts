@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CURRENT_YEAR, YearMonthDay, type YearNumber } from "../../src/common/date";
 import { guestFilter } from "../../src/game/filters";
-import { filters, initialState, type FilterState } from "../../src/game/filterUtils";
+import { filters, initialState, type FilterState } from "../../src/game/filters";
 import { videoGame } from "../fixtures/gameRows";
 import { gameFilters } from "../../src/game/filters";
 

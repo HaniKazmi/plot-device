@@ -15,27 +15,19 @@ import {
 } from "@mui/icons-material";
 import { Stack } from "@mui/material";
 import type { ReactNode } from "react";
-import {
-  StatCard,
-  StatList,
-  StatSummary,
-  TotalsBand,
-  VitalsCard,
-  YearVitalsPair,
-  type GridListLayout,
-  type StatListBaseProps,
-} from "../common/Stats";
+import { StatList, type GridListLayout, type StatListBaseProps } from "../common/Stats";
+import { StatCard, StatSummary, TotalsBand, VitalsCard, YearVitalsPair } from "../common/Vitals";
 import { TopCategoryBand } from "../common/TopList";
 import { GroupedStatList } from "../common/GroupedStatList";
 import { Hero } from "../common/Hero";
-import { Section, StatBand } from "../common/SectionRail";
+import { Section, StatBand } from "../common/PageLayout";
 import { CURRENT_PLAINDATE, type YearNumber } from "../common/date";
 import type { YearType } from "../common/filterReducer";
 import { useSelectBox } from "../common/SelectBoxHook";
 import { stated } from "../common/population";
 import { genreToColour, scoreBand, scoreBandToColour, scoreBands } from "../utils/types";
+import { scoreChip } from "../common/statsData";
 import { bookSubtitle } from "./cardData";
-import { bookScoreChip, bookStatListSharedProps, bySeriesThenRelease } from "./drilldown";
 import BookCardMediaImage, { BookFranchiseStrip } from "./CardMediaImage";
 import { useBookStripSource } from "./franchiseContext";
 import { BOOK_SECTIONS } from "./sections";
@@ -46,6 +38,7 @@ import {
   bookTopOptions,
   bookTotals,
   booksInYear,
+  bySeriesThenRelease,
   groupBooksBy,
   measureOf,
   perBookAverages,
@@ -356,10 +349,18 @@ const MostReadCategory = ({
       dialogSort={(books) => books.toSorted(bySeriesThenRelease)}
       nameOf={bookKey}
       dialogLabelComponent={statsCardLabelFinished}
-      dialogChipComponent={(book) => bookScoreChip(book, scheme)}
+      dialogChipComponent={(book) => scoreChip(book, scheme)}
       {...bookStatListSharedProps}
     />
   );
+};
+
+const bookStatListSharedProps: Pick<StatListBaseProps<Book>, "shape" | "divider" | "width"> & GridListLayout = {
+  shape: "cover",
+  divider: true,
+  width: [12, 12, 6],
+  pictureWidth: [6, 4, 4],
+  dialogPictureWidth: [6, 3, 2],
 };
 
 /** Every book in hand, the hero's own included, at the size the lists below draw a cover. */
@@ -386,7 +387,7 @@ const BookStatList = (
 
   return (
     <StatList
-      chipComponent={(book) => bookScoreChip(book, scheme)}
+      chipComponent={(book) => scoreChip(book, scheme)}
       MediaComponent={BookCardMediaImage}
       nameComponent={bookKey}
       // This tab writes a cell a row, and a strip's own caption reads the first row alone, which

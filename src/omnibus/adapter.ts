@@ -1,7 +1,7 @@
 import type { MediumLazy, OmniItem } from "../common/medium";
 import { omniHours, type Library } from "../app/library";
 import { moduleOf } from "../app/media";
-import { media, type Medium } from "../app/types";
+import { MEDIA, type Medium } from "../utils/types";
 import "../utils/arrayUtils";
 
 /**
@@ -27,9 +27,8 @@ export const omniTitle = (item: OmniItem): string => moduleOf(item).title(item.s
  * Closed later first, a work still going counting as the latest of all: the tie-break a year's
  * headliner and a franchise's newest works both fall back to.
  */
-export const closedLaterFirst = (a: OmniItem, b: OmniItem) => closeKey(b).localeCompare(closeKey(a));
-
-const closeKey = (item: OmniItem) => item.closeDate?.toString() ?? "\uffff";
+export const closedLaterFirst = (a: OmniItem, b: OmniItem) =>
+  (b.closeDate?.dayNumber ?? Number.MAX_SAFE_INTEGER) - (a.closeDate?.dayNumber ?? Number.MAX_SAFE_INTEGER);
 
 /**
  * What was finished most recently, newest first.
@@ -67,7 +66,7 @@ export const electNow = (
 ): NowElection => {
   const now: NowElection = {};
 
-  for (const medium of media) {
+  for (const medium of MEDIA) {
     if (visible[medium]) now[medium] = lazy[medium].elect(library[medium]);
   }
 
@@ -75,7 +74,7 @@ export const electNow = (
 };
 
 /** Whether the Now band has anything to say — the same test the rail's chip is built from. */
-export const hasNow = (now: NowElection) => media.some((medium) => now[medium] !== undefined);
+export const hasNow = (now: NowElection) => MEDIA.some((medium) => now[medium] !== undefined);
 
 /** Whether every medium is in flight at once, the one band the row cannot hold at its usual size. */
-export const allInFlight = (now: NowElection) => media.every((medium) => now[medium] !== undefined);
+export const allInFlight = (now: NowElection) => MEDIA.every((medium) => now[medium] !== undefined);

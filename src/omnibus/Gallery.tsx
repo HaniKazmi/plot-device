@@ -1,23 +1,22 @@
 import { Collections, PhotoLibrary } from "@mui/icons-material";
-import { Box, CardContent, Stack, Typography } from "@mui/material";
+import { Box, CardContent, Stack } from "@mui/material";
 import { useRef, useState } from "react";
 import { INLINE_SWATCH_SIZE, Swatch } from "../common/Swatch";
 import { CURRENT_PLAINDATE } from "../common/date";
 import { DrilldownDialog } from "../common/DrilldownDialog";
-import { FILMSTRIP_HEIGHT, Filmstrip } from "../common/Filmstrip";
+import { FILMSTRIP_HEIGHT } from "../common/Filmstrip";
 import { WALL_SX } from "../common/wallSx";
 import { FranchiseLink } from "../common/ValueLink";
 import { SectionHeader } from "../common/SectionHeader";
 import { useSelectBox } from "../common/SelectBoxHook";
-import { CutButton, SegmentedControl, type SegmentOption } from "../common/SelectionComponents";
-import { EXPANDED_CARDS, ExpandableCard } from "../common/Stats";
+import { SegmentedControl, type SegmentOption } from "../common/SelectionComponents";
+import { EXPANDED_CARDS, ExpandableCard } from "../common/ExpandableCard";
 import { all, cut, stated } from "../common/population";
 import { segments } from "../common/segments";
 import { cardsOf, franchiseGroup, type FinishedCard, type FinishedLayout } from "../common/finishedData";
 import type { MediaBand } from "../common/Card";
 import { BucketHeading } from "../common/Finished";
-import { ScrollMarker, ScrollMarkerRail } from "../common/ScrollMarker";
-import { useScrollMarker } from "../common/ScrollMarkerHook";
+import { WallScrollMarker } from "../common/ScrollMarker";
 import { usePhone } from "../common/breakpoints";
 import type { OmniItem } from "../common/medium";
 import OmniCardMediaImage from "../app/CardMediaImage";
@@ -38,11 +37,11 @@ import {
   type Shelf as ShelfGroup,
   type ShelfItem,
 } from "../app/galleryData";
-import type { Measure } from "../app/types";
-import { MUTED_FIGURE_SX } from "../common/typography";
-import { format } from "../utils/mathUtils";
+import type { Measure } from "../app/library";
 import { useScheme } from "../common/useScheme";
+import { format } from "../utils/mathUtils";
 import { CARD_LIST } from "../common/cardStep";
+import { MixedShelfPicture, MixedShelfRow, PICTURES_SHOWN } from "./MixedShelf";
 
 /**
  * How many shelves the section draws, and how many pictures stand on one before the rest are left
@@ -55,7 +54,6 @@ import { CARD_LIST } from "../common/cardStep";
  * library read end to end, as every tab's wall is.
  */
 const SHELVES_SHOWN = 6;
-const PICTURES_SHOWN = 20;
 
 /**
  * How many shelves the fullscreen view draws.
@@ -122,17 +120,11 @@ interface Run {
 }
 
 /** What the scroll marker is told the wall holds while the shelves stand in its place. */
-const NO_RUNS: readonly never[] = [];
-
 /**
  * The height every card stands at, shelf or wall: a banner and the medium band above it, or a
  * poster or a cover beside its band at the whole of it.
  */
 const ROW_HEIGHT = FILMSTRIP_HEIGHT + MEDIUM_LABEL_HEIGHT;
-
-/** Every picture's card at the row's height, with no words under it. */
-const ROW_SIZE = { height: ROW_HEIGHT, footerHeight: 0 };
-const AUTO_WIDTH_SX = { width: "auto" } as const;
 
 /**
  * The library as pictures: a shelf per group, each a row of artwork at one height.
@@ -176,27 +168,34 @@ const Gallery = ({ data, measure }: { data: OmniItem[]; measure: Measure }) => {
   const phone = usePhone();
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
-  const marker = useScrollMarker(sectionRef, gridRef, `${category}-${sort}`, wall ? runs : NO_RUNS);
 
   // Built in the card's own render rather than inside `renderContent`, which `ExpandableCard` calls
   // again on each of its own state changes — opening the dialog, closing it, and unmounting its
   // body are three, and a shelf is twenty cards. Here the compiler caches the array on what it is
   // derived from, so those three commits re-render no shelf at all; built in the callback, every
   // element is new each time and nothing can bail.
-  const shelves = runs.map(({ group, cards }) => (
-    <Shelf
+  const shelves = runs.map(({ group, cards }, index) => (
+    <Box
       key={`${category}-${group.name}`}
-      group={group}
-      cards={cards}
-      category={category}
-      measure={measure}
-      band={band}
-      // A year is a run read whole — what was finished in it — so under When each shelf wraps its
-      // every work under the year's name, where a genre or a franchise shelf is read by its first
-      // screen and scrolls, as every tab's library does.
-      wrap={category === "when"}
-      onOpen={openShelf}
-    />
+      style={
+        index >= 2 && category !== "when"
+          ? { contentVisibility: "auto", containIntrinsicSize: `auto none auto ${ROW_HEIGHT + 36}px` }
+          : undefined
+      }
+    >
+      <Shelf
+        group={group}
+        cards={cards}
+        category={category}
+        measure={measure}
+        band={band}
+        // A year is a run read whole — what was finished in it — so under When each shelf wraps its
+        // every work under the year's name, where a genre or a franchise shelf is read by its first
+        // screen and scrolls, as every tab's library does.
+        wrap={category === "when"}
+        onOpen={openShelf}
+      />
+    </Box>
   ));
   // The wall's pictures in one flow, each carrying the run it stands in for the marker to read. A
   // work stands once a run, so its key with the run's name is unique across the wall even where a
@@ -310,11 +309,14 @@ const Gallery = ({ data, measure }: { data: OmniItem[]; measure: Measure }) => {
               </CardContent>
               {/* Nothing between the runs from `sm` up, as every tab's wall: the marker names the
                   run the reader is in, and the rail of them jumps between runs where it fits. */}
-              {!isDialog &&
-                !phone &&
-                wall &&
-                runs.length > 0 &&
-                (marker.rail ? <ScrollMarkerRail {...marker} /> : <ScrollMarker {...marker} />)}
+              {!isDialog && !phone && wall && runs.length > 0 && (
+                <WallScrollMarker
+                  section={sectionRef}
+                  grid={gridRef}
+                  sort={`${category}-${sort}`}
+                  items={runs}
+                />
+              )}
             </Box>
           );
         }}
@@ -339,37 +341,18 @@ const Gallery = ({ data, measure }: { data: OmniItem[]; measure: Measure }) => {
   );
 };
 
-/**
- * One picture, shelf or wall: the work's own card at the row's height, a franchise card opening its
- * unified franchise scope directly and saying in its corner how many works it stands for.
- */
-const ShelfPicture = ({
-  card,
-  band,
-}: {
-  card: FinishedCard<ShelfItem>;
-  /** Built once by the gallery, which draws a union's worth of these. */
-  band: MediaBand<OmniItem>;
-}) => {
+const ShelfPicture = ({ card, band }: { card: FinishedCard<ShelfItem>; band: MediaBand<OmniItem> }) => {
   const grouped = card.members.length > 1;
   const workCount = grouped ? worksIn(card.members) : 1;
   const multiWork = workCount > 1;
   const item = grouped ? omniWork(card.item) : card.item;
 
   return (
-    <OmniCardMediaImage
+    <MixedShelfPicture
       item={item}
+      band={band}
+      rowHeight={ROW_HEIGHT}
       initialScope={multiWork ? "franchise" : grouped ? moduleOf(item).workScope : shelfItemScope(card.item)}
-      lazy
-      // A band rather than a footer, so a card here names its medium the way one in the drill-down
-      // does. With no words beside or beneath it the card is arranged by nothing, and the picture
-      // keeps the whole of the height the row gives it beside or below the band.
-      mediaBand={{ node: band.render(item), height: band.height }}
-      // The row fixes the height and each picture takes the width its medium's shape gives it, so
-      // a banner and a poster stand at one height in their own shapes; the card holds that width
-      // before the artwork arrives, which is what a wall's offsets are read in.
-      rowSize={ROW_SIZE}
-      sx={AUTO_WIDTH_SX}
       chip={multiWork ? { label: format(workCount), icon: <Collections /> } : undefined}
       openLabel={
         multiWork
@@ -382,13 +365,6 @@ const ShelfPicture = ({
   );
 };
 
-/**
- * One shelf: what it is called and how much of the library is on it, then its first twenty
- * pictures scrolled sideways and the worded cut to the rest — or, wrapped, every picture on it.
- *
- * The name carries a swatch only where the app paints that field elsewhere: a genre, a
- * certificate, a decade and a medium always, a franchise where the shared table holds it.
- */
 const Shelf = ({
   group,
   cards,
@@ -399,74 +375,41 @@ const Shelf = ({
   onOpen,
 }: {
   group: ShelfGroup;
-  /** The shelf's works as the cards drawn — one each, or one per franchise. */
   cards: FinishedCard<ShelfItem>[];
   category: GalleryCategory;
   measure: Measure;
   band: MediaBand<OmniItem>;
-  /** Every card wrapped at the row's height rather than the first twenty scrolled. */
   wrap: boolean;
-  /** Takes the shelf rather than closing over it, so the caller can pass its handler unwrapped. */
   onOpen: (group: ShelfGroup) => void;
 }) => {
   const scheme = useScheme();
   const colour = galleryColour(group.name, category, scheme);
-  const pictures = (wrap ? cards : cards.slice(0, PICTURES_SHOWN)).map((card) => (
-    <ShelfPicture
-      key={card.item.key}
-      card={card}
-      band={band}
-    />
-  ));
-
   return (
-    <Stack spacing={0.5}>
-      <Stack
-        direction="row"
-        spacing={1}
-        sx={{ alignItems: "center" }}
-      >
-        {colour && (
+    <MixedShelfRow
+      lead={
+        colour && (
           <Swatch
             colour={colour}
             size={INLINE_SWATCH_SIZE}
           />
-        )}
-        <Typography
-          variant="subtitle2"
-          noWrap
-        >
-          {category === "franchise" ? <FranchiseLink franchise={group.name} /> : group.name}
-        </Typography>
-        <Typography
-          variant="body2"
-          sx={{ ...MUTED_FIGURE_SX, flexGrow: 1 }}
-        >
-          {stated(group.count, measure)}
-        </Typography>
-        {/* The shelf's own cut, worded: the strip shows twenty pictures of a shelf that can hold
-            hundreds, and the figure is what says so as well as what opens the rest. A chevron in a
-            circle says only "more", in the glyph the card's own expand means a different verb by.
-            Drawn only where the strip has cut something: on a shelf showing all it holds, "All 3"
-            names a rest that is not there. */}
-        {!wrap && cards.length > PICTURES_SHOWN && (
-          <CutButton
-            label={all(group.all.length)}
-            onClick={() => onOpen(group)}
-          />
-        )}
-      </Stack>
-      {wrap ? (
-        <Box
-          {...CARD_LIST}
-          sx={WALL_SX}
-        >
-          {pictures}
-        </Box>
-      ) : (
-        <Filmstrip height={ROW_HEIGHT}>{pictures}</Filmstrip>
-      )}
-    </Stack>
+        )
+      }
+      title={category === "franchise" ? <FranchiseLink franchise={group.name} /> : group.name}
+      meta={stated(group.count, measure)}
+      rowHeight={ROW_HEIGHT}
+      wrap={wrap}
+      totalCount={group.all.length}
+      cardCount={cards.length}
+      onOpen={() => onOpen(group)}
+    >
+      {(wrap ? cards : cards.slice(0, PICTURES_SHOWN)).map((card) => (
+        <ShelfPicture
+          key={card.item.key}
+          card={card}
+          band={band}
+        />
+      ))}
+    </MixedShelfRow>
   );
 };
 

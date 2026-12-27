@@ -1,6 +1,6 @@
 import { useTheme } from "@mui/material";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { SCROLL_MARGIN } from "./SectionRail";
+import { SCROLL_MARGIN } from "./chrome";
 import { bucketLabel, orderedBuckets } from "./finishedData";
 import { measureLabel } from "./labelWidth";
 import { scrollBehaviourFor } from "./timelineLayout";

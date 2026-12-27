@@ -5,7 +5,7 @@ import type { TypedCardMediaImage } from "../common/Card";
 import type { YearMonthDay } from "../common/date";
 import { cut } from "../common/population";
 import type { YearScope } from "../common/scope";
-import { StatBand } from "../common/SectionRail";
+import { StatBand } from "../common/PageLayout";
 import { SegmentedControl, type SegmentOption } from "../common/SelectionComponents";
 import { StatList } from "../common/Stats";
 import {
@@ -19,7 +19,7 @@ import { useScheme } from "../common/useScheme";
 import OmniCardMediaImage from "../app/CardMediaImage";
 import { MIXED_CARD_SIZING } from "../app/cardData";
 import { mediumBand } from "../app/mediumBand";
-import { mediumToShape } from "../app/types";
+import { mediumToShape } from "../app/media";
 import type { OmniItem } from "../common/medium";
 import {
   calendarDayOf,

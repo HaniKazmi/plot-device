@@ -1,6 +1,6 @@
 import { lazy } from "react";
 import { createTabEntry } from "../app/tabEntry";
-import { useFilterReducer } from "./filterUtils.ts";
+import { useFilterReducer } from "./filters";
 
 /**
  * The one `import()` of the charts, at module scope: the React Compiler cannot lower an import

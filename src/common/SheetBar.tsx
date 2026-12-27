@@ -2,7 +2,20 @@ import { Box, IconButton, Typography, type SxProps, type Theme } from "@mui/mate
 import { Close } from "@mui/icons-material";
 import type { ReactNode } from "react";
 import { paperSheetBar } from "./fullscreenSheet";
-import { SheetGrabber } from "./SheetGrabber";
+
+/** The bar at the top of a bottom sheet indicating it can be dragged away. */
+export const SheetGrabber = (props: { colour?: string }) => (
+  <Box
+    sx={{
+      flexShrink: 0,
+      alignSelf: "center",
+      width: 32,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: props.colour ?? "divider",
+    }}
+  />
+);
 
 /**
  * What every layer in the app wears as its first child: a title and a ✕, on a 48px row, sticky at

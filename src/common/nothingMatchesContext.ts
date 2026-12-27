@@ -31,12 +31,14 @@ export interface NothingMatchesState {
   clearScope: () => void;
 }
 
-export const NothingMatchesContext = createContext<NothingMatchesState>({
+export const INACTIVE_NOTHING_MATCHES: NothingMatchesState = {
   active: false,
   filtersActive: false,
   scope: undefined,
   clearFilters: () => {},
   clearScope: () => {},
-});
+};
+
+export const NothingMatchesContext = createContext<NothingMatchesState>(INACTIVE_NOTHING_MATCHES);
 
 export const useNothingMatches = (): NothingMatchesState => useContext(NothingMatchesContext);

@@ -12,7 +12,7 @@ import { stated } from "../common/population";
 import GameCardMediaImage, { GameHoverCard } from "./CardMediaImage";
 import { spanKey } from "./cardData";
 import { gameGroupValue } from "./statsData";
-import { pageState } from "./filterUtils";
+import { pageState } from "./filters";
 
 /**
  * Across and the grid. Not Stacked: a playthrough runs for months and often across New Year, so a

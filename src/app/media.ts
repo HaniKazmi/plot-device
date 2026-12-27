@@ -1,3 +1,4 @@
+import type { ArtworkShape } from "../common/cardArrangement";
 import { bookModule } from "../book/module";
 import type { MediumModule, OmniItem } from "../common/medium";
 import { movieModule } from "../movie/module";
@@ -58,6 +59,9 @@ export const eachMedium = <R>(visit: <M extends Medium>(medium: M, module: Mediu
  * layering forbids. Every arm is one line reading `item.source` straight back into its own domain.
  */
 export const moduleOf = (item: OmniItem): MediumModule<unknown> => MEDIA[item.medium];
+
+/** The artwork shape a medium uses on mixed-media walls and strips. */
+export const mediumToShape = (medium: Medium): ArtworkShape => MEDIA[medium].shape;
 
 /**
  * The artwork an item is shown as, which is its own tab's: a season is drawn as its show unless

@@ -6,21 +6,20 @@ import { CardPanel, type TypedCardMediaImage } from "../common/Card";
 import { seamEdge, useArtworkPalette } from "../common/artworkPalette";
 import type { YearNumber } from "../common/date";
 import type { YearType } from "../common/filterReducer";
-import { Section, StatBand } from "../common/SectionRail";
-import { StatCard, TotalsBand, VitalsCard, YearVitalsPair } from "../common/Stats";
-import { barColour, tabForId } from "../tabs";
-import { measureOf } from "../app/library";
-import { MEDIA } from "../app/media";
+import { Section, StatBand } from "../common/PageLayout";
+import { StatCard, TotalsBand, VitalsCard, YearVitalsPair } from "../common/Vitals";
+import { barColour } from "../tabs";
+import { franchiseTally } from "../app/franchiseSummary";
+import { measureOf, type Measure } from "../app/library";
+import { MEDIA, mediumToShape } from "../app/media";
 import { MEDIA_LAZY } from "../app/mediaLazy";
 import { allInFlight, hasNow, unionTotals, type NowElection } from "./adapter";
 import type { NowPanel, OmniItem } from "../common/medium";
-import { franchiseTally } from "./franchiseData";
 import { OMNIBUS_SECTIONS } from "./sections";
-import { media, mediumToColour, mediumToLabel, mediumToShape, type Measure, type Medium } from "../app/types";
-import type { Colour } from "../utils/types";
+import { MEDIA as MEDIA_ORDER, mediumToColour, mediumToLabel, type Colour, type Medium } from "../utils/types";
 import { shapeIsExact, shapeToArrangement, shapeToPinnedAspect, useCardArrangement } from "../common/cardArrangement";
 import { useScheme } from "../common/useScheme";
-import { useElementWidth } from "../common/useElementWidth";
+import { useElementWidth } from "../common/useElementReading";
 import {
   denseNowGeometry,
   NOW_BANNER_TEXT_HEIGHT,
@@ -142,7 +141,7 @@ const Stats = ({
                 icon={<Layers />}
                 data={data}
                 measureFunc={(items) => measureOf(items, measure)}
-                group={[...media]}
+                group={[...MEDIA_ORDER]}
                 groupOf={(item) => item.medium}
                 groupToColour={(ele) => mediumToColour(ele, scheme)}
                 groupToLabel={mediumToLabel}
@@ -222,11 +221,11 @@ const Now = ({ now }: { now: NowElection }) => {
   // four stand in the tabs' own order. Each cell is keyed on its medium, so a flip between the two
   // orders moves the cells rather than rebuilding them, which would close a card a reader had open
   // through a rotation.
-  const cells = (phone ? NOW_PHONE_ORDER : media).map((medium) => {
+  const cells = (phone ? NOW_PHONE_ORDER : MEDIA_ORDER).map((medium) => {
     const item = now[medium];
     if (item === undefined) return null;
     const lazy = MEDIA_LAZY[medium];
-    const tab = tabForId(MEDIA[medium].tabId);
+    const tab = MEDIA[medium].tab;
 
     return (
       <NowItem
@@ -238,7 +237,7 @@ const Now = ({ now }: { now: NowElection }) => {
         pair={pair}
         wide={wide}
         MediaComponent={lazy.CardMediaImage}
-        ground={tab && barColour(tab, scheme)}
+        ground={barColour(tab, scheme)}
         panel={lazy.nowPanel(item, scheme)}
       />
     );

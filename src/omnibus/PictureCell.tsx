@@ -3,7 +3,8 @@ import type { OmniItem } from "../common/medium";
 import { shapeToRatio, type ArtworkShape } from "../common/cardArrangement";
 import type { CardZoomScope } from "../common/cardHierarchy";
 import OmniCardMediaImage from "../app/CardMediaImage";
-import { mediumToShape, type Medium } from "../app/types";
+import { mediumToShape } from "../app/media";
+import type { Medium } from "../utils/types";
 
 /**
  * The picture filling its cell: the card holds no shape of its own here, the cell stating the ratio

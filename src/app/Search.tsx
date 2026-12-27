@@ -44,12 +44,23 @@ const inSearchBox = (target: EventTarget | null) =>
  * The surface is mounted for the life of the page once first opened — it holds the query and
  * whatever a hit opened — and never before, so a visitor who never searches pays only the prefetch.
  */
+const scheduleIdle = (task: () => void): (() => void) => {
+  if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+    const id = window.requestIdleCallback(task, { timeout: 2000 });
+    return () => window.cancelIdleCallback(id);
+  }
+  const id = setTimeout(task, 300);
+  return () => clearTimeout(id);
+};
+
 export const SearchHost = () => {
   const { open, mode, request, scope } = useSearchState();
   const valueRequest = useValueRequest();
 
   useEffect(() => {
-    void loadSurface().catch(() => {});
+    return scheduleIdle(() => {
+      void loadSurface().catch(() => {});
+    });
   }, []);
 
   usePageKeys("f", () => {

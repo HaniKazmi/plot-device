@@ -1,4 +1,5 @@
 import { daysSince, formatDate, type YearMonthDay, type YearNumber } from "../common/date";
+import { byDate } from "../common/finishedData";
 import { format } from "../utils/mathUtils";
 import { releaseDecade, scoreBand } from "../utils/types";
 import { earliestYear as earliestYearOf, groupByCategory } from "../common/statsData";
@@ -274,4 +275,12 @@ export const statsCardLabelPages = (book: Book) => [
  * inside Oathbringer's nine months. The timeline packs these beneath the rest, and the stack of
  * years keeps one only where nothing else was being read beside it.
  */
+/**
+ * Each series together and in publication order, then by start date; standalones sort after series.
+ */
+export const bySeriesThenRelease = (a: Book, b: Book) => {
+  if (a.series !== b.series) return a.series === "" ? 1 : b.series === "" ? -1 : a.series.localeCompare(b.series);
+  return byDate(a.releaseDate, b.releaseDate) || byDate(a.startDate, b.startDate);
+};
+
 export const readAlongside = (book: Book) => book.format === "Web Serial" || book.genre === "Abstract";
