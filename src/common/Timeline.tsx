@@ -1,17 +1,18 @@
 import { Box, useTheme, type Theme } from "@mui/material";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { shortYear, type YearMonthDay } from "./date";
 import type {} from "@mui/material/themeCssVarsAugmentation";
 import { ChipRail } from "./ChipRail";
-import { HoverCardTooltip } from "./HoverCardTooltip";
+import { HOVER_CARD_ENTER_DELAY, HoverCardOverlay } from "./HoverCardTooltip";
 import { useCoarsePointer } from "./useCoarsePointer";
+import { useDialogMount } from "./useDialogMount";
 import { LazyTooltip } from "./LazyTooltip";
 import { ScrollFade } from "./ScrollFade";
 import { CHART_MAX_HEIGHT, CONTAIN_SIDEWAYS_SCROLL, scrollbarSx } from "./scrollbarSx";
 import { useOpenAtLatest } from "./useOpenAtLatest";
 import { useKeepPlace } from "./useKeepPlace";
 import { useScrollEdges } from "./useScrollEdges";
-import { useElementWidth } from "./useElementWidth";
+import { useElementWidth } from "./useElementReading";
 import { measureLabel } from "./labelWidth";
 import {
   axisDensity,
@@ -264,6 +265,21 @@ const placeLabels = (
 // Components
 // ============================================================================
 /**
+ * Computes packed rows, date bounds, ticks, and year markers in one pass outside component hooks
+ * so the React Compiler memoizes all derived arrays on `[timelineData]` across scroll/edge renders.
+ */
+const layoutTimeline = (timelineData: TimelineData[]) => {
+  const [positionedTimelineData, maxRow] = packRows(timelineData);
+  const earliestStart = positionedTimelineData[0]?.start.startOfMonth();
+  const gridEnd = latestEnd(positionedTimelineData);
+  const totalDays = earliestStart && gridEnd ? earliestStart.daysTo(gridEnd) : 0;
+  const ticks =
+    earliestStart && gridEnd ? buildTicks(earliestStart.toYearMonth(), gridEnd.toYearMonth(), totalDays) : [];
+  const markers = yearMarkers(ticks);
+  return { positionedTimelineData, maxRow, earliestStart, gridEnd, totalDays, ticks, markers };
+};
+
+/**
  * The chart without its card, for a section that already stands in one and switches between this
  * and another reading of the same rows.
  */
@@ -283,6 +299,8 @@ export const TimeLineChart = ({
   /** Opens a pressed bar's item: the card cannot take the press itself, ignoring the pointer. */
   onOpen: (mark: TimelineData) => void;
 }) => {
+  const { positionedTimelineData, maxRow, earliestStart, gridEnd, totalDays, ticks, markers } =
+    layoutTimeline(timelineData);
   // The scroller's own ref does both jobs: the chart drives it from the year chips, and the fades
   // read the same node to know which ends have chart past them.
   const [scrollRef, edges] = useScrollEdges<HTMLDivElement>();
@@ -290,12 +308,7 @@ export const TimeLineChart = ({
   const [frameRef, frameWidth] = useElementWidth<HTMLDivElement>();
   const theme = useTheme();
   const [scrolledYear, setScrolledYear] = useState<number | undefined>(undefined);
-  const [positionedTimelineData, maxRow] = packRows(timelineData);
 
-  // `packRows` hands its rows back in start order, the rows it cannot draw already left off.
-  const earliestStart = positionedTimelineData[0]?.start.startOfMonth();
-  const gridEnd = latestEnd(positionedTimelineData);
-  const totalDays = earliestStart && gridEnd ? earliestStart.daysTo(gridEnd) : 0;
   // How many card widths the grid runs to. Never under one: a span shorter than the years asked
   // for is drawn at the card's width rather than shrunk inside it.
   const screens = yearsOnScreen === undefined ? 1 : Math.max(1, totalDays / DAYS_PER_YEAR / yearsOnScreen);
@@ -303,21 +316,36 @@ export const TimeLineChart = ({
   useOpenAtLatest(scrollRef, !fit && timelineData.length > 0);
   const rememberPlace = useKeepPlace(scrollRef, screens);
 
+  const scrollFrame = useRef(0);
+  const markersRef = useRef<YearMarker[]>([]);
+
   // The grid's width before it is measured, from the card's own until that has been measured too.
   const gridGuess = (frameWidth || window.innerWidth) * screens;
+
+  // Keeps the active markers current for the rAF scroll flush and cancels any queued frame when
+  // the grid's span or ticks turn over.
+  useLayoutEffect(() => {
+    markersRef.current = markers;
+    if (scrollFrame.current) {
+      cancelAnimationFrame(scrollFrame.current);
+      scrollFrame.current = 0;
+    }
+  }, [markers, screens]);
+
+  useEffect(
+    () => () => {
+      if (scrollFrame.current) cancelAnimationFrame(scrollFrame.current);
+    },
+    [],
+  );
 
   if (!earliestStart || !gridEnd) {
     return null;
   }
 
-  // Walked once and handed to both consumers, so a gridline and the tick label beneath it are the
-  // same number rather than two derivations that agree by luck.
-  const ticks = buildTicks(earliestStart.toYearMonth(), gridEnd.toYearMonth(), totalDays);
-
   // `maxRow` is the highest row index, so the last bar ends a full bar below its own offset.
   const totalHeight = (maxRow + 1) * ROW_HEIGHT + SVG_PADDING * 2 - ROW_PADDING;
 
-  const markers = yearMarkers(ticks);
   // How much of the scale the axis and the gridlines can state, from the width a year is drawn at.
   const density = axisDensity(gridGuess / (totalDays / DAYS_PER_YEAR));
 
@@ -356,24 +384,19 @@ export const TimeLineChart = ({
           /**
            * The scroll position reaches React as the year it lands in and nothing else, so the
            * hundreds of events a single drag produces settle to one state change per year crossed —
-           * setting a state to the value it already holds costs no render. Holding the raw offset
-           * instead would re-render the whole chart on every frame of every scroll.
-           *
-           * A JSX handler rather than a listener in an effect because `markers` is rebuilt each
-           * render: an effect would need it as a dependency and reattach just as often, and reading
-           * it through a ref to avoid that is machinery for a listener React already manages.
-           *
-           * The offset is read against the range `scrollLeft` can actually reach rather than against
-           * the grid's own width — see `percentAtScroll`, which owns both directions of that mapping.
+           * setting a state to the value it already holds costs no render. Coalesced to one layout
+           * read per animation frame so high-frequency wheel/touch drags never read `scrollWidth`
+           * multiple times per frame.
            */
           onScroll={(event) => {
-            rememberPlace(event.currentTarget);
-            setScrolledYear(
-              yearAtPercent(
-                markers,
-                percentAtScroll(markers, event.currentTarget.scrollLeft, maxScrollOf(event.currentTarget)),
-              ),
-            );
+            const target = event.currentTarget;
+            rememberPlace(target);
+            if (scrollFrame.current) return;
+            scrollFrame.current = requestAnimationFrame(() => {
+              scrollFrame.current = 0;
+              const current = markersRef.current;
+              setScrolledYear(yearAtPercent(current, percentAtScroll(current, target.scrollLeft, maxScrollOf(target))));
+            });
           }}
         >
           <Box
@@ -573,46 +596,163 @@ const TimelineGrid = ({
   // The font the labels are actually set in, which is what makes the canvas answer the width the
   // DOM would: the family off the theme, the size and weight `LABEL_SX` states.
   const labelFont = `${LABEL_WEIGHT} ${LABEL_FONT_SIZE}px ${theme.typography.fontFamily}`;
+
+  // Single chart-level hover/tap host: replaces two MUI `Tooltip` instances per bar with event
+  // delegation on the SVG container. Stores the mark's key rather than the event object so the
+  // overlay follows refreshed data and clears cleanly if a filter removes the hovered bar.
+  const [hovered, setHovered] = useState<{ key: string; anchor: Element } | null>(null);
+  const [sheetEvent, setSheetEvent] = useState<PlacedTimelineData | null>(null);
+  const sheet = useDialogMount();
+  const pendingKey = useRef<string | null>(null);
+  const enterTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const clearPending = () => {
+    if (enterTimer.current !== undefined) {
+      clearTimeout(enterTimer.current);
+      enterTimer.current = undefined;
+    }
+    pendingKey.current = null;
+  };
+
+  useEffect(() => clearPending, []);
+
+  // Drop hover state whenever the timeline's rows turn over so an open card never anchors on a
+  // bar that was filtered out or repositioned.
+  useEffect(() => {
+    clearPending();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHovered(null);
+  }, [data]);
+
+  // Escape closes an open timeline hover card; the popper's `.MuiTooltip-popper` class keeps
+  // `useEscapeLeavesSubPage` from navigating back on the same keypress.
+  const hoverOpen = hovered !== null;
+  useEffect(() => {
+    if (!hoverOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      clearPending();
+      setHovered(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [hoverOpen]);
+
+  // Computed after all hooks so the React Compiler keeps both `placeLabels` and the mapped bar
+  // elements memoized across hover-state updates.
   const placed = placeLabels(data, startDate, endDate, totalDays, gridPx, labelFont);
 
+  const markFromTarget = (target: EventTarget | null) => {
+    const anchor = target instanceof Element ? target.closest("[data-mark-index]") : null;
+    if (!anchor) return undefined;
+    const index = Number(anchor.getAttribute("data-mark-index"));
+    const event = placed[index];
+    return event ? { event, anchor } : undefined;
+  };
+
+  const handleMouseOver = (e: MouseEvent<SVGSVGElement>) => {
+    if (coarse) return;
+    const hit = markFromTarget(e.target);
+    if (!hit) {
+      clearPending();
+      setHovered(null);
+      return;
+    }
+    // Returning to the already-open mark cancels any timer armed while crossing a neighbour and
+    // keeps the card open without restarting the enter delay between a bar and its label.
+    if (hit.event.key === hovered?.key) {
+      clearPending();
+      return;
+    }
+    if (hit.event.key === pendingKey.current) return;
+    clearPending();
+    pendingKey.current = hit.event.key;
+    enterTimer.current = setTimeout(() => {
+      enterTimer.current = undefined;
+      pendingKey.current = null;
+      if (hit.anchor.isConnected) setHovered({ key: hit.event.key, anchor: hit.anchor });
+    }, HOVER_CARD_ENTER_DELAY);
+  };
+
+  const handleMouseLeave = () => {
+    clearPending();
+    setHovered(null);
+  };
+
+  const handleClick = (e: MouseEvent<SVGSVGElement>) => {
+    const hit = markFromTarget(e.target);
+    if (!hit) return;
+    clearPending();
+    setHovered(null);
+    if (coarse) {
+      setSheetEvent(hit.event);
+      sheet.show();
+    } else {
+      onOpen(hit.event);
+    }
+  };
+
+  const hoveredEvent =
+    hovered && hovered.anchor.isConnected ? placed.find((candidate) => candidate.key === hovered.key) : undefined;
+  const activeOverlay = coarse ? sheetEvent : hoveredEvent;
+  const onCard = theme.vars.palette.text.primary;
+
   return (
-    <svg
-      ref={gridRef}
-      height={totalHeight}
-      width="100%"
-    >
-      <TimelineBackground
-        ticks={ticks}
-        markers={markers}
-        density={density}
+    <>
+      <svg
+        ref={gridRef}
         height={totalHeight}
-      />
-      {placed.map((event) => (
-        <TimelineText
-          key={event.key}
-          event={event}
-          coarse={coarse}
-          onOpen={onOpen}
+        width="100%"
+        onMouseOver={coarse ? undefined : handleMouseOver}
+        onMouseLeave={coarse ? undefined : handleMouseLeave}
+        onClick={handleClick}
+      >
+        <TimelineBackground
+          ticks={ticks}
+          markers={markers}
+          density={density}
+          height={totalHeight}
         />
-      ))}
-    </svg>
+        {placed.map((event, index) => (
+          <TimelineText
+            key={event.key}
+            index={index}
+            event={event}
+            onCard={onCard}
+            theme={theme}
+          />
+        ))}
+      </svg>
+      <HoverCardOverlay
+        coarse={coarse}
+        anchorEl={coarse || !hoveredEvent ? null : (hovered?.anchor ?? null)}
+        sheetOpen={sheet.open}
+        sheetMounted={sheet.mounted}
+        colour={activeOverlay?.colour}
+        name={activeOverlay?.name}
+        title={activeOverlay ? <LazyTooltip render={activeOverlay.tooltip} /> : null}
+        onCloseSheet={sheet.hide}
+        onSheetExited={() => {
+          sheet.onExited();
+          setSheetEvent(null);
+        }}
+      />
+    </>
   );
 };
 
 const TimelineText = ({
+  index,
   event,
-  coarse,
-  onOpen,
+  onCard,
+  theme,
 }: {
+  index: number;
   event: PlacedTimelineData;
-  /** Read once for the chart, since a bar's two triggers cannot disagree about it. */
-  coarse: boolean;
-  /** The mark's own press, where the card cannot take one: see `TimelineGrid`. */
-  onOpen: (event: PlacedTimelineData) => void;
+  onCard: string;
+  theme: Theme;
 }) => {
-  const theme = useTheme();
   const layoutInfo = event.layout;
-  const open = () => onOpen(event);
 
   // The coordinate space is solved once for the chart, in `placeLabels`, and read here: the bar's
   // own offset and width, and the label's box spanning to the row's neighbours either side.
@@ -621,16 +761,6 @@ const TimelineText = ({
   const y = event.rowNumber * ROW_HEIGHT + SVG_PADDING + "px";
   const foreignObjectX = pct(event.labelXPercent);
   const totalTextContainerWidth = pct(event.labelWidthPercent);
-
-  // The bar and its label are two triggers for one row, and the file's own rule is that they cannot
-  // disagree about it — so what they are given is written once rather than twice.
-  const hoverCard = {
-    colour: event.colour,
-    title: <LazyTooltip render={event.tooltip} />,
-    name: event.name,
-    coarse,
-    transparent: true,
-  };
 
   const leftPadding = layoutInfo.placement === "right" ? `${layoutInfo.barPx + LABEL_PADDING}px` : `${LABEL_PADDING}px`;
   const rightPadding = layoutInfo.placement === "left" ? `${layoutInfo.barPx + LABEL_PADDING}px` : `${LABEL_PADDING}px`;
@@ -649,7 +779,6 @@ const TimelineText = ({
 
   const spanning = layoutInfo.placement === "span";
   const centred = layoutInfo.placement === "center";
-  const onCard = theme.vars.palette.text.primary;
   // Asked only by the two placements that put glyphs on the bar. Every other label is read against
   // the card and never needs it, and the chart draws hundreds of them.
   const onBar = spanning || centred ? theme.palette.getContrastText(event.colour) : undefined;
@@ -685,24 +814,22 @@ const TimelineText = ({
     >
       {/* The bar carries the card as well as the label does. The label is the only thing hittable
           on a row where it sits in the gap beside its bar, which is most of them — and a finger
-          aimed at an item aims at the bar, not at the words next to it. Two triggers rather than
-          one on the row group: the group's box spans the whole gap the label is allowed to use, so
-          a card anchored on it would open a chart's width away from the item it describes. */}
-      <HoverCardTooltip {...hoverCard}>
-        <Box
-          component="rect"
-          onClick={open}
-          width={width}
-          height={BAR_HEIGHT}
-          fill={event.colour}
-          rx={BAR_RADIUS}
-          style={{ width: `max(${width}, ${MIN_BAR_WIDTH}px)` }}
-          sx={BAR_SX}
-        />
-      </HoverCardTooltip>
+          aimed at an item aims at the bar, not at the words next to it. Both carry
+          `data-mark-index` so the single delegated overlay on the chart SVG anchors directly on
+          whichever half the pointer or finger hit. */}
+      <Box
+        component="rect"
+        data-mark-index={index}
+        width={width}
+        height={BAR_HEIGHT}
+        fill={event.colour}
+        rx={BAR_RADIUS}
+        style={{ width: `max(${width}, ${MIN_BAR_WIDTH}px)` }}
+        sx={BAR_SX}
+      />
       {/* The label spans the whole gap around its bar, so left to itself it would swallow the
           pointer across most of the chart — including over the bar it sits on. The label re-enables
-          events for itself, which is what the tooltip hangs off. */}
+          events for itself, which is what the delegated hover anchors on. */}
       <foreignObject
         x={foreignObjectX}
         y="0"
@@ -711,15 +838,13 @@ const TimelineText = ({
         overflow="hidden"
         pointerEvents="none"
       >
-        <HoverCardTooltip {...hoverCard}>
-          <Box
-            sx={LABEL_SX}
-            style={labelStyle}
-            onClick={open}
-          >
-            {event.name}
-          </Box>
-        </HoverCardTooltip>
+        <Box
+          data-mark-index={index}
+          sx={LABEL_SX}
+          style={labelStyle}
+        >
+          {event.name}
+        </Box>
       </foreignObject>
     </Box>
   );

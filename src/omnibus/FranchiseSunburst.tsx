@@ -3,7 +3,7 @@ import Sunburst, { SunBurstControls } from "../common/Sunburst";
 import type { OmniItem } from "../common/medium";
 import { useScheme } from "../common/useScheme";
 import { galleryColour } from "../app/galleryData";
-import type { Measure } from "../app/types";
+import type { Measure } from "../app/library";
 import { printedHours } from "../utils/mathUtils";
 import { omniTitle } from "./adapter";
 import { franchiseRings, RING_LABELS, RINGS, ringValue } from "./franchiseSunburstData";

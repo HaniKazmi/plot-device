@@ -102,21 +102,24 @@ describe("buildFranchiseUnion", () => {
     expect(read.end).toBe(TODAY);
   });
 
-  it("asks for one hover card per entry and wears the medium's fill", () => {
+  it("asks for one hover card per entry lazily and wears the medium's fill", () => {
     const { asked, factory } = hoverCards();
     const union = buildFranchiseUnion(
       toOmniItems(
         library({
           game: [videoGame({ franchise: "F" })],
-          movie: [movie({ franchise: "F" })],
+          movie: [movie({ franchise: "F" }), movie({ name: "Other", franchise: "Other" })],
         }),
       ),
       TODAY,
       factory,
     );
 
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(0);
     const [game, film] = union.get("F")!;
+    expect(asked).toHaveLength(2);
+    expect(union.get("F")).toEqual([game, film]);
+    expect(asked).toHaveLength(2);
     expect(game.fill).not.toEqual(film.fill);
   });
 });

@@ -39,15 +39,8 @@ import {
   type VideoGame,
   type VideoGameStringKeys,
 } from "./types";
-import {
-  StatCard,
-  StatList,
-  TotalsBand,
-  VitalsCard,
-  YearVitalsPair,
-  type GridListLayout,
-  type StatListBaseProps,
-} from "../common/Stats";
+import { StatList, type GridListLayout, type StatListBaseProps } from "../common/Stats";
+import { StatCard, StatSummary, TotalsBand, VitalsCard, YearVitalsPair } from "../common/Vitals";
 import { TopCategoryBand } from "../common/TopList";
 import { GroupedStatList } from "../common/GroupedStatList";
 import GameCardMediaImage, { GameFranchiseStrip } from "./CardMediaImage";
@@ -55,12 +48,12 @@ import { useGameStripSource } from "./franchiseContext";
 import { gameSubtitle, spanKey } from "./cardData";
 import { Stack } from "@mui/material";
 import { inProgressBeyondHero } from "../common/statsData";
-import type { YearType } from "./filterUtils";
+import type { YearType } from "../common/filterReducer";
 import { statusToColour } from "../utils/types";
 import { useScheme } from "../common/useScheme";
 import { CURRENT_PLAINDATE, YearNumber } from "../common/date";
 import { Hero } from "../common/Hero";
-import { Section, StatBand } from "../common/SectionRail";
+import { Section, StatBand } from "../common/PageLayout";
 import { GAME_SECTIONS } from "./sections";
 import type { ReactNode } from "react";
 import { useSelectBox } from "../common/SelectBoxHook";
@@ -114,7 +107,11 @@ const Stats = ({
             allTime={gamesAndHours(upTo)}
             inYear={gamesAndHours(data.filter((game) => game.startDate.year === yearTo))}
           />
-          <Averages data={upTo} />
+          <StatSummary
+            icon={<ShowChart />}
+            title="Per Year"
+            stats={yearlyAverages(upTo)}
+          />
           <AveragesPerGame data={data} />
           <Vitals
             data={data}
@@ -182,7 +179,7 @@ const Vitals = ({ data, measure }: { data: VideoGame[]; measure: Measure }) => {
 
   const statusList: Status[] = ["Beat", "Playing", "Endless", "Abandoned"];
   const companyList: Company[] = ["Nintendo", "PlayStation", "PC", "iOS", "Xbox"];
-  const measureFunc = (data: VideoGame[]) => (measure == "Games" ? data.length : data.sum("hours"));
+  const measureFunc = (data: VideoGame[]) => (measure === "Games" ? data.length : data.sum("hours"));
 
   return (
     <VitalsCard>
@@ -207,21 +204,6 @@ const Vitals = ({ data, measure }: { data: VideoGame[]; measure: Measure }) => {
         measureLabel={measure}
       />
     </VitalsCard>
-  );
-};
-
-const Averages = ({ data }: { data: VideoGame[] }) => {
-  const { games, hours } = yearlyAverages(data);
-
-  return (
-    <StatCard
-      icon={<ShowChart />}
-      title="Per Year"
-      content={[
-        ["Games", games],
-        ["Hours", hours],
-      ]}
-    />
   );
 };
 
@@ -305,7 +287,7 @@ const MostPlayedCategory = ({
       controls={controls}
       title="Most Played"
       option={category}
-      cardScope={category === "series" ? "series" : category === "franchise" ? "franchise" : undefined}
+      cardScope={category === "franchise" ? "franchise" : undefined}
       groups={groupGamesBy(data, category, measure)}
       labelComponent={(group) => [[group.name, stated(group.count, measure)]]}
       colourOf={(top) => groupToColour(category, top, scheme)}

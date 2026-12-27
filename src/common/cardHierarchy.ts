@@ -198,26 +198,24 @@ export const CardHierarchyContext = createContext<CardHierarchyLookup | undefine
 /** Cold-load fallback supplied by a tab's own `FranchiseContext` until all four libraries land. */
 export const CardFallbackContext = createContext<CardFallbackHierarchy | undefined>(undefined);
 
-/**
- * Provided inside an open card dialog so clicking any bead on `FranchiseStrip` (or its hover
- * preview card) switches the open card to that entry in place instead of stacking a second dialog.
- */
-export const StripSelectContext = createContext<((entryKey: string) => void) | undefined>(undefined);
-
 /** Carries the `FranchiseEntry.key` around a strip hover card rendered inside an open card dialog. */
 export const HoverSelectEntryContext = createContext<string | undefined>(undefined);
 
 /**
- * Provided inside an open card dialog so a `FranchiseLink` naming the card's own franchise zooms
- * that card in place (`"zoom"`) or renders plain words when already at its top scope (`"current"`),
- * instead of opening a second card over itself.
+ * Provided inside an open card dialog so clicking any bead/hover card switches entries in place and
+ * clicking a `FranchiseLink` naming the card's own franchise zooms in place instead of stacking.
  */
 export interface CardFranchiseSelect {
   status: (franchise: string) => "outside" | "zoom" | "current";
   select: (franchise: string) => void;
 }
 
-export const CardFranchiseSelectContext = createContext<CardFranchiseSelect | undefined>(undefined);
+export interface CardDialogNav {
+  selectEntry: (entryKey: string) => void;
+  franchise: CardFranchiseSelect;
+}
+
+export const CardDialogNavContext = createContext<CardDialogNav | undefined>(undefined);
 
 /**
  * Provided inside an open card dialog so a `SeriesLink` in the entry's ledger zooms that card in
@@ -1141,6 +1139,48 @@ export const buildDomainFallbackHierarchy = <T extends { franchise: string }>({
     series,
     franchise,
     stripEntries: own.length > 1 ? own.map(toStripEntry) : undefined,
+  };
+};
+
+/**
+ * Date range across an already-chronological series of dated items, leaving the end open if any
+ * item in the series is still in progress.
+ */
+export const seriesDateRange = (ordered: readonly { startDate: YearMonthDay; endDate?: YearMonthDay }[]): string => {
+  const firstStart = ordered[0].startDate;
+  const anyOpen = ordered.some((item) => !item.endDate);
+  const lastEnd = anyOpen
+    ? undefined
+    : ordered.reduce<YearMonthDay>(
+        (max, item) => (item.endDate && item.endDate > max ? item.endDate : max),
+        firstStart,
+      );
+  return formatDateRange(firstStart, lastEnd);
+};
+
+/** A franchise ledger row when every entry in `ordered` shares the same non-empty franchise. */
+export const sharedFranchiseRow = (
+  ordered: readonly { franchise: string }[],
+  scheme: Scheme,
+): LedgerRow | undefined => {
+  const latest = ordered[ordered.length - 1];
+  if (!latest?.franchise || !ordered.every((item) => item.franchise === latest.franchise)) return undefined;
+  return {
+    label: "Franchise",
+    ...linked(FRANCHISE_KEY, latest.franchise),
+    swatch: franchiseToColour(latest, scheme) || undefined,
+  };
+};
+
+/** Average score stat tile over items with an optional 1–10 score, or `undefined` if none are scored. */
+export const avgScoreStat = (items: readonly { score?: number }[], scheme: Scheme): CardStat | undefined => {
+  const scored = items.filter((item): item is { score: number } => item.score !== undefined);
+  if (scored.length === 0) return undefined;
+  const avg = Math.round((scored.map((item) => item.score).sum() / scored.length) * 10) / 10;
+  return {
+    label: "Avg Score",
+    value: `${avg}/10`,
+    colour: scoreBandToColour(scoreBand(Math.round(avg)), scheme),
   };
 };
 

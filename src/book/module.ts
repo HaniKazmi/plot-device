@@ -1,8 +1,8 @@
 import { credits, spanUntil, type MediumModule, type OmniItem } from "../common/medium";
+import { BooksTab } from "../tabs";
 import { earliestYear as earliestYearOf } from "../common/statsData";
 import { bookDataConfig } from "./converter";
-import { bookFilters } from "./filters";
-import { pageState } from "./filterUtils";
+import { bookFilters, pageState } from "./filters";
 import { bookEntry, bookItemKey, type Book, type Measure } from "./types";
 
 /** A book as one row of the union. */
@@ -28,7 +28,8 @@ const bookItems = (books: Book[]): OmniItem[] =>
 
 export const bookModule: MediumModule<Book, Measure> = {
   medium: "book",
-  tabId: "books",
+  tab: BooksTab,
+  shape: "cover",
   noun: "books",
   data: bookDataConfig,
   // Nothing on the Books sheet marks a book for guest mode to hide, so the whole library is

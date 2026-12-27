@@ -30,7 +30,9 @@ export interface FranchiseEntry {
   hoverCard: () => ReactNode;
 }
 
-export type FranchiseUnion = Map<string, FranchiseEntry[]>;
+export interface FranchiseUnion {
+  get(franchise: string): FranchiseEntry[] | undefined;
+}
 
 /**
  * Every franchise across the four libraries, keyed on the raw franchise column, or `undefined`

@@ -8,11 +8,11 @@ import Barchart from "./Barchart";
 import Finished from "../common/Finished";
 import Timeline from "./Timeline";
 import CardMediaImage from "./CardMediaImage";
-import type { FilterState } from "./filterUtils";
+import type { FilterState } from "./filters";
 import { buildGameSiblingIndex, FranchiseContext } from "./franchiseContext";
-import { memo, useDeferredValue } from "react";
+import { useDeferredValue } from "react";
 import { Stack } from "@mui/material";
-import { ChartPair, Section } from "../common/SectionRail";
+import { ChartPair, Section } from "../common/PageLayout";
 import { PageRail } from "../app/PageRail";
 import { GAME_SECTIONS, gameSections } from "./sections";
 import { currentlyPlaying } from "./statsData";
@@ -67,71 +67,67 @@ const SuspenseBlock = ({
   </FranchiseContext.Provider>
 );
 
-const Graphs = memo(
-  ({ data, upTo, filterState }: { data: VideoGame[]; upTo: VideoGame[]; filterState: FilterState }) => {
-    const scheme = useScheme();
-    const deferredData = useDeferredValue(data, []);
-    // Answered once for the page: it decides both whether the hero is rendered and whether the
-    // rail offers a chip pointing at it, and two derivations of one test are two that can differ.
-    const playing = currentlyPlaying(data);
+const Graphs = ({ data, upTo, filterState }: { data: VideoGame[]; upTo: VideoGame[]; filterState: FilterState }) => {
+  const scheme = useScheme();
+  const deferredData = useDeferredValue(data, []);
+  // Answered once for the page: it decides both whether the hero is rendered and whether the
+  // rail offers a chip pointing at it, and two derivations of one test are two that can differ.
+  const playing = currentlyPlaying(data);
 
-    return (
-      <Stack spacing={2}>
-        <PageRail
-          sections={gameSections(playing.length > 0)}
-          count={data.length}
-        />
-        <Stats
-          data={data}
-          upTo={upTo}
-          playing={playing}
+  return (
+    <Stack spacing={2}>
+      <PageRail
+        sections={gameSections(playing.length > 0)}
+        count={data.length}
+      />
+      <Stats
+        data={data}
+        upTo={upTo}
+        playing={playing}
+        yearType={filterState.yearType}
+        yearTo={filterState.yearTo}
+        measure={filterState.measure}
+      />
+      <Section id={GAME_SECTIONS.timeline}>
+        <Timeline
+          data={deferredData}
           yearType={filterState.yearType}
           yearTo={filterState.yearTo}
-          measure={filterState.measure}
         />
-        <Section id={GAME_SECTIONS.timeline}>
-          <Timeline
-            data={deferredData}
-            yearType={filterState.yearType}
-            yearTo={filterState.yearTo}
-          />
-        </Section>
-        <Section id={GAME_SECTIONS.charts}>
-          <ChartPair
-            left={
-              <Sunburst
-                data={deferredData}
-                measure={filterState.measure}
-              />
-            }
-            right={
-              <Barchart
-                data={deferredData}
-                measure={filterState.measure}
-                yearType={filterState.yearType}
-              />
-            }
-          />
-        </Section>
-        <Section id={GAME_SECTIONS.library}>
-          <Finished
-            count={wallPopulation(data, gameModule.noun)}
-            MediaComponent={CardMediaImage}
-            title="All Games"
-            border={VG_BORDER}
-            data={data}
-            colour={(item) => companyToColor(item, scheme)}
-            shape="banner"
-            keyOf={spanKey}
-            sorts={gameShelves(scheme)}
-            unit={GAME_UNIT}
-          />
-        </Section>
-      </Stack>
-    );
-  },
-);
-
-Graphs.displayName = "Graphs";
+      </Section>
+      <Section id={GAME_SECTIONS.charts}>
+        <ChartPair
+          left={
+            <Sunburst
+              data={deferredData}
+              measure={filterState.measure}
+            />
+          }
+          right={
+            <Barchart
+              data={deferredData}
+              measure={filterState.measure}
+              yearType={filterState.yearType}
+            />
+          }
+        />
+      </Section>
+      <Section id={GAME_SECTIONS.library}>
+        <Finished
+          count={wallPopulation(data, gameModule.noun)}
+          MediaComponent={CardMediaImage}
+          title="All Games"
+          border={VG_BORDER}
+          data={data}
+          colour={(item) => companyToColor(item, scheme)}
+          shape="banner"
+          keyOf={spanKey}
+          sorts={gameShelves(scheme)}
+          unit={GAME_UNIT}
+        />
+      </Section>
+    </Stack>
+  );
+};
 
 export default SuspenseBlock;

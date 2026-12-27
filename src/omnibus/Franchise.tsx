@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense } from "react";
 import { useParams } from "react-router-dom";
 import { firstSheetError, useLibrary } from "../app/library";
+import { usePrefetch } from "../app/tabEntry";
 import { SheetErrorSnackbar } from "../common/SheetErrorSnackbar";
 
 /**
@@ -20,9 +21,7 @@ const FranchisePage = lazy(loadPage);
  * franchise met in three media and drawn from two is a wrong answer rather than a partial one.
  */
 const Franchise = () => {
-  useEffect(() => {
-    void loadPage().catch(() => {});
-  }, []);
+  usePrefetch(loadPage);
   const { name } = useParams();
   const { items, error } = useLibrary();
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { admit, createTokenCache, type AccessToken, type TokenInfo } from "./google.ts";
+import { admit, createTokenCache, scopesFor, type AccessToken, type TokenInfo } from "./google.ts";
 
 const CLIENT = "client.apps.googleusercontent.com";
 const ALLOWED = new Set(["reader@example.com"]);
@@ -78,5 +78,15 @@ describe("createTokenCache", () => {
     const retried = token();
     calls[1].resolve({ access_token: "ya29.b", expires_in: 3600 });
     assert.equal(await retried, "ya29.b");
+  });
+});
+
+describe("scopesFor", () => {
+  it("requests only Sheets scope unless Drive book access is configured", () => {
+    assert.deepEqual(scopesFor(false), ["https://www.googleapis.com/auth/spreadsheets.readonly"]);
+    assert.deepEqual(scopesFor(true), [
+      "https://www.googleapis.com/auth/spreadsheets.readonly",
+      "https://www.googleapis.com/auth/drive.readonly",
+    ]);
   });
 });

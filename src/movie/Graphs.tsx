@@ -1,4 +1,4 @@
-import { memo, useDeferredValue } from "react";
+import { useDeferredValue } from "react";
 import { Stack } from "@mui/material";
 import { venueToColour, watchedOn, type Movie } from "./types";
 import { genreToColour, type Scheme } from "../utils/types";
@@ -9,11 +9,11 @@ import Stats from "./Stats";
 import Sunburst from "./Sunburst";
 import Barchart from "./Barchart";
 import Timeline from "./Timeline";
-import { ChartPair, Section } from "../common/SectionRail";
+import { ChartPair, Section } from "../common/PageLayout";
 import { PageRail } from "../app/PageRail";
 import { MOVIE_SECTIONS, movieSections } from "./sections";
 import { buildMovieSiblingIndex, FranchiseContext } from "./franchiseContext";
-import type { FilterState } from "./filterUtils";
+import type { FilterState } from "./filters";
 import {
   averageFigure,
   genreShelf,
@@ -73,7 +73,7 @@ const SuspenseBlock = ({
   </FranchiseContext.Provider>
 );
 
-const Graphs = memo(({ data, upTo, filterState }: { data: Movie[]; upTo: Movie[]; filterState: FilterState }) => {
+const Graphs = ({ data, upTo, filterState }: { data: Movie[]; upTo: Movie[]; filterState: FilterState }) => {
   const scheme = useScheme();
 
   const deferredData = useDeferredValue(data, []);
@@ -134,8 +134,6 @@ const Graphs = memo(({ data, upTo, filterState }: { data: Movie[]; upTo: Movie[]
       </Section>
     </Stack>
   );
-});
-
-Graphs.displayName = "Graphs";
+};
 
 export default SuspenseBlock;

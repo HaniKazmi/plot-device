@@ -2,12 +2,11 @@ import { describe, expect, it } from "vitest";
 import { CURRENT_YEAR, YearMonthDay, type YearNumber } from "../../src/common/date";
 import { toOmniItems } from "../../src/app/library";
 import type { OmniItem } from "../../src/common/medium";
-import { filters, initialState, type FilterState } from "../../src/omnibus/filterUtils";
+import { filters, initialState, omniFilters, type FilterState } from "../../src/omnibus/filters";
 import { book } from "../fixtures/books";
 import { movie } from "../fixtures/movies";
 import { videoGame } from "../fixtures/gameRows";
-import { omniFilters } from "../../src/omnibus/filters";
-import { media } from "../../src/app/types";
+import { MEDIA } from "../../src/utils/types";
 
 const state = (overrides: Partial<FilterState> = {}): Omit<FilterState, "filter"> => ({
   ...initialState,
@@ -140,7 +139,7 @@ describe("the style category", () => {
 
 describe("the schema the drawer and the box are both drawn from", () => {
   it("offers a switch per medium and the vocabularies more than one medium shares", () => {
-    expect(omniFilters.toggles.map((toggle) => toggle.key)).toEqual([...media]);
+    expect(omniFilters.toggles.map((toggle) => toggle.key)).toEqual([...MEDIA]);
     expect(omniFilters.categories.map((category) => category.key)).toEqual([
       "genre",
       "certificate",

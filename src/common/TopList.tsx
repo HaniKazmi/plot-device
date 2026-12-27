@@ -13,7 +13,7 @@ import { topNWithOther, type TopGroup } from "./statsData";
 import { stated } from "./population";
 import { neutralFill, type Colour } from "../utils/types";
 import { useScheme } from "./useScheme";
-import { highchartsColors } from "../highcharts";
+import { CHART_COLORS } from "./chartColours";
 
 /** Named so the band below can offer every one of these but the category it is placing. */
 interface TopListCardProps<O extends string, T> {
@@ -60,7 +60,7 @@ const TopListCard = <O extends string, T>(props: TopListCardProps<O, T>) => {
   const getColour = (struct: (typeof most)[0], index: number) => {
     if (struct.name === "Other") return neutralFill(scheme);
     const groupCol = struct.top ? colourOf(option, struct.top) : "";
-    return groupCol || highchartsColors[(index + colorOffset) % highchartsColors.length];
+    return groupCol || CHART_COLORS[(index + colorOffset) % CHART_COLORS.length];
   };
 
   const items = most.map((struct, index) => ({

@@ -21,8 +21,19 @@ const unionEntry = (item: OmniItem, today: YearMonthDay, hoverCard: HoverCardOf)
  * is a franchise of one, which a card's strip draws nothing for, there being nothing to place the
  * work among. A film and a game sharing one title are the cross-medium fact a card exists to show.
  */
-export const buildFranchiseUnion = (items: OmniItem[], today: YearMonthDay, hoverCard: HoverCardOf): FranchiseUnion =>
-  franchiseIndex(
-    items.map((item) => unionEntry(item, today, hoverCard)),
-    (entry) => entry.franchise,
-  );
+export const buildFranchiseUnion = (items: OmniItem[], today: YearMonthDay, hoverCard: HoverCardOf): FranchiseUnion => {
+  const byFranchise = franchiseIndex(items, (item) => item.franchise);
+  const built = new Map<string, FranchiseEntry[]>();
+
+  return {
+    get: (franchise: string) => {
+      const cached = built.get(franchise);
+      if (cached) return cached;
+      const group = byFranchise.get(franchise);
+      if (!group) return undefined;
+      const entries = group.map((item) => unionEntry(item, today, hoverCard));
+      built.set(franchise, entries);
+      return entries;
+    },
+  };
+};

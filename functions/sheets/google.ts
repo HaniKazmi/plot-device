@@ -35,9 +35,13 @@ export const admit = (
   return { email };
 };
 
+/** How long an upstream Google API fetch may take before failing inside the handler with CORS headers. */
+const UPSTREAM_TIMEOUT_MS = 15_000;
+
 export const fetchTokenInfo = async (accessToken: string): Promise<TokenInfo | undefined> => {
   const response = await fetch(
     `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`,
+    { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) },
   );
   // A token Google does not recognise answers 400. Anything not OK is a refusal, not an outage
   // worth reporting differently: the reader's remedy is to sign in again either way.
@@ -45,14 +49,12 @@ export const fetchTokenInfo = async (accessToken: string): Promise<TokenInfo | u
   return (await response.json()) as TokenInfo;
 };
 
-/**
- * Read-only on both, and still bounded by sharing: the service account reaches the Trackers book and
- * the course book because each is shared with it, and nothing else in Drive.
- */
-const SCOPES = [
-  "https://www.googleapis.com/auth/spreadsheets.readonly",
-  "https://www.googleapis.com/auth/drive.readonly",
-];
+const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+
+/** Only request Drive scope when the deployment actually serves `/book`. */
+export const scopesFor = (includeDrive: boolean): readonly string[] =>
+  includeDrive ? [SHEETS_SCOPE, DRIVE_SCOPE] : [SHEETS_SCOPE];
 
 /**
  * How long a token endpoint may take to answer. Concurrent reads share one pending fetch, so a fetch
@@ -85,13 +87,13 @@ interface ServiceAccountKey {
  * the function runs as the service account attached to it and the metadata server hands out its
  * tokens, so no key exists anywhere to leak.
  */
-const keyFileToken = async (path: string) => {
+const keyFileToken = async (path: string, scopes: readonly string[]) => {
   const key = JSON.parse(await readFile(path, "utf8")) as ServiceAccountKey;
   const now = Math.floor(Date.now() / 1000);
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const unsigned = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({
     iss: key.client_email,
-    scope: SCOPES.join(" "),
+    scope: scopes.join(" "),
     aud: "https://oauth2.googleapis.com/token",
     iat: now,
     exp: now + 3600,
@@ -113,17 +115,19 @@ const keyFileToken = async (path: string) => {
  * The metadata server mints the attached account's token at whatever scopes are asked for, as a
  * comma-separated list. Without `scopes` it answers `cloud-platform`, which the Sheets API refuses.
  */
-const metadataToken = async () => {
+const metadataToken = async (scopes: readonly string[]) => {
   const response = await fetch(
-    `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token?scopes=${SCOPES.join(",")}`,
+    `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token?scopes=${scopes.join(",")}`,
     { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS) },
   );
   return readToken(response, "metadata server");
 };
 
 /** Where the attached account's token comes from: a key file locally, the metadata server deployed. */
-export const fetchServiceAccountToken = (credentialsPath: string | undefined) =>
-  credentialsPath ? keyFileToken(credentialsPath) : metadataToken();
+export const fetchServiceAccountToken = (credentialsPath: string | undefined, includeDrive = false) => {
+  const scopes = scopesFor(includeDrive);
+  return credentialsPath ? keyFileToken(credentialsPath, scopes) : metadataToken(scopes);
+};
 
 /**
  * One token per instance until it nears expiry, rather than an exchange per read. The promise is
@@ -160,8 +164,8 @@ export const createTokenCache = (fetchToken: () => Promise<AccessToken>, nowSeco
  */
 export const readRange = async (spreadsheetId: string, range: string, token: string) =>
   fetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}?fields=values`,
+    { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) },
   );
 
 const DRIVE_FILES = "https://www.googleapis.com/drive/v3/files";
@@ -173,9 +177,11 @@ const DRIVE_FILES = "https://www.googleapis.com/drive/v3/files";
 export const readDriveChecksum = async (fileId: string, token: string) =>
   fetch(`${DRIVE_FILES}/${encodeURIComponent(fileId)}?fields=md5Checksum&supportsAllDrives=true`, {
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
 
 export const readDriveContent = async (fileId: string, token: string) =>
   fetch(`${DRIVE_FILES}/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, {
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });

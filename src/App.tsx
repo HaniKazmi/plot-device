@@ -1,8 +1,13 @@
+import type { FunctionComponent } from "react";
 import { HashRouter, Routes, Route } from "react-router-dom";
-import Tabs from "./tabs.ts";
-import Google from "./Google.tsx";
-import Franchise from "./omnibus/Franchise.tsx";
-import { FRANCHISE_ROUTE } from "./app/franchisePage.ts";
+import Books from "./book/Book";
+import VideoGames from "./game/Game";
+import Movies from "./movie/Movie";
+import Franchise from "./omnibus/Franchise";
+import Omnibus from "./omnibus/Omnibus";
+import Shell from "./Shell";
+import Shows from "./show/Show";
+import Tabs, { FRANCHISE_ROUTE, type TabId } from "./tabs";
 
 // A Node-style `global`, for a dependency that expects one. Behind a `typeof` check because this
 // is a module-scope statement: bare, merely importing this file throws wherever `window` is absent,
@@ -11,23 +16,39 @@ if (typeof window !== "undefined") {
   (window as unknown as { global: typeof window }).global ||= window;
 }
 
+/**
+ * Each routed tab's entry component, mapped here rather than on `Tab` in `tabs.ts`.
+ *
+ * Keeping entry imports here breaks the cycle `tabs.ts → entry → app/media → domain/module → tabs.ts`,
+ * so `tabs.ts` stays pure metadata/chrome that any module can import directly without a TDZ hazard.
+ * Keyed by `TabId` so adding a tab without wiring its component fails to compile.
+ */
+const TAB_COMPONENTS: Record<TabId, FunctionComponent> = {
+  omnibus: Omnibus,
+  games: VideoGames,
+  shows: Shows,
+  movies: Movies,
+  books: Books,
+};
+
 function App() {
+  const Root = TAB_COMPONENTS[Tabs[0].id];
   return (
     <HashRouter>
       <Routes>
         <Route
           path="/"
-          element={<Google />}
+          element={<Shell />}
         >
           <Route
             index
-            Component={Tabs[0].component}
+            Component={Root}
           />
           {Tabs.map((tab) => (
             <Route
               key={tab.id}
               path={tab.id}
-              Component={tab.component}
+              Component={TAB_COMPONENTS[tab.id]}
             />
           ))}
           {/* A franchise's own page, standing under the Omnibus: the path's first segment names
@@ -42,7 +63,7 @@ function App() {
               they draw it over an outlet holding nothing — a blank page under a full app bar. */}
           <Route
             path="*"
-            Component={Tabs[0].component}
+            Component={Root}
           />
         </Route>
       </Routes>

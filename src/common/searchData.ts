@@ -78,12 +78,16 @@ export const foldText = (text: string): string => fold(text).text.trim();
  * is the whole cost of a query. Entries are rebuilt only with the index, so a weak map keyed on
  * them is emptied exactly when it goes stale.
  */
-const folds = new WeakMap<Searchable, { name: Folded; secondary: Folded[] }>();
+const folds = new WeakMap<Searchable, { name: Folded; trimmed: string; secondary: Folded[]; everywhere: string }>();
 
 const foldedOf = (entry: Searchable) => {
   let held = folds.get(entry);
   if (!held) {
-    held = { name: fold(entry.name), secondary: entry.secondary.map(fold) };
+    const name = fold(entry.name);
+    const secondary = entry.secondary.length > 0 ? entry.secondary.map(fold) : [];
+    const everywhere =
+      secondary.length > 0 ? `${name.text} ${secondary.map((text) => text.text).join(" ")}` : name.text;
+    held = { name, trimmed: name.text.trim(), secondary, everywhere };
     folds.set(entry, held);
   }
   return held;
@@ -127,21 +131,29 @@ const rankOf = <T extends Searchable>(
   phrase: string,
   words: string[],
 ): (Hit<T> & { rank: number }) | undefined => {
-  const { name, secondary } = foldedOf(entry);
-  const run = (index: number): [number, number] => rawRun(name, index, phrase.length, entry.name.length);
-  if (name.text.trim() === phrase) return { entry, rank: 0, matched: [0, entry.name.length] };
+  const { name, trimmed, secondary, everywhere } = foldedOf(entry);
+  if (trimmed === phrase) return { entry, rank: 0, matched: [0, entry.name.length] };
 
   const inName = find(name.text, phrase);
-  if (inName?.wordStart) return { entry, rank: 1, matched: run(inName.index) };
+  if (inName?.wordStart)
+    return { entry, rank: 1, matched: rawRun(name, inName.index, phrase.length, entry.name.length) };
 
-  const inSecondary = secondary.map((text) => find(text.text, phrase)).filter((found) => found !== undefined);
-  if (inSecondary.some((found) => found.wordStart)) return { entry, rank: 2 };
-  if (inName) return { entry, rank: 3, matched: run(inName.index) };
-  if (inSecondary.length > 0) return { entry, rank: 4 };
+  let anySecondary = false;
+  for (let i = 0; i < secondary.length; i++) {
+    const found = find(secondary[i].text, phrase);
+    if (found) {
+      if (found.wordStart) return { entry, rank: 2 };
+      anySecondary = true;
+    }
+  }
+  if (inName) return { entry, rank: 3, matched: rawRun(name, inName.index, phrase.length, entry.name.length) };
+  if (anySecondary) return { entry, rank: 4 };
 
   if (words.length > 1) {
-    const everywhere = [name.text, ...secondary.map((text) => text.text)].join(" ");
-    if (words.every((word) => everywhere.includes(word))) return { entry, rank: 5 };
+    for (let i = 0; i < words.length; i++) {
+      if (!everywhere.includes(words[i])) return undefined;
+    }
+    return { entry, rank: 5 };
   }
   return undefined;
 };

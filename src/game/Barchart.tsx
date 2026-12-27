@@ -3,7 +3,7 @@ import { groupToColour, videoGameOptions, type Measure, type VideoGame, type Vid
 import Barchart from "../common/Barchart";
 import { useScheme } from "../common/useScheme";
 import { releaseDecade } from "../utils/types";
-import type { YearType } from "./filterUtils";
+import type { YearType } from "../common/filterReducer";
 
 const options: Readonly<VideoGameStringKeys | "none" | "decade">[] = ["none", ...videoGameOptions, "decade"];
 

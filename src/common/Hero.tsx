@@ -129,6 +129,7 @@ export const Hero = <T,>(props: {
         item={props.item}
         extractColour
         landscape
+        fetchPriority="high"
         // The panel sits beside the artwork and needs the width the artwork did not take. Named
         // rather than left to `shape`, which would also hand the card's own arrangement to every
         // panel and tile grid inside it — this caller has pinned the artwork's size itself.

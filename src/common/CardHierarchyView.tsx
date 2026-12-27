@@ -17,14 +17,15 @@ import { Fragment, useContext, useEffect, useEffectEvent, useRef, useState, type
 import { cachedColour, extractColourFrom } from "../utils/colourUtils";
 import { franchiseToColour, mediumToColour, mediumToLabel, type Colour, type Medium } from "../utils/types";
 import { ArtworkAccent, artworkPalette } from "./artworkPalette";
-import { ArtworkStandIn, HeroStatRow, MetadataLedger } from "./Card";
+import { ArtworkStandIn } from "./Card";
+import { HeroStatRow, MetadataLedger } from "./CardTiles";
 import { type ArtworkShape } from "./cardArrangement";
 import {
   buildFranchiseStageSets,
   buildSeriesStageTiles,
   cardBreadcrumbs,
+  CardDialogNavContext,
   CardFallbackContext,
-  CardFranchiseSelectContext,
   CardHierarchyContext,
   CardSeriesSelectContext,
   findFranchiseSeries,
@@ -37,7 +38,6 @@ import {
   stageEffectiveTileAspect,
   stageShapeHeightScale,
   stepCardZoom,
-  StripSelectContext,
   tileArtworkRows,
   zoomCardOut,
   type CardBreadcrumb,
@@ -67,13 +67,12 @@ import { useScheme } from "./useScheme";
 
 type Palette = ReturnType<typeof artworkPalette>;
 
-export interface CardHierarchyDialogProps {
+interface CardHierarchyDialogProps {
   image?: string;
   alt: string;
   colour?: Colour;
   ratio?: number;
   failedImage?: string;
-  onImageError: (src: string | undefined) => void;
   entryKey?: string;
   franchiseName?: string;
   initialScope?: CardZoomScope;
@@ -805,11 +804,29 @@ const ZoomableCardBody = ({
   const franchiseSampleSrc =
     !namedFranchiseColour && franchiseLeadSrc && !colourOf(franchiseLeadSrc) ? franchiseLeadSrc : undefined;
 
+  const seriesStageTiles =
+    effectiveZoom.scope === "series" && activeSeries && activeSeries.distinctArt
+      ? buildSeriesStageTiles(activeSeries, entrySort)
+      : undefined;
+  const seriesLeadSrc =
+    seriesStageTiles?.[0]?.src ?? activeSeries?.entries[0]?.artwork ?? activeSeries?.entries[0]?.workArtwork;
+  // Choose the single tile to sample from the sources the series stage actually draws: if the show
+  // poster is uncached and appears on a tile, sample it; otherwise fall back to the first drawn
+  // tile so multi-season shows with distinct season posters still tint the card.
+  const seriesSampleSrc =
+    effectiveZoom.scope === "series" && activeSeries && !colourOf(activeSeries.artwork)
+      ? activeSeries.artwork && seriesStageTiles?.some((tile) => tile.src === activeSeries.artwork)
+        ? activeSeries.artwork
+        : seriesLeadSrc && !colourOf(seriesLeadSrc)
+          ? seriesLeadSrc
+          : undefined
+      : undefined;
+
   const activeColour: Colour | undefined =
     effectiveZoom.scope === "franchise" && activeFranchise
       ? (namedFranchiseColour ?? colourOf(franchiseLeadSrc) ?? dialogProps.colour)
       : effectiveZoom.scope === "series" && activeSeries
-        ? (colourOf(activeSeries.artwork) ?? colourOf(activeSeries.entries[0]?.artwork) ?? dialogProps.colour)
+        ? (colourOf(activeSeries.artwork) ?? colourOf(seriesLeadSrc) ?? dialogProps.colour)
         : (colourOf(activeEntry.artwork) ?? colourOf(activeEntry.workArtwork) ?? dialogProps.colour);
 
   const dialogPalette = artworkPalette(activeColour, theme, scheme);
@@ -1034,19 +1051,12 @@ const ZoomableCardBody = ({
               onDismiss={dialogProps.onClose}
             />
           )
-        ) : effectiveZoom.scope === "series" && activeSeries && activeSeries.distinctArt ? (
-          <SeriesArtworkStage
-            series={activeSeries}
-            sort={entrySort}
+        ) : seriesStageTiles ? (
+          <TiledArtworkStage
+            tiles={seriesStageTiles}
             palette={dialogPalette}
             failed={failed}
-            sampleSrc={
-              activeSeries.artwork && !colourOf(activeSeries.artwork)
-                ? activeSeries.artwork
-                : activeSeries.entries[0]?.artwork && !colourOf(activeSeries.entries[0].artwork)
-                  ? activeSeries.entries[0].artwork
-                  : undefined
-            }
+            sampleSrc={seriesSampleSrc}
             onSampleImageLoad={sampleTileColour}
             onImageError={markFailed}
             onSelect={changeZoom}
@@ -1071,7 +1081,7 @@ const ZoomableCardBody = ({
                 sx={stageHeroImageSx(dialogPalette, heroRatio, framedPortrait)}
                 src={heroSrc}
                 alt={heroAlt}
-                loading="lazy"
+                decoding="async"
                 onLoad={(event) => onHeroImageLoad(event, heroSrc)}
                 onError={() => markFailed(heroSrc)}
               />
@@ -1156,40 +1166,52 @@ const ZoomableCardBody = ({
 
         <Box sx={zoomBodyWrapSx(dialogPalette)}>
           <Box sx={{ flexGrow: 1, width: 0, minWidth: 0 }}>
-            <CardFranchiseSelectContext.Provider value={franchiseSelect}>
+            <CardDialogNavContext.Provider value={{ selectEntry: selectEntryByKey, franchise: franchiseSelect }}>
               <CardSeriesSelectContext.Provider value={seriesSelect}>
-                <StripSelectContext.Provider value={selectEntryByKey}>
-                  <CardContent>
-                    {stripEntries && stripEntries.length >= 2 && (
-                      <FranchiseStrip
-                        entries={stripEntries}
-                        subject={effectiveZoom.scope === "entry" && !activeSeries ? activeEntry.subject : undefined}
-                        subjectKeys={
-                          effectiveZoom.scope !== "franchise" && activeSeries ? activeSeries.subjectKeys : undefined
-                        }
-                        focus={effectiveZoom.scope === "entry" ? activeEntry.key : undefined}
-                        franchise={activeEntry.franchise}
-                        epoch={
-                          effectiveZoom.scope === "franchise" && activeFranchise
-                            ? activeFranchise.epoch
-                            : effectiveZoom.scope === "series" && activeSeries
-                              ? activeSeries.epoch
-                              : activeEntry.epoch
-                        }
-                        today={CURRENT_PLAINDATE}
+                <CardContent>
+                  {stripEntries && stripEntries.length >= 2 && (
+                    <FranchiseStrip
+                      entries={stripEntries}
+                      subject={effectiveZoom.scope === "entry" && !activeSeries ? activeEntry.subject : undefined}
+                      subjectKeys={
+                        effectiveZoom.scope !== "franchise" && activeSeries ? activeSeries.subjectKeys : undefined
+                      }
+                      focus={effectiveZoom.scope === "entry" ? activeEntry.key : undefined}
+                      franchise={activeEntry.franchise}
+                      epoch={
+                        effectiveZoom.scope === "franchise" && activeFranchise
+                          ? activeFranchise.epoch
+                          : effectiveZoom.scope === "series" && activeSeries
+                            ? activeSeries.epoch
+                            : activeEntry.epoch
+                      }
+                      today={CURRENT_PLAINDATE}
+                    />
+                  )}
+                  <Grid
+                    container
+                    spacing={1.5}
+                  >
+                    <HeroStatRow stats={activeStats} />
+                    <MetadataLedger rows={activeRows} />
+                    {effectiveZoom.scope === "franchise" && activeFranchise && activeFranchise.entries.length > 1 ? (
+                      <FranchiseRosterSection
+                        franchise={activeFranchise}
+                        mediumFilter={effectiveMedium}
+                        onMediumFilter={setMediumFilter}
+                        entrySort={entrySort}
+                        onEntrySort={setEntrySort}
+                        failed={failed}
+                        onImageError={markFailed}
+                        palette={dialogPalette}
+                        onSelect={changeZoom}
                       />
-                    )}
-                    <Grid
-                      container
-                      spacing={1.5}
-                    >
-                      <HeroStatRow stats={activeStats} />
-                      <MetadataLedger rows={activeRows} />
-                      {effectiveZoom.scope === "franchise" && activeFranchise && activeFranchise.entries.length > 1 ? (
-                        <FranchiseRosterSection
-                          franchise={activeFranchise}
-                          mediumFilter={effectiveMedium}
-                          onMediumFilter={setMediumFilter}
+                    ) : (
+                      activeSeries &&
+                      activeSeries.entries.length > 1 && (
+                        <SeriesRosterSection
+                          series={activeSeries}
+                          activeEntryKey={effectiveZoom.scope === "entry" ? activeEntry.key : undefined}
                           entrySort={entrySort}
                           onEntrySort={setEntrySort}
                           failed={failed}
@@ -1197,26 +1219,12 @@ const ZoomableCardBody = ({
                           palette={dialogPalette}
                           onSelect={changeZoom}
                         />
-                      ) : (
-                        activeSeries &&
-                        activeSeries.entries.length > 1 && (
-                          <SeriesRosterSection
-                            series={activeSeries}
-                            activeEntryKey={effectiveZoom.scope === "entry" ? activeEntry.key : undefined}
-                            entrySort={entrySort}
-                            onEntrySort={setEntrySort}
-                            failed={failed}
-                            onImageError={markFailed}
-                            palette={dialogPalette}
-                            onSelect={changeZoom}
-                          />
-                        )
-                      )}
-                    </Grid>
-                  </CardContent>
-                </StripSelectContext.Provider>
+                      )
+                    )}
+                  </Grid>
+                </CardContent>
               </CardSeriesSelectContext.Provider>
-            </CardFranchiseSelectContext.Provider>
+            </CardDialogNavContext.Provider>
           </Box>
         </Box>
       </Card>
@@ -1382,6 +1390,7 @@ const TiledArtworkStage = ({
                       src={tile.src}
                       alt=""
                       loading="lazy"
+                      decoding="async"
                       onLoad={shouldSample ? (event) => onSampleImageLoad(event, tile.src) : undefined}
                       onError={() => onImageError(tile.src)}
                       sx={TILED_MEDIA_SX}
@@ -1514,39 +1523,6 @@ const TiledArtworkStage = ({
     </Box>
   );
 };
-
-const SeriesArtworkStage = ({
-  series,
-  sort,
-  palette,
-  failed,
-  sampleSrc,
-  onSampleImageLoad,
-  onImageError,
-  onSelect,
-  onDismiss,
-}: {
-  series: CardSeriesDescriptor;
-  sort: CardEntrySort;
-  palette: Palette;
-  failed: ReadonlySet<string>;
-  sampleSrc?: string;
-  onSampleImageLoad: (event: SyntheticEvent<HTMLImageElement>, src: string) => void;
-  onImageError: (src: string) => void;
-  onSelect: (next: CardZoomState) => void;
-  onDismiss: () => void;
-}) => (
-  <TiledArtworkStage
-    tiles={buildSeriesStageTiles(series, sort)}
-    palette={palette}
-    failed={failed}
-    sampleSrc={sampleSrc}
-    onSampleImageLoad={onSampleImageLoad}
-    onImageError={onImageError}
-    onSelect={onSelect}
-    onDismiss={onDismiss}
-  />
-);
 
 const SeriesRosterSection = ({
   series,

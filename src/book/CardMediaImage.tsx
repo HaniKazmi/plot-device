@@ -99,7 +99,6 @@ export const BookPanelCard = ({
   dateRange,
   stats,
   initialScope,
-  onOpen,
   openLabel,
 }: {
   item: Book;
@@ -108,7 +107,6 @@ export const BookPanelCard = ({
   dateRange: string;
   stats: PanelStat[];
   initialScope?: CardZoomScope;
-  onOpen?: () => void;
   openLabel?: string;
 }) => (
   <BookCardMediaImage
@@ -117,7 +115,6 @@ export const BookPanelCard = ({
     landscape
     extractColour
     sx={hoverCardArtworkSx("cover")}
-    onOpen={onOpen}
     openLabel={openLabel}
     footerComponent={
       <CardPanel

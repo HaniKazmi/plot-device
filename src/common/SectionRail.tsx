@@ -1,12 +1,11 @@
-import { Box, Divider, type SxProps, type Theme, useTheme } from "@mui/material";
+import { Box, Divider, useTheme } from "@mui/material";
 import type { SvgIconComponent } from "@mui/icons-material";
-import Grid from "@mui/material/Grid";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { usePhone } from "./breakpoints";
 import { ChipRail, type ChipRailItem } from "./ChipRail";
 import { RailChip } from "./RailChip";
-import { beginOwnScroll, ownScrollDestination } from "./chrome";
+import { beginOwnScroll, ownScrollDestination, PHONE_SCROLL_MARGIN, SCROLL_MARGIN } from "./chrome";
 import { usePageKeys } from "./keyboard";
 import { sectionStep } from "./sectionStep";
 import { usePhoneBarSlot } from "./phoneBar";
@@ -22,40 +21,6 @@ export type RailSection = ChipRailItem;
 const PINNED_BIAS = 2;
 
 /**
- * How far below the top of the viewport an anchored section comes to rest from `sm` up, in pixels.
- *
- * The rail is the only thing pinned above it — the AppBar is `position: static` and has scrolled
- * away by the time an anchor is used — so this is the rail's own height plus enough that the
- * section's heading is not sitting against it. The rail is its padding either side of the tallest
- * thing in it plus the rule beneath: 8 + 28 + 8 + 1 with a pointer, and 8 + 32 + 8 + 1 under a
- * finger, the two heights the kit gives a control (`common/typography.ts`). This clears the taller
- * of them by 23px.
- */
-export const SCROLL_MARGIN = 72;
-
-/**
- * The same figure below `sm`, where the rail is drawn in the bar at the bottom of the screen
- * (`BottomTabs.tsx`) and nothing at all is pinned at the top: a section lands against the viewport's
- * own edge, so all this buys is that its heading is not touching it.
- */
-export const PHONE_SCROLL_MARGIN = 8;
-
-/**
- * What a phone's anchored section clears, as CSS rather than a number.
- *
- * `viewport-fit=cover` lays the page out to the physical top of the screen, so on a device with a
- * notch — a home-screen install, where the browser draws no chrome of its own above the page — the
- * inset is what stands between a landed heading and the sensor housing. The observer's own band
- * takes the plain figure: a few tens of pixels either way decide nothing about which section a
- * reader is in, and `env()` cannot be read from a `rootMargin` at all.
- *
- * Exported for the wall's own bucket headings (`Finished.tsx`), which pin at this width where the
- * rail is drawn in the bar along the bottom: the two clear the same edge, and stating the notch
- * twice is stating it in two places that can move apart.
- */
-export const PHONE_SCROLL_MARGIN_CSS = `calc(${PHONE_SCROLL_MARGIN}px + env(safe-area-inset-top))`;
-
-/**
  * The pinned rail's ground: the page's own, three quarters opaque over a blur of what scrolls
  * beneath. Opaque enough that the chips keep the contrast they are solved for against the page's
  * ground — the blur and the saturation boost turn whatever passes under into a wash of its own
@@ -68,116 +33,6 @@ const glassGround = (ground: string) => `color-mix(in srgb, ${ground} ${GLASS_AL
 
 /** Where the observer calls a section current: from just under whatever is pinned to the upper third. */
 const activeBand = (top: number) => `-${top}px 0px -66% 0px`;
-
-const SECTION_SX = { scrollMarginTop: { xs: PHONE_SCROLL_MARGIN_CSS, sm: `${SCROLL_MARGIN}px` } } as const;
-
-/**
- * A band a rail chip can scroll to.
- *
- * The `scrollMarginTop` is the whole reason this is a component rather than a bare `id`: without
- * it the browser lands the section's top edge at the top of the viewport, which is underneath the
- * sticky rail, and the first thing the reader was sent to see is the thing they cannot see. Below
- * `sm` there is nothing pinned up there to clear, and the margin is the device's own inset instead.
- *
- * `sx` places the section among its neighbours, where a page stands two of them side by side.
- */
-export const Section = (props: { id: string; children: ReactNode; sx?: SxProps<Theme> }) => (
-  <Box
-    id={props.id}
-    sx={[SECTION_SX, ...(Array.isArray(props.sx) ? props.sx : [props.sx])]}
-  >
-    {props.children}
-  </Box>
-);
-
-const FILLED_BAND_SX = { height: "100%", alignContent: "stretch" } as const;
-
-/**
- * A band of stat cards across a section.
- *
- * `fill` holds it to its section's height, where the section is stretched beside a taller
- * neighbour: the rows share what the cards leave, so the band ends level with the section beside it
- * rather than short of it. The section is a stretched flex item, whose height a child's percentage
- * resolves against.
- */
-export const StatBand = (props: { children: ReactNode; fill?: boolean }) => (
-  // Cards stretch to the tallest of the row rather than each sitting at its own height, so a row of
-  // them reads as one band with a single lower edge instead of a ragged set of tiles — a flex
-  // container's own default, so the band states nothing.
-  <Grid
-    container
-    spacing={1}
-    sx={props.fill ? FILLED_BAND_SX : undefined}
-  >
-    {props.children}
-  </Grid>
-);
-
-/**
- * What each half of the pair takes, stated by the thing that makes them a pair.
- *
- * A sunburst is a circle whose diameter is its column's width, so it caps where a barchart would
- * go on climbing: left to state their own heights the two end at `min(80vh, 700px)` and a bare
- * `80vh`, which is 23px apart on a 1440x900 window and 263 on a 1200px-tall one, the shorter card
- * ending inside a row the taller has already stretched.
- *
- * A custom property rather than a prop or a context: each chart falls back to its own full-width
- * height where nothing sets one, so the Omnibus's own barchart is untouched without either shell
- * having to ask whether it is in a pair.
- *
- * The cells fill the row too. The two carry the same chart box but not the same header — the
- * sunburst's nesting controls take a second row at the one width where three rings and a title do
- * not share a line — so a card left at its content's height stops short by that difference. A card
- * standing in its own `Section` fills that section as well, the section being what the cell
- * stretches.
- */
-const pairCellSx = (chartHeight: string) => ({
-  "--paired-chart-height": chartHeight,
-  display: "flex",
-  "& > *": { flexGrow: 1, minWidth: 0 },
-  "& > [id] > .MuiCard-root": { height: "100%" },
-});
-
-/** A chart's height beside another chart, where a pair names none. */
-const PAIRED_CHART_HEIGHT = "min(80vh, 700px)";
-
-/**
- * Two sections side by side once there is width for them, stacked below it, each card stretched to
- * the taller of the two.
- *
- * The pairing is the point wherever it appears: a tab's two charts answer the same question — where
- * the hours went — through a hierarchy and through time, and the Omnibus's yearbook and franchise
- * wall are two ways into the same works by picture.
- *
- * `chartHeight` is the height a chart in the pair is drawn at, for a pair whose other half is no
- * chart and stands at a height of its own. A half with nothing to draw is left out, and the other
- * takes the row at that same height rather than standing beside an empty cell.
- */
-export const ChartPair = (props: { left: ReactNode; right?: ReactNode; chartHeight?: string }) => {
-  const cellSx = pairCellSx(props.chartHeight ?? PAIRED_CHART_HEIGHT);
-  const width = props.right ? 6 : 12;
-  return (
-    <Grid
-      container
-      spacing={2}
-    >
-      <Grid
-        size={{ xs: 12, md: width }}
-        sx={cellSx}
-      >
-        {props.left}
-      </Grid>
-      {props.right && (
-        <Grid
-          size={{ xs: 12, md: 6 }}
-          sx={cellSx}
-        >
-          {props.right}
-        </Grid>
-      )}
-    </Grid>
-  );
-};
 
 /**
  * The rail's tail: the page-wide controls, laid out in a row that scrolls before it overflows.

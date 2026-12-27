@@ -1,13 +1,12 @@
 import { History } from "@mui/icons-material";
-import { StatBand } from "../common/SectionRail";
+import { StatBand } from "../common/PageLayout";
 import { StatList } from "../common/Stats";
 import { cut } from "../common/population";
 import type { OmniItem } from "../common/medium";
 import OmniCardMediaImage from "../app/CardMediaImage";
-import { MIXED_CARD_SIZING } from "../app/cardData";
-import { omniLabels } from "./cardData";
+import { MIXED_CARD_SIZING, omniLabels } from "../app/cardData";
 import { mediumBand } from "../app/mediumBand";
-import { mediumToShape } from "../app/types";
+import { mediumToShape } from "../app/media";
 import { useScheme } from "../common/useScheme";
 
 /**

@@ -22,7 +22,6 @@
     "@highcharts/react": "~5.5.0",
     "@mui/icons-material": "^9.0.0",
     "@mui/material": "^9.0.0",
-    "fast-average-color": "^9.4.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.18.2"

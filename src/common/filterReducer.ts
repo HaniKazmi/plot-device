@@ -72,6 +72,20 @@ export type PageAction =
 
 export type PageDispatch = Dispatch<PageAction>;
 
+/** Sentinel returned when a composed predicate list is empty, letting callers skip `.filter()`. */
+export const ALWAYS_TRUE: Predicate<unknown> = () => true;
+
+/** Filters `data` unless `filter` is `ALWAYS_TRUE`, returning `data` untouched in O(1) when unfiltered. */
+export const applyFilter = <T>(data: T[], filter: Predicate<T>): T[] =>
+  filter === (ALWAYS_TRUE as Predicate<T>) ? data : data.filter(filter);
+
+/**
+ * Returns `filtered` when `other` shares identity with `filter`, otherwise filters `data` by
+ * `other` (or returns `data` untouched when `other` is `ALWAYS_TRUE`).
+ */
+export const filterSlice = <T>(data: T[], filtered: T[], filter: Predicate<T>, other: Predicate<T>): T[] =>
+  other === filter ? filtered : applyFilter(data, other);
+
 /**
  * The rows the vitals band's first card counts, beside the filtered ones an entry already holds:
  * the same array where the two predicates are one, which they are under the "upto" reading, and a
@@ -81,7 +95,7 @@ export const upToSlice = <T>(
   data: T[],
   filtered: T[],
   state: Pick<BaseFilterState<T, string>, "filter" | "filterUpTo">,
-): T[] => (state.filterUpTo === state.filter ? filtered : data.filter(state.filterUpTo));
+): T[] => filterSlice(data, filtered, state.filter, state.filterUpTo);
 
 /**
  * The rows left by the schema's toggle and category filters before any `yearOf` cutoff: the same
@@ -92,7 +106,7 @@ export const fieldSlice = <T>(
   data: T[],
   filtered: T[],
   state: Pick<BaseFilterState<T, string>, "filter" | "filterFields">,
-): T[] => (state.filterFields === state.filter ? filtered : data.filter(state.filterFields));
+): T[] => filterSlice(data, filtered, state.filter, state.filterFields);
 
 /**
  * A tab's page state, held outside React so that a surface above the tab can read and set it.
@@ -242,10 +256,14 @@ export const createFilterReducer = <T, M extends string, S extends BaseFilterSta
    * The tab's predicate: every per-field rule the schema states, and then the year scope, which
    * belongs to no field and is a reading of the whole page rather than a narrowing of it.
    */
-  const compose =
-    (predicates: Predicate<T>[]): Predicate<T> =>
-    (item: T) =>
-      predicates.every((predicate) => predicate(item));
+  const compose = (predicates: Predicate<T>[]): Predicate<T> => {
+    if (predicates.length === 0) return ALWAYS_TRUE as Predicate<T>;
+    if (predicates.length === 1) return predicates[0];
+    return (item: T) => {
+      for (let i = 0; i < predicates.length; i++) if (!predicates[i](item)) return false;
+      return true;
+    };
+  };
 
   const filters = (state: Values): Predicate<T> =>
     // `S` extends the base state, so the scope's two fields are on it; `Omit` over a generic is a

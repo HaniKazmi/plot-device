@@ -99,10 +99,6 @@ const importClosure = (entry: string): Set<string> => {
     const file = pending.pop()!;
     if (reached.has(file)) continue;
     reached.add(file);
-    // `tabs.ts` is a boundary, not a hop: it eagerly imports all five entry components, so
-    // crossing it turns any module naming its `SheetTab` type into one that "reaches" the whole
-    // app through every tab — a fact about routing order the section above already covers.
-    if (/(^|\/)tabs\.tsx?$/.test(file)) continue;
     importsFrom(file)
       .map((specifier) => resolveSpecifier(file, specifier))
       .filter((resolved): resolved is string => resolved !== undefined && !reached.has(resolved))
@@ -114,22 +110,14 @@ const importClosure = (entry: string): Set<string> => {
 /**
  * The same walk, following only the references the importer's own evaluation reaches: an erased
  * type import runs no module, and a dynamic one runs after whatever is loading now has finished.
- * A closure over every reference would report a cycle through a file the running app never
- * evaluates in that order.
- *
- * `tabs.ts` is a boundary here for `importClosure`'s reason, and because the rule about the registry
- * is about the edge *into* it: crossing it would reach the whole app through five entry components.
- * `crossTabs` walks through it instead, for the one question whose answer is exactly what those
- * five entry components drag with them — what the browser evaluates before it paints anything.
  */
-const evaluatedClosure = (entry: string, crossTabs = false): Set<string> => {
+const evaluatedClosure = (entry: string): Set<string> => {
   const reached = new Set<string>();
   const pending = [entry];
   while (pending.length > 0) {
     const file = pending.pop()!;
     if (reached.has(file)) continue;
     reached.add(file);
-    if (!crossTabs && /(^|\/)tabs\.tsx?$/.test(file)) continue;
     moduleImports(file)
       .filter((entry) => entry.evaluated)
       .map((entry) => resolveSpecifier(file, entry.specifier))
@@ -167,8 +155,8 @@ describe("the shared layer never depends on a domain", () => {
 describe("a tracked domain never depends on another", () => {
   const TRACKED = ["game", "show", "movie", "book"];
 
-  // Omnibus composes nothing of its own: the union, the gallery, search, the Now band and the
-  // franchise page reach `app/` for what they need of the four domains.
+  // Omnibus composes nothing of its own: the union, the gallery, search, the Now band, and the
+  // franchise summaries all live in `app/` for whatever needs all four domains.
   it.each([...TRACKED, "omnibus"])("has no import of another domain anywhere in %s/", (domain) => {
     const others = DOMAINS.filter((other) => other !== domain);
 
@@ -246,77 +234,16 @@ describe("a tracked domain never depends on another", () => {
   });
 });
 
-describe("the registry never reaches back for a tab", () => {
-  // `tabs.ts` imports the five entry components eagerly and an entry component reaches the
-  // registry, so an import back from the registry evaluates it while `tabs.ts` is still in its own
-  // temporal dead zone — `MEDIA` half-built, and the failure a blank page rather than an error. A
-  // module carries `tabId: string` instead, and the one component that resolves an id to a tab is
-  // mounted by the shell, below both.
-  //
-  // Four files in `app/` are exempt, for three different reasons rather than one relaxed rule.
-  // `LibraryProvider.tsx` is that one component, eager and below both. `SearchSurface.tsx` and
-  // `PageRail.tsx` are not eager at all — the first is reached only through
-  // `import("./SearchSurface")` and the second only from a tab's own lazy `Graphs`, so neither
-  // module evaluates until that chunk loads, well after `tabs.ts` has finished. Both read the tab
-  // the reader is on: the palette for its "Go to" jump list, a tab's icon and bar colour among
-  // them, and the rail for the page whose controls it is drawing.
-  //
-  // `page.ts` is the lookup those two and the shell share, so it *is* eager — and safe for a third
-  // reason: `Google.tsx` imports `tabs.ts` itself, so this adds no edge the evaluated closure
-  // lacks, and nothing the registry reaches imports it. That last is the load-bearing half, and
-  // the rule below about a module's own closure is what keeps it true.
-  const EXEMPT_FROM_TAB_IMPORT = ["LibraryProvider.tsx", "SearchSurface.tsx", "PageRail.tsx", "/page.ts"];
-
-  // The extension is optional in the specifier and written both ways here — `Game.tsx` imports
-  // `"./filterUtils.ts"` beside `"../tabs"` — so a pattern anchored on the bare name alone would
-  // pass exactly the import it exists to catch.
-  const namesTabs = (file: string) => importsFrom(file).filter((specifier) => /(^|\/)tabs(\.tsx?)?$/.test(specifier));
-
-  it("has no import of tabs.ts in app/, but for the files that are eager below it or reached only after it", () => {
-    const offenders = sourceFilesUnder(COMPOSING)
-      .filter((file) => !EXEMPT_FROM_TAB_IMPORT.some((exempt) => file.endsWith(exempt)))
-      .filter((file) => namesTabs(file).length > 0)
-      .map((file) => file.replace(SRC, "src"));
-
-    expect(offenders).toEqual([]);
-  });
-
-  it("has no evaluated import of tabs.ts anywhere in a domain's module.ts closure", () => {
-    // Naming `tabs.ts` in the module itself is only the shallowest form: something the module
-    // imports that in turn imports it evaluates `tabs.ts` at the same moment, one hop later, with
-    // the registry half-built and the failure a blank page rather than an error.
-    //
-    // Evaluated imports alone, in the closure and in the check. Every `module.ts` here reaches
-    // `common/useData.ts`, which names `SheetTab` through an `import type` — erased, so no module
-    // is loaded and no order is fixed. Counting that as a reach would make the rule unsatisfiable
-    // for a module that has to declare its own `DataConfig`.
-    const modules = DOMAINS.flatMap(sourceFilesUnder).filter((file) => /(^|\/)module\.tsx?$/.test(file));
-
-    const offenders = modules.flatMap((module) =>
-      [...evaluatedClosure(module)].flatMap((file) =>
-        moduleImports(file)
-          .filter((entry) => entry.evaluated && /(^|\/)tabs(\.tsx?)?$/.test(entry.specifier))
-          .map(() => `${module.replace(SRC, "src")} reaches tabs.ts through ${file.replace(SRC, "src")}`),
-      ),
+describe("tabs.ts stays below the domains and the composing layer", () => {
+  // `tabs.ts` holds pure tab configuration, chrome colour helpers and navigation hooks. Entry
+  // components are wired in `App.tsx`, so `tabs.ts` reaches neither any domain nor `app/` — which
+  // makes importing a `Tab` from a domain's `module.ts` or from `app/` structurally acyclic.
+  it.each([...DOMAINS, COMPOSING])("has no import of %s/ anywhere in tabs.ts", (folder) => {
+    const offenders = importsFrom(join(SRC, "tabs.ts")).filter((specifier) =>
+      new RegExp(`(^|/)${folder}(/|$)`).test(specifier),
     );
 
     expect(offenders).toEqual([]);
-  });
-
-  it("tells an erased import of tabs.ts from one the app evaluates", () => {
-    // The rule is only worth as much as this distinction: `useData.ts` names `SheetTab` and is in
-    // every module's closure, so a check that could not see the `type` keyword would fail on the
-    // tree as it stands and be deleted rather than fixed.
-    const useData = join(SRC, "common", "useData.ts");
-    const named = moduleImports(useData).filter((entry) => /(^|\/)tabs(\.tsx?)?$/.test(entry.specifier));
-
-    expect(named.map((entry) => entry.evaluated)).toEqual([false]);
-  });
-
-  it("finds the modules to check, so the rule above is not vacuous", () => {
-    const modules = DOMAINS.flatMap(sourceFilesUnder).filter((file) => /(^|\/)module\.tsx?$/.test(file));
-
-    expect(modules.length).toBe(4);
   });
 });
 
@@ -368,7 +295,7 @@ describe("the popper engine stays off the first paint", () => {
   };
 
   it("has no evaluated import of MUI's Tooltip anywhere main.tsx reaches", () => {
-    const offenders = [...evaluatedClosure(join(SRC, "main.tsx"), true)]
+    const offenders = [...evaluatedClosure(join(SRC, "main.tsx"))]
       .filter(importsMuiTooltip)
       .map((file) => file.replace(SRC, "src"));
 
@@ -376,11 +303,11 @@ describe("the popper engine stays off the first paint", () => {
   });
 
   it("still reaches the one file that does import it, so the rule above is not vacuous", () => {
-    expect(importsMuiTooltip(join(SRC, "common", "HoverCardTooltip.tsx"))).toBe(true);
+    expect(importsMuiTooltip(join(SRC, "common", "HoverCardPopper.tsx"))).toBe(true);
   });
 
-  it("crosses tabs.ts, which is where the five entry components hang", () => {
-    const reached = evaluatedClosure(join(SRC, "main.tsx"), true);
+  it("reaches the five entry components through App.tsx", () => {
+    const reached = evaluatedClosure(join(SRC, "main.tsx"));
 
     expect(reached.has(join(SRC, "game", "Game.tsx"))).toBe(true);
   });

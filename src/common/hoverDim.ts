@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMediaQuery } from "@mui/material";
+import { useMediaMatch } from "./mediaQuery";
 
 const CAN_HOVER = "(hover: hover)";
 
@@ -17,6 +17,6 @@ const CAN_HOVER = "(hover: hover)";
  */
 export const useHoverDim = () => {
   const [hovered, setHovered] = useState<string | null>(null);
-  const canHover = useMediaQuery(CAN_HOVER, { noSsr: true });
+  const canHover = useMediaMatch(CAN_HOVER);
   return [canHover ? hovered : null, setHovered] as const;
 };

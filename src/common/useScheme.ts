@@ -1,5 +1,5 @@
-import { useMediaQuery } from "@mui/material";
 import type { Scheme } from "../utils/types";
+import { useMediaMatch } from "./mediaQuery";
 
 /** The query the app is actually painted through, so a fill and its paper cannot disagree. */
 const PREFERS_DARK = "(prefers-color-scheme: dark)";
@@ -16,7 +16,6 @@ const PREFERS_DARK = "(prefers-color-scheme: dark)";
  * with nothing on screen to correct it.
  *
  * The subscription is what re-renders a chart when the reader's system flips at dusk; the CSS
- * variables turn over inside the browser, where React cannot see them. `noSsr` as in
- * `breakpoints.ts`: the first render answers the real query.
+ * variables turn over inside the browser, where React cannot see them.
  */
-export const useScheme = (): Scheme => (useMediaQuery(PREFERS_DARK, { noSsr: true }) ? "dark" : "light");
+export const useScheme = (): Scheme => (useMediaMatch(PREFERS_DARK) ? "dark" : "light");

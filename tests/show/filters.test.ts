@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CURRENT_YEAR, YearMonthDay, type YearNumber } from "../../src/common/date";
 import { guestFilter, showFilters } from "../../src/show/filters";
-import { filters, initialState, type FilterState } from "../../src/show/filterUtils";
+import { filters, initialState, type FilterState } from "../../src/show/filters";
 import { season } from "../fixtures/shows";
 
 const state = (overrides: Partial<FilterState> = {}): Omit<FilterState, "filter"> => ({

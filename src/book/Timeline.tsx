@@ -6,12 +6,13 @@ import { groupToColour, type Book } from "./types";
 import { TimelineSection } from "../common/TimelineSection";
 import { dropOverlapping, type PicturePress, type TimelineData } from "../common/timelineLayout";
 import { CURRENT_PLAINDATE, type YearMonthDay, type YearNumber } from "../common/date";
+import type { CardZoomScope } from "../common/cardHierarchy";
 import { pictureAtHeight } from "../common/cardArrangement";
 import BookCardMediaImage, { BookHoverCard } from "./CardMediaImage";
 import { BookSeriesHoverCard } from "./seriesCard";
 import { stated } from "../common/population";
 import { bookGroupValue, bookKey, lastEnd, readAlongside, seriesSpans } from "./statsData";
-import { pageState } from "./filterUtils";
+import { pageState } from "./filters";
 
 /**
  * What the timeline can be coloured by: every key the tab's own `groupToColour` answers, genre
@@ -19,9 +20,10 @@ import { pageState } from "./filterUtils";
  */
 const COLOUR_KEYS = ["genre", "status", "format", "certificate", "score", "decade", "franchise"] as const;
 
-const pictureOf = (book: Book) => (height: number, press: PicturePress) => (
+const pictureOf = (book: Book, initialScope?: CardZoomScope) => (height: number, press: PicturePress) => (
   <BookCardMediaImage
     item={book}
+    initialScope={initialScope}
     lazy
     sx={pictureAtHeight("cover", height)}
     {...press}
@@ -119,7 +121,7 @@ const BookTimeline = ({
             end: lastEnd(drawn),
             open: drawn.some((book) => !book.endDate),
             beneath: drawn.every(readAlongside),
-            picture: pictureOf(span.lead),
+            picture: pictureOf(span.lead, "series"),
           }),
         )
     : data.filter(begun).map((book) =>
@@ -167,16 +169,12 @@ const BookTimeline = ({
         labelled: true,
       }}
       controls={
-        <>
-          {/* The control the Shows timeline offers the same choice through: a small closed set
-              where the reading in hand has to be readable at a glance. */}
-          <SegmentedControl
-            options={BARS}
-            value={bar}
-            onChange={setBar}
-            ariaLabel="One bar per"
-          />
-        </>
+        <SegmentedControl
+          options={BARS}
+          value={bar}
+          onChange={setBar}
+          ariaLabel="One bar per"
+        />
       }
       // The books whose colours the bars wear, which is what the key names.
       colourKey={colour.colourKey(series ? series.map((span) => span.lead) : data)}

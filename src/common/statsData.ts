@@ -1,8 +1,14 @@
 import { assignPercents } from "../utils/mathUtils";
 import { CURRENT_YEAR, type YearNumber } from "./date";
-import type { Colour } from "../utils/types";
+import { scoreBand, scoreBandToColour, type Colour, type Scheme } from "../utils/types";
 import "../utils/arrayUtils";
 import "../utils/mapUtils";
+
+/** The corner score badge wearing its band's fill, or `undefined` when an item is unscored. */
+export const scoreChip = (item: { score?: number }, scheme: Scheme) =>
+  item.score !== undefined
+    ? { label: String(item.score), colour: scoreBandToColour(scoreBand(item.score), scheme) }
+    : undefined;
 
 /** One group of a Top list: its name, its share of the measure, and its biggest item for artwork. */
 export interface TopGroup<T> {

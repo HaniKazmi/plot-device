@@ -13,9 +13,8 @@ import { NothingMatches } from "./NothingMatches";
 import { useNothingMatches } from "./nothingMatchesContext";
 import { SectionHeader } from "./SectionHeader";
 import { useSelectBox } from "./SelectBoxHook";
-import { ScrollMarker, ScrollMarkerRail } from "./ScrollMarker";
-import { useScrollMarker } from "./ScrollMarkerHook";
-import { ExpandableCard } from "./Stats";
+import { WallScrollMarker } from "./ScrollMarker";
+import { ExpandableCard } from "./ExpandableCard";
 import { Filmstrip, STRIP_GAP } from "./Filmstrip";
 import { SheetBar } from "./SheetBar";
 import { all, stated } from "./population";
@@ -39,7 +38,7 @@ import {
 } from "./finishedData";
 import { withAlpha } from "../utils/colourUtils";
 import { pictureAtHeight, shapeToArrangement, tiledArtworkSx, type ArtworkShape } from "./cardArrangement";
-import { PHONE_SCROLL_MARGIN_CSS } from "./SectionRail";
+import { PHONE_SCROLL_MARGIN_CSS } from "./chrome";
 import { SHEET_HEADER_BOTTOM } from "./fullscreenSheet";
 import { MUTED_FIGURE_SX, NUMERIC_LABEL_SX } from "./typography";
 import { format } from "../utils/mathUtils";
@@ -48,9 +47,6 @@ import { CARD_LIST } from "./cardStep";
 
 /** One empty list, so a wall with no extra sorts does not mint a fresh array every render. */
 const NO_SORTS: readonly never[] = [];
-
-/** What the marker is told the wall holds while the shelves stand in its place: no cards at all. */
-const NO_CARDS: readonly never[] = [];
 
 /**
  * The densities as the segmented control's options. Words rather than icons: the three differ in
@@ -497,9 +493,9 @@ const Finished = <U extends FinishedItem>({
   const [per, setPer] = useState<"item" | "unit">(() => (unit?.defaultFolded ? "unit" : "item"));
   const second = per === "unit" && unit !== undefined;
   const shelving = wordSort(sort, sorts);
-  // Derived here rather than inside `renderContent`, which is called for the card and again for
-  // the dialog and on each of that dialog's own state changes: this walks the whole library.
-  const keyEntries = border ? colourKeyEntries(data, border.valueOf, colour) : [];
+  const slowData = useDeferredValue(data, []);
+  // Derived on `slowData` so a filter change stays responsive on the urgent pass.
+  const keyEntries = border ? colourKeyEntries(slowData, border.valueOf, colour) : [];
   // The wall is what the page's height is, so this has to be the true answer on the first render:
   // read wrong, every card would mount at one density and remount at another, asking for each
   // picture twice over. `usePhone` is that answer, stated once for the app.
@@ -519,7 +515,6 @@ const Finished = <U extends FinishedItem>({
   const [dialogDensity, setDialogDensity] = useState<FinishedDensity>("Full");
   const shownDensity = density ?? (phone ? "Compact" : "Large");
 
-  const slowData = useDeferredValue(data, []);
   // Cut once for every surface that draws runs — the phone's headings, the shelves and the cut's
   // dialog — so a shelf and a heading cannot disagree about where a card stands.
   const runs = finishedCardRuns(slowData, sort, sorts, closeOf, layout === "Shelves", second ? unit : undefined);
@@ -533,10 +528,6 @@ const Finished = <U extends FinishedItem>({
   // two walls to choose between.
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
-  // Only the wall has one grid for the marker to read. Handed a list of its own under the shelves,
-  // the marker re-reads the wall's cards when the reader comes back to it, which a ref alone cannot
-  // tell it: the grid it measured is gone and a new one stands in its place.
-  const marker = useScrollMarker(sectionRef, gridRef, `${sort}-${per}`, layout === "Wall" ? cards : NO_CARDS);
 
   const renderContent = (isDialog: boolean, toggle: ReactNode) => {
     // The wall, whether it is drawn whole or a bucket at a time: everything but which cards and
@@ -613,32 +604,43 @@ const Finished = <U extends FinishedItem>({
             <NothingMatches />
           ) : layout === "Shelves" ? (
             <Stack spacing={2}>
-              {runs.map((group, index) => (
-                <FinishedShelf
-                  // The position as well as the label, for the reason the headings below give.
-                  key={`${sort}-${group.label}-${index}`}
-                  group={group}
-                  swatch={shelving?.colour?.(group.label)}
-                  height={SHELF_HEIGHTS[isDialog ? dialogDensity : shownDensity][phone ? "phone" : "wide"]}
-                  colour={colour}
-                  chipOf={chipOf}
-                  shape={shape}
-                  keyOf={keyOf}
-                  isDialog={isDialog}
-                  // A year is a run read whole — what was finished in it — and a bounded one, 63 at
-                  // most on any tab (Books, 2003), where a genre runs to a hundred or more and is
-                  // read by its first screen. So When wraps each year's whole run under its name, and
-                  // every other order keeps the scrolling strip and its cut.
-                  wrap={sort === "When"}
-                  onOpen={setShelf}
-                  unit={unit}
-                  folded={second}
-                  MediaComponent={MediaComponent}
-                  // A franchise's shelf where the cell names one: a work outside any franchise
-                  // shelves under its own title, which no franchise page stands behind.
-                  franchise={sort === "Franchise" && group.items[0]?.item.franchise.trim() === group.label}
-                />
-              ))}
+              {runs.map((group, index) => {
+                const shelfHeight = SHELF_HEIGHTS[isDialog ? dialogDensity : shownDensity][phone ? "phone" : "wide"];
+                return (
+                  <Box
+                    // The position as well as the label, for the reason the headings below give.
+                    key={`${sort}-${group.label}-${index}`}
+                    style={
+                      index >= 2 && sort !== "When"
+                        ? { contentVisibility: "auto", containIntrinsicSize: `auto none auto ${shelfHeight + 36}px` }
+                        : undefined
+                    }
+                  >
+                    <FinishedShelf
+                      group={group}
+                      swatch={shelving?.colour?.(group.label)}
+                      height={shelfHeight}
+                      colour={colour}
+                      chipOf={chipOf}
+                      shape={shape}
+                      keyOf={keyOf}
+                      isDialog={isDialog}
+                      // A year is a run read whole — what was finished in it — and a bounded one, 63 at
+                      // most on any tab (Books, 2003), where a genre runs to a hundred or more and is
+                      // read by its first screen. So When wraps each year's whole run under its name, and
+                      // every other order keeps the scrolling strip and its cut.
+                      wrap={sort === "When"}
+                      onOpen={setShelf}
+                      unit={unit}
+                      folded={second}
+                      MediaComponent={MediaComponent}
+                      // A franchise's shelf where the cell names one: a work outside any franchise
+                      // shelves under its own title, which no franchise page stands behind.
+                      franchise={sort === "Franchise" && group.items[0]?.item.franchise.trim() === group.label}
+                    />
+                  </Box>
+                );
+              })}
             </Stack>
           ) : phone ? (
             <Stack spacing={1}>
@@ -665,11 +667,14 @@ const Finished = <U extends FinishedItem>({
           the pill everywhere else. Which one is the hook's answer, so they cannot both appear.
           Neither is mounted on a phone, where the wall carries its own headings instead. Nothing
           on an empty wall to mark a position in. */}
-        {!isDialog &&
-          !phone &&
-          layout === "Wall" &&
-          cards.length > 0 &&
-          (marker.rail ? <ScrollMarkerRail {...marker} /> : <ScrollMarker {...marker} />)}
+        {!isDialog && !phone && layout === "Wall" && cards.length > 0 && (
+          <WallScrollMarker
+            section={sectionRef}
+            grid={gridRef}
+            sort={`${sort}-${per}`}
+            items={cards}
+          />
+        )}
       </Box>
     );
   };

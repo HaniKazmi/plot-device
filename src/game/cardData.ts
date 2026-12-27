@@ -2,7 +2,9 @@ import { YearMonthDay, formatDate, formatDateRange } from "../common/date";
 import {
   buildDomainFallbackHierarchy,
   buildSeriesDescriptor,
+  seriesDateRange,
   seriesIdentifier,
+  sharedFranchiseRow,
   type CardEntryDescriptor,
   type CardFallbackHierarchy,
   type CardSeriesDescriptor,
@@ -175,16 +177,11 @@ export const gameSeriesStats = (games: readonly VideoGame[], scheme: Scheme): Ca
 export const gameSeriesRows = (games: readonly VideoGame[], scheme: Scheme): LedgerRow[] => {
   const ordered = games.toSorted((a, b) => byDate(a.startDate, b.startDate));
   const latest = ordered[ordered.length - 1];
-  const firstStart = ordered[0].startDate;
-  const anyOpen = ordered.some((g) => !g.endDate);
-  const lastEnd = anyOpen
-    ? undefined
-    : ordered.reduce<YearMonthDay>((max, g) => (g.endDate && g.endDate > max ? g.endDate : max), firstStart);
   const platforms = [...new Set(ordered.map((g) => g.platform).filter(Boolean))];
   const publishers = [...new Set(ordered.map((g) => g.publisher).filter(Boolean))];
 
   const rows: LedgerRow[] = [
-    { label: "Played", value: formatDateRange(firstStart, lastEnd) },
+    { label: "Played", value: seriesDateRange(ordered) },
     {
       label: "Platform",
       ...ledgerParts(platforms.map((text) => ({ text, category: "platform" }))),
@@ -199,13 +196,8 @@ export const gameSeriesRows = (games: readonly VideoGame[], scheme: Scheme): Led
     });
   }
 
-  if (latest.franchise && ordered.every((g) => g.franchise === latest.franchise)) {
-    rows.push({
-      label: "Franchise",
-      ...linked(FRANCHISE_KEY, latest.franchise),
-      swatch: franchiseToColour(latest, scheme) || undefined,
-    });
-  }
+  const franchiseRow = sharedFranchiseRow(ordered, scheme);
+  if (franchiseRow) rows.push(franchiseRow);
 
   rows.push(
     {

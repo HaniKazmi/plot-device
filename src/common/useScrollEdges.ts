@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { observeResize } from "./resizeObserver";
 
 /**
  * Which ends of a horizontal scroller have content past them.
@@ -32,41 +33,79 @@ const EDGE_SLACK = 1;
 
 export const useScrollEdges = <T extends HTMLElement>() => {
   const ref = useRef<T>(null);
+  const attached = useRef<T | null>(null);
+  const teardown = useRef<(() => void) | undefined>(undefined);
   // Each edge is its own state, so a scroll that crosses neither — which is most of them — sets
   // the values already held and re-renders nothing.
   const [start, setStart] = useState(false);
   const [end, setEnd] = useState(false);
 
-  const read = (node: HTMLElement) => {
-    setStart(node.scrollLeft > EDGE_SLACK);
-    setEnd(node.scrollLeft + node.clientWidth < node.scrollWidth - EDGE_SLACK);
-  };
-
-  // No dependency array, so the answer is re-read after every render. A row's content is what
-  // decides it, and content changes by rendering: a filter that replaces a shelf's twenty pictures
-  // leaves the strip itself mounted, so an observer bound to the children it had at mount would be
-  // watching nodes no longer in the row and would never see the ones that are. Two layout reads
-  // after a commit are cheaper than keeping that set in step, and the pair of booleans means a read
-  // that finds nothing changed re-renders nothing.
-  useEffect(() => {
-    if (ref.current) read(ref.current);
-  });
-
-  // A resize changes both answers without a render — a strip wide enough for its content at one
-  // width overflows at another — and the scroll listener lives here too, so neither is a prop a
-  // caller has to thread through its own markup.
+  // Syncs listeners whenever the ref attaches or moves to a new element (e.g. a chart that renders
+  // null while empty and mounts its scroller once rows arrive), doing zero layout reads when the
+  // node has not changed. Observes both the scroller and its direct element children so width
+  // changes inside a single-wrapper scroller (picker labels, timeline span changes, async cards)
+  // update edge fades without per-render layout reads.
   useEffect(() => {
     const node = ref.current;
+    if (node === attached.current) return;
+    teardown.current?.();
+    teardown.current = undefined;
+    attached.current = node;
     if (!node) return;
-    const measure = () => read(node);
-    node.addEventListener("scroll", measure, { passive: true });
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => {
-      node.removeEventListener("scroll", measure);
-      observer.disconnect();
+
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      setStart(node.scrollLeft > EDGE_SLACK);
+      setEnd(node.scrollLeft + node.clientWidth < node.scrollWidth - EDGE_SLACK);
     };
-  }, []);
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+
+    const childObservers = new Map<Element, () => void>();
+    const syncChildren = () => {
+      const current = new Set<Element>();
+      for (const child of node.children) {
+        current.add(child);
+        if (!childObservers.has(child)) childObservers.set(child, observeResize(child, schedule));
+      }
+      for (const [child, unobserve] of childObservers) {
+        if (!current.has(child)) {
+          unobserve();
+          childObservers.delete(child);
+        }
+      }
+    };
+
+    measure();
+    syncChildren();
+    node.addEventListener("scroll", schedule, { passive: true });
+    const unobserveSelf = observeResize(node, schedule);
+    const mutations = new MutationObserver(() => {
+      syncChildren();
+      schedule();
+    });
+    mutations.observe(node, { childList: true });
+
+    teardown.current = () => {
+      if (frame) cancelAnimationFrame(frame);
+      node.removeEventListener("scroll", schedule);
+      unobserveSelf();
+      for (const unobserve of childObservers.values()) unobserve();
+      childObservers.clear();
+      mutations.disconnect();
+    };
+  });
+
+  useEffect(
+    () => () => {
+      teardown.current?.();
+      teardown.current = undefined;
+      attached.current = null;
+    },
+    [],
+  );
 
   return [ref, { start, end }] as const;
 };

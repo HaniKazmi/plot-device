@@ -7,17 +7,9 @@ import { CURRENT_PLAINDATE, YearMonthDay, formatDateRange } from "../common/date
 import { hoverCardArtworkSx } from "../common/cardArrangement";
 import { FranchiseStrip, type StripVariant } from "../common/FranchiseStrip";
 import type { FranchiseEntry } from "../common/franchiseUnion";
-import {
-  asWork,
-  seasonEntry,
-  seasonKey,
-  SHOW_EPOCH,
-  showFallbackHierarchy,
-  showSubject,
-  showSubtitle,
-} from "./cardData";
+import { seasonEntry, seasonKey, SHOW_EPOCH, showFallbackHierarchy, showSubject, showSubtitle } from "./cardData";
 import { useFranchiseSeasons, useSeriesSeasons, useShowStripSource } from "./franchiseContext";
-import { seasonHours, type ShowSpan } from "./statsData";
+import { seasonHours } from "./statsData";
 
 const ShowColdFallback = ({ season, children }: { season: Season; children: ReactNode }) => {
   const own = useFranchiseSeasons(season);
@@ -108,37 +100,6 @@ export const ShowHoverCard = ({
           stats={[
             { value: item.e, label: "Eps" },
             { value: seasonHours(item.minutes), label: "Hours" },
-          ]}
-        />
-      }
-    />
-  );
-};
-
-/**
- * The card a hovered combined-show bar on the Timeline shows: the show's poster, rolled-up show
- * stats across the span, and clicking opens its latest season card directly.
- */
-export const ShowSpanHoverCard = ({ span }: { span: ShowSpan }) => {
-  const scheme = useScheme();
-
-  return (
-    <ShowCardMediaImage
-      item={asWork(span.latest)}
-      initialScope="series"
-      landscape
-      extractColour
-      sx={hoverCardArtworkSx("poster")}
-      footerComponent={
-        <CardPanel
-          layout="beside"
-          title={span.name}
-          subtitle={showSubtitle(span.latest, scheme)}
-          dateRange={formatDateRange(span.start, span.open ? undefined : span.end)}
-          stats={[
-            { value: span.seasons.length, label: span.seasons.length === 1 ? "Season" : "Seasons" },
-            { value: span.episodes, label: "Eps" },
-            { value: seasonHours(span.minutes), label: "Hours" },
           ]}
         />
       }

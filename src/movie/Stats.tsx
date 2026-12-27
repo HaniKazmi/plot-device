@@ -13,25 +13,17 @@ import {
 } from "@mui/icons-material";
 import { Stack } from "@mui/material";
 import type { ReactNode } from "react";
-import {
-  StatCard,
-  StatList,
-  type GridListLayout,
-  type StatListBaseProps,
-  StatSummary,
-  TotalsBand,
-  VitalsCard,
-  YearVitalsPair,
-} from "../common/Stats";
+import { StatList, type GridListLayout, type StatListBaseProps } from "../common/Stats";
+import { StatCard, StatSummary, TotalsBand, VitalsCard, YearVitalsPair } from "../common/Vitals";
 import { TopCategoryBand } from "../common/TopList";
 import { GroupedStatList } from "../common/GroupedStatList";
 import { Hero } from "../common/Hero";
-import { Section, StatBand } from "../common/SectionRail";
+import { Section, StatBand } from "../common/PageLayout";
 import { type YearNumber } from "../common/date";
 import type { YearType } from "../common/filterReducer";
+import { scoreChip } from "../common/statsData";
 import { useSelectBox } from "../common/SelectBoxHook";
 import { stated } from "../common/population";
-import type { Scheme } from "../utils/types";
 import { movieSubtitle } from "./cardData";
 import MovieCardMediaImage, { MovieFranchiseStrip } from "./CardMediaImage";
 import { useMovieStripSource } from "./franchiseContext";
@@ -318,17 +310,11 @@ const MostWatchedCategory = ({
       dialogSort={(movies) => movies.toSorted((a, b) => b.minutes - a.minutes)}
       nameOf={movieKey}
       dialogLabelComponent={statsCardLabelWatched}
-      dialogChipComponent={(movie) => movieScoreChip(movie, scheme)}
+      dialogChipComponent={(movie) => scoreChip(movie, scheme)}
       {...movieStatListSharedProps}
     />
   );
 };
-
-/** The corner badge: the film's score, wearing its band's fill. Unscored films carry none. */
-const movieScoreChip = (movie: Movie, scheme: Scheme) =>
-  movie.score !== undefined
-    ? { label: String(movie.score), colour: scoreBandToColour(scoreBand(movie.score), scheme) }
-    : undefined;
 
 const movieStatListSharedProps: Pick<StatListBaseProps<Movie>, "shape" | "divider" | "width"> & GridListLayout = {
   // Banners, the shape the sheet's artwork is drawn at and the library grid shows it at — the
@@ -350,7 +336,7 @@ const MovieStatList = (
 
   return (
     <StatList
-      chipComponent={(movie) => movieScoreChip(movie, scheme)}
+      chipComponent={(movie) => scoreChip(movie, scheme)}
       MediaComponent={MovieCardMediaImage}
       nameComponent={movieKey}
       {...movieStatListSharedProps}

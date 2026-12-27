@@ -1,17 +1,10 @@
-import type { FunctionComponent } from "react";
 import type { SvgIconComponent } from "@mui/icons-material";
 import { GridView, MenuBook, SportsEsports, Theaters, Tv } from "@mui/icons-material";
 import { franchiseToColour, type Colour, type Scheme } from "./utils/types";
 import { useEffect, useEffectEvent } from "react";
-import { useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
-import { franchiseAt } from "./app/franchisePage";
-import { inEditableField, stepIndex, usePageKeys } from "./common/keyboard";
+import { matchRoutes, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
+import { inEditableField, layerOpen, stepIndex, usePageKeys } from "./common/keyboard";
 import { useScheme } from "./common/useScheme";
-import Shows from "./show/Show";
-import VideoGames from "./game/Game";
-import Movies from "./movie/Movie";
-import Books from "./book/Book";
-import Omnibus from "./omnibus/Omnibus";
 
 /**
  * A tab's app-bar identity in the dark colour scheme, where `enableColorOnDark` stays off
@@ -64,23 +57,24 @@ const colours = (primary: string, secondary: string, rule: string, ink: string) 
 
 /**
  * The colour a tab's app bar wears in a scheme: the primary on the light paper, the tint on the
- * dark. Undefined for a tab with neither, which `Google.tsx` paints as plain paper. The one place
- * that answers, so a surface painted to match the bar — the Omnibus's Now cards — cannot drift
- * from it.
+ * dark. The one place that answers, so a surface painted to match the bar — the Omnibus's Now
+ * cards — cannot drift from it.
  */
-export const barColour = (tab: Tab, scheme: Scheme): Colour | undefined =>
-  (scheme === "dark" ? tab.darkBar?.tint : tab.primaryColour) as Colour | undefined;
+export const barColour = (tab: Tab, scheme: Scheme): Colour =>
+  (scheme === "dark" ? tab.darkBar.tint : tab.primaryColour) as Colour;
+
+export type TabId = "omnibus" | "games" | "shows" | "movies" | "books";
 
 export interface Tab {
   /**
    * The tab's route as well as its key: `App.tsx` renders it as the path, so this is what stands
-   * after the hash, and `tabForPath` reads it back. It is also what `PAGE_MODULES` and
-   * `PAGE_STORES` are keyed on, so a surface narrowing a tab it is not standing on names it by this.
+   * after the hash, and `tabForPath` reads it back. It is also what `PAGE_MODULES` is keyed on,
+   * so a surface narrowing a tab it is not standing on names it by this.
    *
    * The tab's own name, lowercased — plural, because every one of them names a library rather than
    * a work. The one part of a tab a reader ever sees written down.
    */
-  id: string;
+  id: TabId;
   name: string;
   /**
    * The letter that opens this tab from anywhere a bare key reaches the page (`useTabKeys`) — its
@@ -102,21 +96,15 @@ export interface Tab {
    * is absent on every row rather than wrong on one. Trailing empty columns cost one extra key.
    */
   range?: string;
-  component: FunctionComponent;
   /**
    * The tab's mark in the bottom navigation, which is the only place a tab is named by anything
    * but its word. Every tab carries one: an action without an icon leaves a label floating in a
    * bar sized for both.
    */
   icon: SvgIconComponent;
-  primaryColour?: string;
-  secondaryColour?: string;
-  /**
-   * Present on every tab that carries a `primaryColour` — there is currently no tab that has one
-   * without the other, and `Google.tsx` falls back to the plain paper bar for a tab that has
-   * neither.
-   */
-  darkBar?: DarkBar;
+  primaryColour: string;
+  secondaryColour: string;
+  darkBar: DarkBar;
 }
 
 /**
@@ -132,7 +120,6 @@ export const GamesTab: SheetTab = {
   shortcut: "g",
   spreadsheetId: "1Zv8WAq1KA9L95ooQ3aiTOD1-0QrD1IPrEf4Mixgp9o0",
   range: "Games!A:Z",
-  component: VideoGames,
   icon: SportsEsports,
   ...colours("#d019ca", "#14bb7c", "#ea4be4", "#f07aeb"),
 };
@@ -143,7 +130,6 @@ export const ShowsTab: SheetTab = {
   shortcut: "s",
   spreadsheetId: "1Zv8WAq1KA9L95ooQ3aiTOD1-0QrD1IPrEf4Mixgp9o0",
   range: "Shows!A:Z",
-  component: Shows,
   icon: Tv,
   ...colours("#127d9c", "#fe799b", "#3fb3d3", "#6cc7e0"),
 };
@@ -154,7 +140,6 @@ export const MoviesTab: SheetTab = {
   shortcut: "m",
   spreadsheetId: "1Zv8WAq1KA9L95ooQ3aiTOD1-0QrD1IPrEf4Mixgp9o0",
   range: "Movies!A:Z",
-  component: Movies,
   icon: Theaters,
   ...colours("#de4412", "#499dfe", "#ff7043", "#ff8f6b"),
 };
@@ -174,7 +159,6 @@ export const BooksTab: SheetTab = {
   shortcut: "b",
   spreadsheetId: "1Zv8WAq1KA9L95ooQ3aiTOD1-0QrD1IPrEf4Mixgp9o0",
   range: "Books!A:Z",
-  component: Books,
   icon: MenuBook,
   ...colours("#958112", "#ca82fe", "#c7b143", "#d6c45a"),
 };
@@ -227,17 +211,38 @@ export const OmnibusTab: Tab = {
   id: "omnibus",
   name: "Omnibus",
   shortcut: "o",
-  component: Omnibus,
   icon: GridView,
   ...colours("#7553ff", "#ef9716", "#9d86ff", "#b3a2ff"),
 };
 
 /**
  * Omnibus leads the array, which is what puts it at the root route: `App.tsx` renders
- * `Tabs[0].component` for the index route, and `tabForPath` falls back to `tabs[0]` for any path
+ * `Tabs[0]` for the index route, and `tabForPath` falls back to `tabs[0]` for any path
  * that matches no tab id, root included.
  */
 const Tabs: Tab[] = [OmnibusTab, GamesTab, ShowsTab, MoviesTab, BooksTab];
+
+/**
+ * Where a franchise's own page stands: under the Omnibus, so the path's first segment draws that
+ * tab's chrome around it. One place for the pattern and the paths built to it, so a link and the
+ * route cannot drift apart.
+ */
+export const FRANCHISE_ROUTE = "omnibus/franchise/:name";
+
+/** The path to one franchise's page, its name encoded so a `/` or a `?` in it stays the name. */
+export const franchisePath = (franchise: string) => `/omnibus/franchise/${encodeURIComponent(franchise)}`;
+
+const FRANCHISE_ROUTES = [{ path: FRANCHISE_ROUTE }];
+
+/**
+ * The franchise whose page a path is, named as the page itself receives it; `undefined` off one.
+ *
+ * Through `matchRoutes`, which decodes the path before matching as the router does for the page:
+ * `matchPath` decodes nothing, so read through it "Star Wars" arrives as `Star%20Wars` and names no
+ * franchise.
+ */
+export const franchiseAt = (pathname: string): string | undefined =>
+  matchRoutes(FRANCHISE_ROUTES, pathname)?.[0]?.params.name;
 
 /** A path's segments after exactly one leading slash, so `//shows` names no tab. */
 const segmentsOf = (pathname: string) => pathname.replace(/^\//, "").split("/");
@@ -355,17 +360,6 @@ export const spreadsheetFor = (tab: Tab, tabs: readonly Tab[] = Tabs): string | 
 };
 
 /**
- * The tab an id names, for a surface holding a page module or a medium rather than a tab: a module
- * carries `tabId` and never the `Tab` itself, this file importing every tab's entry component
- * eagerly and a module naming its tab closing that cycle.
- *
- * `undefined` where no tab answers to the id, rather than the first tab `tabForPath` falls back to:
- * a path with no tab is a reader who typed one, where an id with no tab is a caller asking about a
- * tab that is not there, and painting its surface in the first tab's colour hides that.
- */
-export const tabForId = (id: string): Tab | undefined => Tabs.find((tab) => tab.id === id);
-
-/**
  * The colour a tab is named in away from its own page: the rail's chip for it, where the five of
  * them stand side by side in a row of grey section chips.
  *
@@ -374,8 +368,7 @@ export const tabForId = (id: string): Tab | undefined => Tabs.find((tab) => tab.
  * a mark drawn in it on the dark paper is the light bar's colour on the wrong ground. Both clear
  * 3:1 on the paper they are drawn on, which is what a glyph carrying a tab's identity needs.
  */
-export const tabInk = (tab: Tab, scheme: Scheme): string | undefined =>
-  scheme === "dark" ? tab.darkBar?.ink : tab.primaryColour;
+export const tabInk = (tab: Tab, scheme: Scheme): string => (scheme === "dark" ? tab.darkBar.ink : tab.primaryColour);
 
 /**
  * Every routed tab as a chip for the section rail, in the array's own order, the one in hand
@@ -418,7 +411,7 @@ export const useEscapeLeavesSubPage = () => {
   // Read as the press lands rather than subscribed to, so one listener serves the shell's whole life.
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (atTabRoot(pathname) || event.key !== "Escape" || event.defaultPrevented) return;
-    if (inEditableField(event.target) || document.querySelector(".MuiTooltip-popper")) return;
+    if (inEditableField(event.target) || layerOpen() || document.querySelector(".MuiTooltip-popper")) return;
     if (key === "default") navigate(`/${tabForPath(pathname).id}`);
     else navigate(-1);
   });
@@ -453,7 +446,7 @@ export const useTabChips = () => {
 };
 
 /** A jump to a tab's own page, or to the top of it where it is the page open already. */
-const jumpToTab = (navigate: NavigateFunction, tabId: string, here: boolean) => {
+export const jumpToTab = (navigate: NavigateFunction, tabId: string, here: boolean) => {
   if (!here) navigate(`/${tabId}`);
   window.scrollTo({ top: 0 });
 };

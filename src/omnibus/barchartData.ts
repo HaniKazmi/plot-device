@@ -2,7 +2,7 @@ import { Year } from "../common/date";
 import type { Colour, Scheme } from "../utils/types";
 import type { OmniItem } from "../common/medium";
 import { galleryColour, galleryValue, type UnionKey } from "../app/galleryData";
-import { mediumToColour, mediumToLabel, type Measure } from "../app/types";
+import type { Measure } from "../app/library";
 
 /**
  * What the chart's series are, beyond the medium.
@@ -33,26 +33,12 @@ type BarchartSplit = (typeof BARCHART_SPLITS)[number];
  * are one tier, and a change to the banding reaches both. The medium is this chart's alone — the
  * gallery has no shelf for it.
  */
-const splitName = (item: OmniItem, split: BarchartSplit): string =>
-  split === "medium" ? mediumToLabel(item.medium) : galleryValue(item, split);
+const splitName = (item: OmniItem, split: BarchartSplit): string => galleryValue(item, split);
 
-/**
- * The fill that series is drawn in.
- *
- * Each is the vocabulary the rest of the page already paints that field with, so a genre keeps the
- * hue it has in the gallery's swatch and in the genres band, a certificate the hue of its badge,
- * and a style the fill its three home tabs draw it in. All come from the gallery's own lookups
- * rather than from a second set here, so a hue means one thing on the chart and on the shelves.
- * All three sheets record genres from one list, so the ramp covers every value they hold but
- * `Other`, which takes the neutral it answers off-table with — one uncoloured series against
- * eleven, rather than a crash on a genre it has not been given yet.
- */
-const splitColour = (item: OmniItem, split: BarchartSplit, name: string, scheme: Scheme): Colour => {
-  if (split === "medium") return mediumToColour(item.medium, scheme);
-  // Never undefined for these: `galleryColour` answers that only for a franchise, which is the one
-  // grouping this chart does not offer.
-  return galleryColour(name, split, scheme) as Colour;
-};
+const splitColour = (split: BarchartSplit, name: string, scheme: Scheme): Colour =>
+  // Never undefined for these: `galleryColour` answers that only for a franchise or when, which
+  // this chart does not offer.
+  galleryColour(name, split, scheme) as Colour;
 
 /**
  * The union as the barchart pivot wants it: one row per item, keyed by the chosen series and by
@@ -81,7 +67,7 @@ export const omniBarchartRows = (
     .map(({ item, name }) => ({
       name,
       date: Year.get(item.year),
-      colour: splitColour(item, split, name, scheme),
+      colour: splitColour(split, name, scheme),
       // Exact hours, floored once per column by `postAggregate`: the share view takes its
       // percentages from these raw values, and the share of floored hours is not the share of the
       // hours behind them.

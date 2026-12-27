@@ -1,4 +1,4 @@
-import { memo, useDeferredValue } from "react";
+import { useDeferredValue } from "react";
 import { Stack } from "@mui/material";
 import type { Book } from "./types";
 import { bookModule } from "./module";
@@ -8,11 +8,11 @@ import Stats from "./Stats";
 import Sunburst from "./Sunburst";
 import Barchart from "./Barchart";
 import Timeline from "./Timeline";
-import { ChartPair, Section } from "../common/SectionRail";
+import { ChartPair, Section } from "../common/PageLayout";
 import { PageRail } from "../app/PageRail";
 import { BOOK_SECTIONS, bookSections } from "./sections";
-import { bookEpoch, BookEpochProvider, buildBookSiblingIndex, FranchiseContext } from "./franchiseContext";
-import type { FilterState } from "./filterUtils";
+import { buildBookSiblingIndex, FranchiseContext } from "./franchiseContext";
+import type { FilterState } from "./filters";
 import { currentlyReading } from "./statsData";
 import {
   averageFigure,
@@ -81,85 +81,89 @@ const SuspenseBlock = ({
   filterState: FilterState;
 }) => (
   <FranchiseContext.Provider value={buildBookSiblingIndex(unfilteredData)}>
-    <BookEpochProvider value={bookEpoch(unfilteredData)}>
-      <Graphs
-        data={filteredData}
-        upTo={upToData}
-        library={unfilteredData}
-        filterState={filterState}
-      />
-    </BookEpochProvider>
+    <Graphs
+      data={filteredData}
+      upTo={upToData}
+      library={unfilteredData}
+      filterState={filterState}
+    />
   </FranchiseContext.Provider>
 );
 
-const Graphs = memo(
-  ({ data, upTo, library, filterState }: { data: Book[]; upTo: Book[]; library: Book[]; filterState: FilterState }) => {
-    const scheme = useScheme();
+const Graphs = ({
+  data,
+  upTo,
+  library,
+  filterState,
+}: {
+  data: Book[];
+  upTo: Book[];
+  library: Book[];
+  filterState: FilterState;
+}) => {
+  const scheme = useScheme();
 
-    const deferredData = useDeferredValue(data, []);
-    // Answered once for the page: it decides both whether the hero is rendered and whether the
-    // rail offers a chip pointing at it, and two derivations of one test are two that can differ.
-    const reading = currentlyReading(data);
+  const deferredData = useDeferredValue(data, []);
+  // Answered once for the page: it decides both whether the hero is rendered and whether the
+  // rail offers a chip pointing at it, and two derivations of one test are two that can differ.
+  const reading = currentlyReading(data);
 
-    return (
-      <Stack spacing={2}>
-        <PageRail
-          sections={bookSections(reading.length > 0)}
-          count={data.length}
-        />
-        <Stats
-          data={data}
-          upTo={upTo}
-          reading={reading}
-          measure={filterState.measure}
+  return (
+    <Stack spacing={2}>
+      <PageRail
+        sections={bookSections(reading.length > 0)}
+        count={data.length}
+      />
+      <Stats
+        data={data}
+        upTo={upTo}
+        reading={reading}
+        measure={filterState.measure}
+        yearType={filterState.yearType}
+        yearTo={filterState.yearTo}
+      />
+      <Section id={BOOK_SECTIONS.timeline}>
+        <Timeline
+          data={deferredData}
+          library={library}
           yearType={filterState.yearType}
           yearTo={filterState.yearTo}
         />
-        <Section id={BOOK_SECTIONS.timeline}>
-          <Timeline
-            data={deferredData}
-            library={library}
-            yearType={filterState.yearType}
-            yearTo={filterState.yearTo}
-          />
-        </Section>
-        <Section id={BOOK_SECTIONS.charts}>
-          <ChartPair
-            left={
-              <Sunburst
-                data={deferredData}
-                measure={filterState.measure}
-              />
-            }
-            right={
-              <Barchart
-                data={deferredData}
-                measure={filterState.measure}
-                yearType={filterState.yearType}
-              />
-            }
-          />
-        </Section>
-        <Section id={BOOK_SECTIONS.library}>
-          <Finished
-            count={wallPopulation(data, bookModule.noun)}
-            title="All Books"
-            border={BOOK_BORDER}
-            data={data}
-            // Genre for the border: the ramp answers the neutral off its table and never throws, so
-            // it cannot take a wall of hundreds of cards down on one unfamiliar value.
-            colour={(item) => genreToColour(item.genre, scheme)}
-            sorts={bookShelves(scheme)}
-            unit={BOOK_UNIT}
-            shape="cover"
-            MediaComponent={BookCardMediaImage}
-          />
-        </Section>
-      </Stack>
-    );
-  },
-);
-
-Graphs.displayName = "Graphs";
+      </Section>
+      <Section id={BOOK_SECTIONS.charts}>
+        <ChartPair
+          left={
+            <Sunburst
+              data={deferredData}
+              measure={filterState.measure}
+            />
+          }
+          right={
+            <Barchart
+              data={deferredData}
+              measure={filterState.measure}
+              yearType={filterState.yearType}
+            />
+          }
+        />
+      </Section>
+      <Section id={BOOK_SECTIONS.library}>
+        <Finished
+          count={wallPopulation(data, bookModule.noun)}
+          title="All Books"
+          border={BOOK_BORDER}
+          data={data}
+          // Genre for the border: the ramp answers the neutral off its table and never throws, so
+          // it cannot take a wall of hundreds of cards down on one unfamiliar value.
+          colour={(item) => genreToColour(item.genre, scheme)}
+          sorts={bookShelves(scheme)}
+          unit={BOOK_UNIT}
+          shape="cover"
+          MediaComponent={BookCardMediaImage}
+        />
+      </Section>
+    </Stack>
+  );
+};
 
 export default SuspenseBlock;

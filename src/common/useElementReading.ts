@@ -1,17 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { observeResize } from "./resizeObserver";
 
-/**
- * A reading taken off an element and kept current as its box resizes: its width, the lines its text
- * runs to.
- *
- * For a layout solved against something only the DOM knows. `read` is the measurement, a function
- * at module scope so the observer is attached once; `initial` is answered until the first reading,
- * which a layout effect takes before paint, so it is drawn for no frame the reader sees.
- *
- * A value in state rather than the observer's entries, so a resize that leaves the reading where it
- * was sets the value already held and re-renders nothing.
- */
-export const useElementReading = <T extends Element, V>(read: (node: T) => V, initial: V) => {
+const useElementReading = <T extends Element, V>(read: (node: T) => V, initial: V) => {
   const ref = useRef<T>(null);
   const [value, setValue] = useState<V>(initial);
 
@@ -22,10 +12,24 @@ export const useElementReading = <T extends Element, V>(read: (node: T) => V, in
     const take = () => setValue(read(node));
     take();
 
-    const observer = new ResizeObserver(take);
-    observer.observe(node);
-    return () => observer.disconnect();
+    return observeResize(node, take);
   }, [read]);
 
   return [ref, value] as const;
 };
+
+const widthOf = (node: Element) => node.clientWidth;
+
+/**
+ * The width an element actually has, kept current as it changes. Answered as `undefined` until the
+ * first layout-effect measurement before paint.
+ */
+export const useElementWidth = <T extends Element>() => useElementReading<T, number | undefined>(widthOf, undefined);
+
+const lineCountOf = (node: HTMLElement) => {
+  const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+  return lineHeight > 0 ? Math.max(1, Math.round(node.getBoundingClientRect().height / lineHeight)) : 1;
+};
+
+/** How many lines an element's text runs to, kept current as its box resizes. */
+export const useLineCount = <T extends HTMLElement>() => useElementReading<T, number>(lineCountOf, 1);

@@ -1,11 +1,11 @@
 import { BottomNavigation, BottomNavigationAction, Box, Paper, type Theme } from "@mui/material";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import Tabs, { barColour, useChromeTab } from "./tabs";
+import { useLocation, useNavigate } from "react-router-dom";
+import Tabs, { atTabRoot, barColour, jumpToTab, useChromeTab } from "./tabs";
 import { usePhone } from "./common/breakpoints";
 import { useScheme } from "./common/useScheme";
 import { BOTTOM_TABS_CLEARANCE, BOTTOM_TABS_HEIGHT, isOwnScroll, PHONE_RAIL_HEIGHT } from "./common/chrome";
-import { onBarSx } from "./common/barTone";
+import { onBarSx } from "./barTone";
 import { setPhoneBarSlot } from "./common/phoneBar";
 
 /**
@@ -47,10 +47,16 @@ const TABS_UP_NEAR_TOP = 64;
 const useTabsUp = () => {
   const [up, setUp] = useState(true);
   useEffect(() => {
-    const clamped = () =>
-      Math.min(Math.max(window.scrollY, 0), document.documentElement.scrollHeight - window.innerHeight);
+    let maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const updateMax = () => {
+      maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    };
+    const clamped = () => Math.min(Math.max(window.scrollY, 0), maxScroll);
     let last = clamped();
-    const onScroll = () => {
+    let frame = 0;
+
+    const flush = () => {
+      frame = 0;
       const y = clamped();
       if (isOwnScroll()) {
         // Followed rather than judged, so the first movement after a scroll to a section is
@@ -66,8 +72,21 @@ const useTabsUp = () => {
       // still adds up to a turn rather than resetting under itself.
       if (Math.abs(delta) > FOLD_SLACK) last = y;
     };
+
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(flush);
+    };
+
+    const observer = new ResizeObserver(updateMax);
+    observer.observe(document.documentElement);
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    window.addEventListener("resize", updateMax, { passive: true });
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", updateMax);
+    };
   }, []);
   return up;
 };
@@ -112,28 +131,22 @@ const SLOT_SX = { display: "contents" } as const;
  * Drawn on a phone alone: from `sm` up the app bar's own strip holds the tabs and the rail pins
  * under it.
  */
-export const BottomTabs = () => {
+const BottomTabsBar = () => {
   const navigate = useNavigate();
+  const root = atTabRoot(useLocation().pathname);
   const currTab = useChromeTab();
   const scheme = useScheme();
-  const phone = usePhone();
   const tabsUp = useTabsUp();
   const dark = scheme === "dark";
   const ground = barColour(currTab, scheme);
-  const rule = currTab.darkBar?.rule;
+  const { rule, ink } = currTab.darkBar;
   // The dark scheme's bar is a 22% tint, so the tab in hand takes the same lighter ink the wordmark
   // and the app bar's own active label wear. On the light paper the bar *is* the primary, and MUI's
   // own selected colour is that same primary — the current tab drawn in the colour it is drawn on.
-  const activeInk = dark ? currTab.darkBar?.ink : undefined;
+  const activeInk = dark ? ink : undefined;
   // The ink the bar's own text takes: the contrast colour over the light scheme's full-strength
   // primary, the dark scheme's own text over its tint.
   const barInk = (theme: Theme) => (dark ? theme.vars.palette.text.primary : theme.vars.palette.primary.contrastText);
-
-  // Nothing at all from `sm` up, where the app bar's own strip holds the tabs and the rail pins
-  // under it: a bar hidden by a `display` rule still publishes the slot the page's rail portals
-  // into, which would leave that rail drawn into a bar nobody can see. After the hooks, which run
-  // whatever the width.
-  if (!phone) return null;
 
   return (
     <Paper
@@ -147,11 +160,12 @@ export const BottomTabs = () => {
         // Under a dialog and the app bar's own menus, over every page it covers.
         zIndex: (theme) => theme.zIndex.appBar,
         backgroundColor: ground,
-        // `border-box` from `CssBaseline`, so the safe area has to be added to the height rather
-        // than taken out of the rows' own. The bar itself shrinks with the tab row, so the page
-        // shows through where the tabs were rather than a band of the bar's colour under nothing.
-        height: tabsUp ? BOTTOM_TABS_CLEARANCE : `calc(${PHONE_RAIL_HEIGHT}px + env(safe-area-inset-bottom))`,
-        transition: `height ${FOLD_MS}ms ease`,
+        // `border-box` from `CssBaseline`, so the safe area is included in `BOTTOM_TABS_CLEARANCE`.
+        // Slides off the bottom edge with a compositor-only transform rather than animating
+        // `height`, so folding the tab row during touch scroll causes zero layout work.
+        height: BOTTOM_TABS_CLEARANCE,
+        transform: tabsUp ? "translateY(0)" : `translateY(${BOTTOM_TABS_HEIGHT}px)`,
+        transition: `transform ${FOLD_MS}ms ease`,
         "@media (prefers-reduced-motion: reduce)": { transition: "none" },
         paddingBottom: "env(safe-area-inset-bottom)",
         // Held sideways the screen's corners cover the ends of a full-width bar, so what is in it
@@ -162,7 +176,7 @@ export const BottomTabs = () => {
         // The dark scheme's coloured rule along the top edge, carrying the hue a 22% tint alone
         // cannot. An inset shadow rather than a border: a border is laid out, so it would push the
         // rows down by a pixel where a shadow drawn inside does not.
-        ...(rule && dark && { boxShadow: `inset 0 3px 0 0 ${rule}` }),
+        ...(dark && { boxShadow: `inset 0 3px 0 0 ${rule}` }),
       }}
     >
       <Box sx={{ display: "flex", flexDirection: "column" }}>
@@ -172,7 +186,7 @@ export const BottomTabs = () => {
             {
               // The line between the two rows, drawn only while there are two: folded, it would be
               // a rule along the bar's bottom edge under nothing.
-              boxShadow: (theme: Theme) => (tabsUp ? `inset 0 -1px 0 0 ${rule ?? theme.vars.palette.divider}` : "none"),
+              boxShadow: tabsUp ? `inset 0 -1px 0 0 ${rule}` : "none",
             },
             onBarSx(dark, ground),
           ]}
@@ -185,18 +199,14 @@ export const BottomTabs = () => {
         <BottomNavigation
           showLabels
           value={currTab.id}
+          inert={!tabsUp || undefined}
           onChange={(_, value: string) => {
-            navigate(`/${value}`);
-            // A tab change from deep in one page otherwise lands mid-scroll in the next, which the
-            // rail's own tab chips avoid the same way. It is also what answers a press on the tab
-            // already open: the page goes back to the top.
-            window.scrollTo({ top: 0 });
+            jumpToTab(navigate, value, value === currTab.id && root);
           }}
           sx={{
-            // Folded to nothing rather than hidden, so the rail row above slides to the edge.
-            height: tabsUp ? BOTTOM_TABS_HEIGHT : 0,
-            overflow: "hidden",
-            transition: `height ${FOLD_MS}ms ease`,
+            height: BOTTOM_TABS_HEIGHT,
+            opacity: tabsUp ? 1 : 0,
+            transition: `opacity ${FOLD_MS}ms ease`,
             "@media (prefers-reduced-motion: reduce)": { transition: "none" },
             backgroundColor: "transparent",
             // Five actions at MUI's own 80px floor want 400px of a 390px phone. Nothing here needs
@@ -233,3 +243,7 @@ export const BottomTabs = () => {
     </Paper>
   );
 };
+
+// Gate before mounting the bar so desktop/tablet never attaches `useTabsUp`'s window scroll listener
+// or publishes a hidden phone-bar portal slot.
+export const BottomTabs = () => (usePhone() ? <BottomTabsBar /> : null);

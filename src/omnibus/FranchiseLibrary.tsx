@@ -1,23 +1,22 @@
 import { Collections, PhotoLibrary } from "@mui/icons-material";
-import { Box, Card, CardContent, Link, Stack, Typography, type Theme } from "@mui/material";
+import { Box, Card, CardContent, Link, Stack, type Theme } from "@mui/material";
 import { useState } from "react";
 import { byDate, cardsOf, type FinishedCard, type FinishedDensity, type FinishedLayout } from "../common/finishedData";
 import { CURRENT_PLAINDATE } from "../common/date";
 import { DrilldownDialog } from "../common/DrilldownDialog";
-import { Filmstrip } from "../common/Filmstrip";
 import { WALL_SX } from "../common/wallSx";
 import { SectionHeader } from "../common/SectionHeader";
 import { useSelectBox } from "../common/SelectBoxHook";
-import { CutButton, SegmentedControl } from "../common/SelectionComponents";
+import { SegmentedControl } from "../common/SelectionComponents";
 import type { MediaBand } from "../common/Card";
 import type { OmniItem } from "../common/medium";
-import { all, stated } from "../common/population";
+import { stated } from "../common/population";
 import { segments } from "../common/segments";
-import { focusRingSx, MUTED_FIGURE_SX } from "../common/typography";
-import { useScheme } from "../common/useScheme";
+import { focusRingSx } from "../common/typography";
 import { format } from "../utils/mathUtils";
+import { useScheme } from "../common/useScheme";
 import OmniCardMediaImage from "../app/CardMediaImage";
-import { MIXED_CARD_SIZING } from "../app/cardData";
+import { MIXED_CARD_SIZING, omniLabels } from "../app/cardData";
 import { MEDIUM_LABEL_HEIGHT } from "../app/MediumLabel";
 import { MediumDot } from "../app/MediaCounts";
 import { mediumBand } from "../app/mediumBand";
@@ -31,12 +30,9 @@ import {
   SHELVINGS,
   type FranchiseShelf,
 } from "./franchiseData";
-import { omniLabels } from "./cardData";
 import "../utils/arrayUtils";
 import { CARD_LIST } from "../common/cardStep";
-
-/** How many pictures stand on a shelf before its cut, the gallery's own figure. */
-const PICTURES_SHOWN = 20;
+import { MixedShelfPicture, MixedShelfRow, PICTURES_SHOWN } from "./MixedShelf";
 
 /** A shelf scrolled sideways, or every shelf's pictures wrapped down the page: the tabs' own two. */
 const LAYOUTS = segments<FinishedLayout>(["Shelves", "Wall"]);
@@ -229,10 +225,6 @@ const FranchiseLibrary = ({ items }: { items: OmniItem[] }) => {
   );
 };
 
-/**
- * One shelf: its name and what it holds, then its first twenty pictures scrolled sideways and the
- * worded cut to the rest.
- */
 const Shelf = ({
   shelf,
   cards,
@@ -252,75 +244,51 @@ const Shelf = ({
 }) => {
   const scheme = useScheme();
   const lead = shelf.items[0];
-  const pictures = cards.slice(0, PICTURES_SHOWN).map((card) => (
-    <Picture
-      key={card.item.key}
-      card={card}
-      band={band}
-      height={height}
-      sharedPosters={sharedPosters}
-    />
-  ));
-
   return (
-    <Stack spacing={0.5}>
-      <Stack
-        direction="row"
-        spacing={1}
-        sx={{ alignItems: "center" }}
-      >
-        {shelf.medium && (
+    <MixedShelfRow
+      lead={
+        shelf.medium && (
           <MediumDot
             medium={shelf.medium}
             scheme={scheme}
           />
-        )}
-        {shelf.isSeries && lead ? (
-          <Typography
-            variant="subtitle2"
-            sx={{ minWidth: 0 }}
-          >
-            <Link
-              component="button"
-              type="button"
-              color="inherit"
-              underline="always"
-              onClick={() => onOpenSeries(lead)}
-              sx={seriesHeadingLinkSx}
-            >
-              {shelf.name}
-            </Link>
-          </Typography>
-        ) : (
-          <Typography
-            variant="subtitle2"
-            noWrap
+        )
+      }
+      title={
+        shelf.isSeries && lead ? (
+          <Link
+            component="button"
+            type="button"
+            color="inherit"
+            underline="always"
+            onClick={() => onOpenSeries(lead)}
+            sx={seriesHeadingLinkSx}
           >
             {shelf.name}
-          </Typography>
-        )}
-        <Typography
-          variant="body2"
-          sx={{ ...MUTED_FIGURE_SX, flexGrow: 1 }}
-        >
-          {shelfFacts(shelf)}
-        </Typography>
-        {cards.length > PICTURES_SHOWN && (
-          <CutButton
-            label={all(shelf.items.length)}
-            onClick={onOpen}
-          />
-        )}
-      </Stack>
-      <Filmstrip height={height + MEDIUM_LABEL_HEIGHT}>{pictures}</Filmstrip>
-    </Stack>
+          </Link>
+        ) : (
+          shelf.name
+        )
+      }
+      meta={shelfFacts(shelf)}
+      rowHeight={height + MEDIUM_LABEL_HEIGHT}
+      totalCount={shelf.items.length}
+      cardCount={cards.length}
+      onOpen={onOpen}
+    >
+      {cards.slice(0, PICTURES_SHOWN).map((card) => (
+        <Picture
+          key={card.item.key}
+          card={card}
+          band={band}
+          height={height}
+          sharedPosters={sharedPosters}
+        />
+      ))}
+    </MixedShelfRow>
   );
 };
 
-/**
- * One card at the row's height and its own width, its medium named as the gallery's are. A card
- * folding several entries with the same poster carries a count badge and opens their drilldown.
- */
 const Picture = ({
   card,
   band,
@@ -340,13 +308,11 @@ const Picture = ({
       : undefined;
 
   return (
-    <OmniCardMediaImage
+    <MixedShelfPicture
       item={card.item}
+      band={band}
+      rowHeight={height + band.height}
       initialScope={grouped ? "series" : undefined}
-      lazy
-      mediaBand={{ node: band.render(card.item), height: band.height }}
-      rowSize={{ height: height + band.height, footerHeight: 0 }}
-      sx={{ width: "auto" }}
       chip={grouped ? { label: format(card.members.length), icon: <Collections /> } : seasonBadge}
       openLabel={grouped ? `Open ${card.item.name}, ${stated(card.members.length, "entries")}` : undefined}
     />

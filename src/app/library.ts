@@ -3,8 +3,13 @@ import type { OmniItem } from "../common/medium";
 import { MEDIA as MEDIA_ORDER, type Medium } from "../utils/types";
 import { eachMedium } from "./media";
 import type { LibraryRecord } from "./records";
-import type { Measure } from "./types";
 import "../utils/arrayUtils";
+
+/**
+ * The cross-media measure. An hour is an hour across all four media, and an item is a game, a
+ * season, a film or a book — the unit each medium is actually logged in.
+ */
+export type Measure = "Hours" | "Items";
 
 /**
  * The four libraries as the domains model them, before anything is flattened.

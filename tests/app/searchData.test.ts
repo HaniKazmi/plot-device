@@ -190,6 +190,23 @@ describe("the palette before anything is typed", () => {
   it("offers the franchises met lately, a franchise of one work among them", () => {
     expect(recentFranchises(trek(), TODAY, 5)).toEqual(["Revelation Space", "Star Trek"]);
   });
+
+  it("skips blank franchises and breaks recency ties by work count", () => {
+    const items = toOmniItems(
+      library({
+        game: [
+          videoGame({ name: "Blank", franchise: "", endDate: undefined }),
+          videoGame({ name: "Solo", franchise: "Solo", endDate: undefined }),
+        ],
+        movie: [
+          movie({ name: "Pair 1", franchise: "Pair", startDate: TODAY }),
+          movie({ name: "Pair 2", franchise: "Pair", startDate: YearMonthDay.get(2020, 1, 1) }),
+        ],
+      }),
+    );
+
+    expect(recentFranchises(items, TODAY, 5)).toEqual(["Pair", "Solo"]);
+  });
 });
 
 describe("findAttribute", () => {

@@ -2,7 +2,9 @@ import { formatDateRange, YearMonthDay } from "../common/date";
 import {
   buildDomainFallbackHierarchy,
   buildSeriesDescriptor,
+  seriesDateRange,
   seriesIdentifier,
+  sharedFranchiseRow,
   type CardEntryDescriptor,
   type CardFallbackHierarchy,
   type CardSeriesDescriptor,
@@ -161,15 +163,10 @@ export const showSeriesStats = (seasons: readonly Season[], scheme: Scheme): Car
 export const showSeriesRows = (seasons: readonly Season[], scheme: Scheme): LedgerRow[] => {
   const ordered = seasons.toSorted((a, b) => byDate(a.startDate, b.startDate) || a.s - b.s);
   const latest = ordered[ordered.length - 1];
-  const firstStart = ordered[0].startDate;
-  const anyOpen = ordered.some((s) => !s.endDate);
-  const lastEnd = anyOpen
-    ? undefined
-    : ordered.reduce<YearMonthDay>((max, s) => (s.endDate && s.endDate > max ? s.endDate : max), firstStart);
   const networks = [...new Set(ordered.map((s) => s.network).filter(Boolean))];
 
   const rows: LedgerRow[] = [
-    { label: "Watched", value: formatDateRange(firstStart, lastEnd) },
+    { label: "Watched", value: seriesDateRange(ordered) },
     {
       label: "Genre",
       ...ledgerParts([{ text: latest.genre, category: "genre" }, ...latest.otherGenres.map((text) => ({ text }))]),
@@ -189,13 +186,8 @@ export const showSeriesRows = (seasons: readonly Season[], scheme: Scheme): Ledg
 
   if (latest.episodeLength) rows.push({ label: "Episode", value: `${latest.episodeLength} min` });
 
-  if (latest.franchise && ordered.every((s) => s.franchise === latest.franchise)) {
-    rows.push({
-      label: "Franchise",
-      ...linked(FRANCHISE_KEY, latest.franchise),
-      swatch: franchiseToColour(latest, scheme) || undefined,
-    });
-  }
+  const franchiseRow = sharedFranchiseRow(ordered, scheme);
+  if (franchiseRow) rows.push(franchiseRow);
 
   return rows;
 };

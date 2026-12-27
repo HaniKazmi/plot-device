@@ -1,8 +1,8 @@
 import { credits, spanUntil, type MediumModule, type OmniItem } from "../common/medium";
+import { GamesTab } from "../tabs";
 import { gameDataConfig } from "./converter";
-import { guestFilter, gameFilters } from "./filters";
+import { gameFilters, guestFilter, pageState } from "./filters";
 import { earliestYear as earliestYearOf } from "../common/statsData";
-import { pageState } from "./filterUtils";
 import { gameEntry, gameKey, type Measure, type VideoGame } from "./types";
 
 /**
@@ -35,7 +35,8 @@ const gameItems = (games: VideoGame[]): OmniItem[] =>
 
 export const gameModule: MediumModule<VideoGame, Measure> = {
   medium: "game",
-  tabId: "games",
+  tab: GamesTab,
+  shape: "banner",
   noun: "games",
   data: gameDataConfig,
   guestFilter,

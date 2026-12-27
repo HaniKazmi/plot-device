@@ -15,7 +15,7 @@ import {
 import { Key, MoreVert, Refresh, Search } from "@mui/icons-material";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import Tabs, { atTabRoot, spreadsheetFor, useChromeTab } from "./tabs";
+import Tabs, { atTabRoot, jumpToTab, spreadsheetFor, useChromeTab } from "./tabs";
 import useLongPress from "./utils/useLongPress";
 import { useGoogleAuth } from "./contexts/GoogleAuthContext";
 import { useAuthState } from "./app/authState";
@@ -216,9 +216,7 @@ const NavBar = ({ guestMode, setGuestMode }: { guestMode: boolean; setGuestMode:
           dot: authState === "stale",
         };
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  // A tab with no `darkBar` (none currently exist) keeps the plain dark bar `Google.tsx` falls
-  // back to, so nothing here draws a rule or an ink colour with nothing to derive them from.
-  const darkBar = currTab.darkBar;
+  const { darkBar } = currTab;
 
   const spreadsheet = spreadsheetFor(currTab);
   const closeMenu = () => setMenuAnchor(null);
@@ -245,7 +243,7 @@ const NavBar = ({ guestMode, setGuestMode }: { guestMode: boolean; setGuestMode:
         // system's own light/dark switch, which this app repaints live (`useScheme.ts`).
         // `applyStyles` rather than `theme.palette.mode`, which reads the light scheme's literal
         // under `cssVariables: true` regardless of which paper is on screen (AGENTS.md).
-        ...(darkBar && theme.applyStyles("dark", { boxShadow: `inset 0 -3px 0 0 ${darkBar.rule}` })),
+        ...theme.applyStyles("dark", { boxShadow: `inset 0 -3px 0 0 ${darkBar.rule}` }),
       })}
     >
       {/* The bar reaches the edges of the screen, so its own gutters carry the device's insets. */}
@@ -277,7 +275,7 @@ const NavBar = ({ guestMode, setGuestMode }: { guestMode: boolean; setGuestMode:
             // The inherited colour is the bar's own dark text (`Google.tsx`'s
             // `AppBar.darkColor`); the wordmark takes the tab's own ink instead, the same
             // treatment the active tab label gets below.
-            ...(darkBar && theme.applyStyles("dark", { color: darkBar.ink })),
+            ...theme.applyStyles("dark", { color: darkBar.ink }),
           })}
         >
           Plot Device
@@ -299,7 +297,7 @@ const NavBar = ({ guestMode, setGuestMode }: { guestMode: boolean; setGuestMode:
             indicatorColor="secondary"
             value={currTab.id}
             onChange={(_, value: string) => {
-              navigate(value);
+              jumpToTab(navigate, value, false);
             }}
             sx={{ display: { xs: "none", sm: "flex" } }}
           >
@@ -319,11 +317,11 @@ const NavBar = ({ guestMode, setGuestMode }: { guestMode: boolean; setGuestMode:
                   value={tab.id}
                   // The strip answers a press only on a tab not already selected, and a page
                   // standing under a tab selects that tab: its press goes back to the tab's own page.
-                  onClick={isCurrent && !root ? () => navigate(`/${tab.id}`) : undefined}
+                  onClick={isCurrent && !root ? () => jumpToTab(navigate, tab.id, false) : undefined}
                   // Only the selected label needs its own ink: `textColor="inherit"` already
                   // renders the rest at reduced opacity, which is dimming enough to tell them
                   // from the one that is current.
-                  sx={isCurrent && darkBar ? (theme) => theme.applyStyles("dark", { color: darkBar.ink }) : undefined}
+                  sx={isCurrent ? (theme) => theme.applyStyles("dark", { color: darkBar.ink }) : undefined}
                 />
               );
             })}

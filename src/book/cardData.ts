@@ -1,8 +1,11 @@
 import type { CardStat, LedgerRow, PanelSubtitlePart } from "../common/Card";
 import {
+  avgScoreStat,
   buildDomainFallbackHierarchy,
   buildSeriesDescriptor,
+  seriesDateRange,
   seriesIdentifier,
+  sharedFranchiseRow,
   type CardEntryDescriptor,
   type CardFallbackHierarchy,
   type CardSeriesDescriptor,
@@ -148,22 +151,12 @@ export const bookEntryDescriptor = (book: Book, today: YearMonthDay, epoch: Year
 });
 
 export const bookSeriesStats = (books: readonly Book[], scheme: Scheme): CardStat[] => {
-  const scored = books.filter((b): b is Book & { score: number } => b.score !== undefined);
-  const avgScore =
-    scored.length > 0 ? Math.round((scored.map((b) => b.score).sum() / scored.length) * 10) / 10 : undefined;
+  const avg = avgScoreStat(books, scheme);
   const pages = books.map((b) => b.pages).sum();
   const hours = roundHours(books.map((b) => b.hours).sum());
 
   return [
-    ...(avgScore !== undefined
-      ? [
-          {
-            label: "Avg Score",
-            value: `${avgScore}/10`,
-            colour: scoreBandToColour(scoreBand(Math.round(avgScore)), scheme),
-          },
-        ]
-      : []),
+    ...(avg ? [avg] : []),
     { label: books.length === 1 ? "Book" : "Books", value: books.length },
     { label: "Pages", value: pages },
     ...(hours ? [{ label: "Hours", value: hours }] : []),
@@ -173,16 +166,11 @@ export const bookSeriesStats = (books: readonly Book[], scheme: Scheme): CardSta
 export const bookSeriesRows = (books: readonly Book[], scheme: Scheme): LedgerRow[] => {
   const ordered = books.toSorted((a, b) => byDate(a.startDate, b.startDate));
   const latest = ordered[ordered.length - 1];
-  const firstStart = ordered[0].startDate;
-  const anyOpen = ordered.some((b) => !b.endDate);
-  const lastEnd = anyOpen
-    ? undefined
-    : ordered.reduce<YearMonthDay>((max, b) => (b.endDate && b.endDate > max ? b.endDate : max), firstStart);
   const authors = [...new Set(ordered.map((b) => b.author).filter(Boolean))];
   const formats = [...new Set(ordered.map((b) => b.format).filter(Boolean))];
 
   const rows: LedgerRow[] = [
-    { label: "Read", value: formatDateRange(firstStart, lastEnd) },
+    { label: "Read", value: seriesDateRange(ordered) },
     { label: "By", ...ledgerParts(authors.map((text) => ({ text, category: "author" }))) },
     {
       label: "Genre",
@@ -195,13 +183,8 @@ export const bookSeriesRows = (books: readonly Book[], scheme: Scheme): LedgerRo
       swatch: formats.length === 1 ? formatToColour(latest.format, scheme) : undefined,
     },
   ];
-  if (latest.franchise && ordered.every((b) => b.franchise === latest.franchise)) {
-    rows.push({
-      label: "Franchise",
-      ...linked(FRANCHISE_KEY, latest.franchise),
-      swatch: franchiseToColour(latest, scheme) || undefined,
-    });
-  }
+  const franchiseRow = sharedFranchiseRow(ordered, scheme);
+  if (franchiseRow) rows.push(franchiseRow);
   return rows;
 };
 

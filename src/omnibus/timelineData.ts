@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
+import { seriesIdentifier } from "../common/cardHierarchy";
 import type { YearMonthDay } from "../common/date";
 import { groupMarks, type PicturePress, type TimelineData } from "../common/timelineLayout";
 import type { Colour } from "../utils/types";
 import { omniTitle } from "./adapter";
 import type { OmniItem } from "../common/medium";
-import { moduleOf, omniWork } from "../app/media";
-import { mediumToShape } from "../app/types";
+import { mediumToShape, moduleOf, omniWork } from "../app/media";
 
 /** How one mark of the union is drawn: its colour, its hover card and its picture. */
 interface MarkDrawing {
@@ -62,7 +62,7 @@ export const omniFranchiseTimeline = (items: OmniItem[], today: YearMonthDay, dr
  * show. Keyed by medium as well as name, since a series never joins across media however it is
  * called. A standalone answers `""`, which `groupMarks` leaves a mark of its own.
  */
-export const lineOf = (item: OmniItem): string => (item.series ? `${item.medium}:${item.series}` : "");
+export const lineOf = (item: OmniItem): string => (item.series ? seriesIdentifier(item.medium, item.series) : "");
 
 /** Every series of a set of items as one span, and every standalone work as its own mark. */
 export const omniSeriesTimeline = (items: OmniItem[], today: YearMonthDay, drawing: MarkDrawing): TimelineData[] =>

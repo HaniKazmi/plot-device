@@ -5,7 +5,7 @@ import { SectionRail, type RailSection } from "../common/SectionRail";
 import { MeasureControl, ScopeControl } from "../common/SelectionComponents";
 import { useScheme } from "../common/useScheme";
 import { barColour, useTabChips } from "../tabs";
-import { usePage } from "./page";
+import { usePage } from "./pageState";
 
 /**
  * The section rail with the page's own controls already in it.

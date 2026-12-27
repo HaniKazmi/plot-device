@@ -1,8 +1,16 @@
-import { CardContent, Stack, Typography, useTheme } from "@mui/material";
+import { Box, CardContent, Stack, Typography } from "@mui/material";
 import { DonutLarge } from "@mui/icons-material";
-import { Fragment, useLayoutEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import type {} from "@mui/material/themeCssVarsAugmentation";
-import { Chart, highchartsColors, SunburstSeries } from "../highcharts";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
+import { CHART_COLORS } from "./chartColours";
 import { ProportionalBar } from "./ProportionalBar";
 import { NothingToPlot } from "./NothingMatches";
 import { FoldedChart } from "./FoldedChart";
@@ -32,31 +40,8 @@ const CHART_HEIGHT = {
 /** How many wedges the folded preview names before the rest become one bucket. */
 const PREVIEW_WEDGES = 5;
 
-/**
- * The tooltip's line, Highcharts' own `<b>{point.name}</b>: {point.value}` with the value printed
- * through the caller's `displayValue`. At module scope because Highcharts binds the point to
- * `this`, which opts a component out of the React Compiler.
- */
-const wedgeFormatter = (displayValue: (value: number) => number) =>
-  function (this: { name: string; value?: number }) {
-    return `<b>${this.name}</b>: ${format(displayValue(this.value ?? 0))}<br/>`;
-  };
-
-/**
- * Fades the outermost ring so leaf items read as detail rather than structure.
- * Lives outside the component because the React Compiler cannot compile a function
- * containing `this`, and Highcharts binds the chart to `this` on its render event.
- */
-const dimLeafRing = (leafLevel: number) =>
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  function (this: any) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    this.series[0].points.forEach((point: any) => {
-      if (point.node.level === leafLevel && point.graphic) {
-        point.graphic.css({ opacity: 0.5 });
-      }
-    });
-  };
+const loadSunburstPlot = () => import("./SunburstPlot");
+const LazySunburstPlot = lazy(loadSunburstPlot);
 
 const Sunburst = <T, K extends string>({
   title,
@@ -94,8 +79,8 @@ const Sunburst = <T, K extends string>({
     displayValue?: (value: number) => number;
   };
 }) => {
-  const theme = useTheme();
   const stacked = useStackedCharts();
+  const height = stacked ? CHART_HEIGHT.stacked : CHART_HEIGHT.beside;
   const groupsKey = groups.join();
   /**
    * The reader's drill, held with the grouping it was made under. A drill names a path through one
@@ -161,55 +146,23 @@ const Sunburst = <T, K extends string>({
         return { summary: ringSummary(ring, displayValue), preview: <RingBar ring={ring} /> };
       }}
     >
-      <CardContent>
-        <Chart
-          key={chartKey}
-          containerProps={{ style: { height: stacked ? CHART_HEIGHT.stacked : CHART_HEIGHT.beside } }}
-          options={{
-            chart: {
-              backgroundColor: "transparent",
-              style: {
-                color: theme.vars.palette.text.primary,
-              },
-              events: {
-                // Asked for from the top, the ring is the reading rather than detail under it.
-                render: leaves === "always" ? undefined : dimLeafRing(leafLevel),
-              },
-            },
-          }}
-        >
-          <SunburstSeries
-            data={generatedData}
-            options={{
-              allowTraversingTree: true,
-              rootId: root.id,
-              name: "All",
-              tooltip: { pointFormatter: wedgeFormatter(displayValue) },
-              events: {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                setRootNode: (event: any) => {
-                  setDrill({ groups: groupsKey, id: event.newRootId });
-                },
-              },
-              levels: [
-                {
-                  level: 1,
-                  colorByPoint: true,
-                },
-                {
-                  level: leafLevel,
-                  dataLabels: {
-                    enabled: !hide,
-                  },
-                  levelSize: {
-                    value: hide ? 0 : 1,
-                  },
-                },
-              ],
-            }}
-          />
-        </Chart>
-      </CardContent>
+      {() => (
+        <CardContent>
+          <Suspense fallback={<Box style={{ height }} />}>
+            <LazySunburstPlot
+              chartKey={chartKey}
+              height={height}
+              generatedData={generatedData}
+              rootId={root.id}
+              leafLevel={leafLevel}
+              hide={hide}
+              leaves={leaves}
+              displayValue={displayValue}
+              onDrill={(newRootId) => setDrill({ groups: groupsKey, id: newRootId })}
+            />
+          </Suspense>
+        </CardContent>
+      )}
     </FoldedChart>
   );
 };
@@ -251,7 +204,7 @@ const RingBar = ({ ring }: { ring: SunburstEntry[] }) => {
         colour:
           wedge.name === "Other"
             ? neutralFill(scheme)
-            : (colours.get(wedge.name) ?? highchartsColors[index % highchartsColors.length]),
+            : (colours.get(wedge.name) ?? CHART_COLORS[index % CHART_COLORS.length]),
       }))}
     />
   );

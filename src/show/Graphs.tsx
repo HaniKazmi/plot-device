@@ -3,7 +3,7 @@ import Finished from "../common/Finished";
 import Barchart from "./Barchart";
 import Sunburst from "./Sunburst";
 import Stats from "./Stats";
-import { ChartPair, Section } from "../common/SectionRail";
+import { ChartPair, Section } from "../common/PageLayout";
 import { PageRail } from "../app/PageRail";
 import { SHOW_SECTIONS, showSections } from "./sections";
 import { currentlyWatching, heroSeason } from "./statsData";
@@ -13,9 +13,9 @@ import { showModule } from "./module";
 import ShowCardMediaImage from "./CardMediaImage";
 import { seasonKey, SHOW_UNIT } from "./cardData";
 import { statusToColour, type Scheme } from "../utils/types";
-import type { FilterState } from "./filterUtils";
+import type { FilterState } from "./filters";
 import { buildShowSiblingIndex, FranchiseContext } from "./franchiseContext";
-import { memo, useDeferredValue } from "react";
+import { useDeferredValue } from "react";
 import { genreShelf, wallPopulation, type FinishedExtraSort } from "../common/finishedData";
 import { useScheme } from "../common/useScheme";
 
@@ -55,7 +55,7 @@ const SuspenseBlock = ({
   </FranchiseContext.Provider>
 );
 
-const Graphs = memo(({ data, upTo, filterState }: { data: Season[]; upTo: Season[]; filterState: FilterState }) => {
+const Graphs = ({ data, upTo, filterState }: { data: Season[]; upTo: Season[]; filterState: FilterState }) => {
   const scheme = useScheme();
 
   const deferredData = useDeferredValue(data, []);
@@ -126,8 +126,6 @@ const Graphs = memo(({ data, upTo, filterState }: { data: Season[]; upTo: Season
       </Section>
     </Stack>
   );
-});
-
-Graphs.displayName = "Graphs";
+};
 
 export default SuspenseBlock;

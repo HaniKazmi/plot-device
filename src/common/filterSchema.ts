@@ -1,11 +1,14 @@
-import { categoryOptions } from "./filterOptions";
 import type { InSeries } from "./series";
 import {
+  CERTIFICATES,
   STYLES,
   certificateBand,
+  certificateToColour,
+  franchiseToColour,
+  genreToColour,
   isCertificate,
   styleToColour,
-  franchiseToColour,
+  type Certificate,
   type Colour,
   type KeysMatching,
   type Predicate,
@@ -13,6 +16,15 @@ import {
 } from "../utils/types";
 import "../utils/arrayUtils";
 import "../utils/mapUtils";
+
+/**
+ * The distinct values a category takes across the data, for its multi-select.
+ *
+ * `toSorted` with no comparator sorts lexicographically, so an empty value sorts to the front
+ * and renders as a blank option — nothing filters those out.
+ */
+export const categoryOptions = <T>(data: readonly T[], value: (item: T) => string) =>
+  [...new Set(data.map(value))].toSorted();
 
 /**
  * A tab's own field holding a boolean, which is the only kind a toggle can name, and one holding a
@@ -219,6 +231,14 @@ export const seriesCategory = <T extends InSeries, S>(key: CategoryKey<S>, label
   searchable: true,
 });
 
+/** The genre select, shared across every tab using the one genre colour ramp. */
+export const genreCategory = <T extends { genre: string }, S>(key: SharedKey<S, "genre">): FilterCategory<T, S> => ({
+  key,
+  label: "genre",
+  valueOf: (item) => item.genre,
+  colourFor: genreToColour,
+});
+
 /**
  * The style select, which Games, Shows and Movies all record, colour and group charts by.
  *
@@ -240,21 +260,19 @@ export const styleCategory = <T, S>(
   colourFor: styleToColour,
 });
 
+const defaultCertificateColour = (value: string, scheme: Scheme): Colour =>
+  certificateToColour(value as Certificate, scheme);
+
 /**
  * The certificate select, which every tab offers on the same terms, all four sheets recording one.
- *
- * `values` is the vocabulary that tab writes, in the order the boards print it, because
- * `categoryOptions` sorts lexicographically and a ramp a string sort runs "12, 15, 18, 3, 7". It is
- * the caller's rather than derived here: a medium tab offers the numbers its own sheet holds, and
- * the composing tab the bands, those being the only notation a page over four boards can group by.
- * Filtered to what the rows actually carry, so a board's unused number is not a chip that narrows
- * to nothing.
+ * Defaults to the raw `CERTIFICATES` vocabulary and `certificateToColour`; Omnibus overrides both
+ * with `CERTIFICATE_BANDS` / `certificateBandToColour`.
  */
 export const certificateCategory = <T, S>(
   key: SharedKey<S, "certificate">,
   certificateOf: (item: T) => string,
-  values: readonly string[],
-  colourFor: (value: string, scheme: Scheme) => Colour,
+  values: readonly string[] = CERTIFICATES,
+  colourFor: (value: string, scheme: Scheme) => Colour = defaultCertificateColour,
 ): FilterCategory<T, S> => ({
   key,
   label: "certificate",
@@ -413,8 +431,15 @@ export const namedSelection = (chosen: readonly string[], runs: readonly Categor
  * Returns a list so a caller spreads it, which is what lets an inactive control contribute
  * nothing at all instead of a predicate that is always true.
  */
-export const selectedPredicates = <T>(selected: readonly string[], valueOf: (item: T) => string): Predicate<T>[] =>
-  selected.length > 0 ? [(item) => selected.includes(valueOf(item))] : [];
+export const selectedPredicates = <T>(selected: readonly string[], valueOf: (item: T) => string): Predicate<T>[] => {
+  if (selected.length === 0) return [];
+  if (selected.length === 1) {
+    const only = selected[0];
+    return [(item) => valueOf(item) === only];
+  }
+  const set = new Set(selected);
+  return [(item) => set.has(valueOf(item))];
+};
 
 /**
  * The predicates a schema and a state compose to: each toggle's rule while that toggle is off, and

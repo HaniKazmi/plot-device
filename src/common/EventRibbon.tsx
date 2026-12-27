@@ -11,7 +11,7 @@ import {
 } from "./TimelineBand";
 import { measureLabel } from "./labelWidth";
 import { placeBandLabels } from "./timelineLayout";
-import { useElementWidth } from "./useElementWidth";
+import { useElementWidth } from "./useElementReading";
 import { useCoarsePointer } from "./useCoarsePointer";
 import type { TimelineTick } from "./timelineLayout";
 import { MUTED_FIGURE_SX, focusRingSx } from "./typography";

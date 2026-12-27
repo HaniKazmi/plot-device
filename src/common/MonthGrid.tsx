@@ -1,7 +1,7 @@
 import { Box, ButtonBase, CardContent, Typography } from "@mui/material";
 import { monthStringsArray, shortYear, type YearNumber } from "./date";
 import { MUTED_FIGURE_SX, focusRingSx } from "./typography";
-import { useElementWidth } from "./useElementWidth";
+import { useElementWidth } from "./useElementReading";
 import { useCoarsePointer } from "./useCoarsePointer";
 import { useYearCut, YEARS_SHOWN } from "./useYearCut";
 import { PictureHover } from "./PictureHover";

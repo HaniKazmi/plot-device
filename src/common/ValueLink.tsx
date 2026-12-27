@@ -1,6 +1,6 @@
 import { Link } from "@mui/material";
 import { useContext, type MouseEvent, type ReactNode } from "react";
-import { CardFranchiseSelectContext, CardSeriesSelectContext } from "./cardHierarchy";
+import { CardDialogNavContext, CardSeriesSelectContext } from "./cardHierarchy";
 import { FRANCHISE_KEY } from "./filterSchema";
 import { FranchisePageContext } from "./franchiseUnion";
 import { SERIES_KEY } from "./series";
@@ -29,7 +29,7 @@ const LINK_PROPS = { color: "inherit", underline: "always" } as const;
  * place, rendering plain words when already at its top scope, and opening the card layer otherwise.
  */
 export const FranchiseLink = ({ franchise, children }: { franchise: string; children?: ReactNode }) => {
-  const inCard = useContext(CardFranchiseSelectContext);
+  const inCard = useContext(CardDialogNavContext)?.franchise;
   const pages = useContext(FranchisePageContext);
   const words = children ?? franchise;
   const status = franchise ? (inCard?.status(franchise) ?? "outside") : "current";
@@ -61,15 +61,7 @@ export const FranchiseLink = ({ franchise, children }: { franchise: string; chil
  * it is typed. A button rather than an address, since what it opens is a layer over the page and
  * not a place.
  */
-export const AttributeLink = ({
-  category,
-  value,
-  children,
-}: {
-  category: string;
-  value: string;
-  children?: ReactNode;
-}) => (
+const AttributeLink = ({ category, value, children }: { category: string; value: string; children?: ReactNode }) => (
   <Link
     component="button"
     type="button"
