@@ -114,26 +114,6 @@ const BAR_SX = {
 } as const;
 
 /**
- * The bar answers to its label as well as to itself, so the two never disagree about whether the
- * pointer is on this item — a centred label covers its own bar, and an outside one does not.
- *
- * Safe to hang off the group only because the label's `foreignObject` is `pointer-events: none`;
- * it spans the entire gap to the neighbouring items, and would otherwise light this bar up from
- * hundreds of pixels away.
- *
- * The step is deliberately instant. A CSS transition here is created but its clock never
- * advances — the tooltip opening re-renders the row, which restarts the transition every frame,
- * so the bar stays pinned at its start value and never appears to move at all. Measured on both
- * `transform` and `filter`; adding one back reintroduces a hover that silently does nothing.
- */
-const ROW_SX = {
-  // Behind `hover: hover` because a tap on a touch screen leaves the last bar touched stuck at
-  // its hovered size until the next tap lands somewhere else, which reads as a selection the
-  // chart never made.
-  "@media (hover: hover)": { "&:hover rect": { transform: "scaleY(1.15)" } },
-} as const;
-
-/**
  * Everything about a label that is the same for every label.
  *
  * What varies with the item — its padding, its offset, its width, its colour and the gradient a
@@ -164,6 +144,24 @@ const LABEL_SX = {
   // window's own left edge and stays there as the chart is scrolled. A margin is read the same way
   // everywhere.
   lineHeight: `${BAR_HEIGHT}px`,
+} as const;
+
+/**
+ * Static styles for every timeline bar, row hover and label, applied once at the `<svg>` container
+ * so rendering hundreds or thousands of bars mounts plain native `<g>`/`<rect>`/`<div>` nodes
+ * rather than three MUI/Emotion `<Box>` instances per bar.
+ *
+ * The bar answers to its label as well as to itself, so the two never disagree about whether the
+ * pointer is on this item — a centred label covers its own bar, and an outside one does not.
+ * Safe to hang off the group only because the label's `foreignObject` is `pointer-events: none`.
+ */
+const TIMELINE_SVG_SX = {
+  "& .pd-tl-bar": BAR_SX,
+  "& .pd-tl-label": LABEL_SX,
+  // Behind `hover: hover` because a tap on a touch screen leaves the last bar touched stuck at
+  // its hovered size until the next tap lands somewhere else, which reads as a selection the
+  // chart never made.
+  "@media (hover: hover)": { "& .pd-tl-row:hover rect": { transform: "scaleY(1.15)" } },
 } as const;
 
 // ============================================================================
@@ -699,10 +697,12 @@ const TimelineGrid = ({
 
   return (
     <>
-      <svg
+      <Box
+        component="svg"
         ref={gridRef}
         height={totalHeight}
         width="100%"
+        sx={TIMELINE_SVG_SX}
         onMouseOver={coarse ? undefined : handleMouseOver}
         onMouseLeave={coarse ? undefined : handleMouseLeave}
         onClick={handleClick}
@@ -722,7 +722,7 @@ const TimelineGrid = ({
             theme={theme}
           />
         ))}
-      </svg>
+      </Box>
       <HoverCardOverlay
         coarse={coarse}
         anchorEl={coarse || !hoveredEvent ? null : (hovered?.anchor ?? null)}
@@ -807,25 +807,23 @@ const TimelineText = ({
   };
 
   return (
-    <Box
-      component="g"
+    <g
+      className="pd-tl-row"
       style={{ transform: `translate(${x}, ${y})` }}
-      sx={ROW_SX}
     >
       {/* The bar carries the card as well as the label does. The label is the only thing hittable
           on a row where it sits in the gap beside its bar, which is most of them — and a finger
           aimed at an item aims at the bar, not at the words next to it. Both carry
           `data-mark-index` so the single delegated overlay on the chart SVG anchors directly on
           whichever half the pointer or finger hit. */}
-      <Box
-        component="rect"
+      <rect
+        className="pd-tl-bar"
         data-mark-index={index}
         width={width}
         height={BAR_HEIGHT}
         fill={event.colour}
         rx={BAR_RADIUS}
         style={{ width: `max(${width}, ${MIN_BAR_WIDTH}px)` }}
-        sx={BAR_SX}
       />
       {/* The label spans the whole gap around its bar, so left to itself it would swallow the
           pointer across most of the chart — including over the bar it sits on. The label re-enables
@@ -838,15 +836,15 @@ const TimelineText = ({
         overflow="hidden"
         pointerEvents="none"
       >
-        <Box
+        <div
+          className="pd-tl-label"
           data-mark-index={index}
-          sx={LABEL_SX}
           style={labelStyle}
         >
           {event.name}
-        </Box>
+        </div>
       </foreignObject>
-    </Box>
+    </g>
   );
 };
 

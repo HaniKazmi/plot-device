@@ -4,6 +4,7 @@ import {
   Fragment,
   lazy,
   Suspense,
+  useEffect,
   useLayoutEffect,
   useState,
   type Dispatch,
@@ -16,7 +17,7 @@ import { NothingToPlot } from "./NothingMatches";
 import { FoldedChart } from "./FoldedChart";
 import { SelectBox } from "./SelectionComponents";
 import { useScheme } from "./useScheme";
-import { useStackedCharts } from "./breakpoints";
+import { usePhone, useStackedCharts } from "./breakpoints";
 import { neutralFill, type Colour } from "../utils/types";
 import { keyLabel } from "../utils/stringUtils";
 import { format } from "../utils/mathUtils";
@@ -79,8 +80,14 @@ const Sunburst = <T, K extends string>({
     displayValue?: (value: number) => number;
   };
 }) => {
+  const phone = usePhone();
   const stacked = useStackedCharts();
   const height = stacked ? CHART_HEIGHT.stacked : CHART_HEIGHT.beside;
+  // On desktop the chart renders unfolded immediately after the deferred data pass, so begin
+  // loading the plot chunk on mount; on a phone the card starts folded and defers Highcharts.
+  useEffect(() => {
+    if (!phone) void loadSunburstPlot().catch(() => {});
+  }, [phone]);
   const groupsKey = groups.join();
   /**
    * The reader's drill, held with the grouping it was made under. A drill names a path through one

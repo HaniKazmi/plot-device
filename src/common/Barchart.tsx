@@ -1,11 +1,11 @@
 import { Box, CardContent, Stack } from "@mui/material";
 import { NothingToPlot } from "./NothingMatches";
-import { lazy, Suspense, type ReactNode, useState } from "react";
+import { lazy, Suspense, type ReactNode, useEffect, useState } from "react";
 import { BarChart } from "@mui/icons-material";
 import { SegmentedControl } from "./SelectionComponents";
 import { segments } from "./segments";
 import { FoldedChart, Sparkline } from "./FoldedChart";
-import { useStackedCharts } from "./breakpoints";
+import { usePhone, useStackedCharts } from "./breakpoints";
 import type { Year, YearMonth } from "./date";
 import type { Colour } from "../utils/types";
 import { format } from "../utils/mathUtils";
@@ -85,8 +85,14 @@ const Barchart = ({
   controls: ReactNode;
 }) => {
   const [view, setView] = useState<View>("Totals");
+  const phone = usePhone();
   const stacked = useStackedCharts();
   const full = stacked ? CHART_HEIGHT.stacked : CHART_HEIGHT.beside;
+  // Start fetching the Highcharts plot chunk on desktop mount so it arrives before the deferred
+  // data render; phones stay folded and skip downloading Highcharts until expanded.
+  useEffect(() => {
+    if (!phone) void loadBarchartPlot().catch(() => {});
+  }, [phone]);
 
   const cumulative = view === "Cumulative";
   const { results: raw, dates, groups } = groupDate(data(cumulative));
