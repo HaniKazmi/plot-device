@@ -31,6 +31,34 @@ const dimLeafRing = (leafLevel: number) =>
     });
   };
 
+/**
+ * Highcharts only populates its breadcrumb trail inside `setRootNode`, not when mounting directly
+ * at a non-empty `rootId` (which happens when crossing between the pruned top-level tree and the
+ * drilled leaf tree). Mirrors Highcharts' own `createList` call on chart load so breadcrumbs stay
+ * intact after a remount.
+ */
+const syncBreadcrumbs = (rootId: string) =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function (this: any) {
+    const series = this.series?.[0];
+    if (rootId && series?.nodeMap?.[rootId] && this.breadcrumbs && !this.breadcrumbs.level) {
+      this.breadcrumbs.updateProperties(series.createList({ target: series, newRootId: rootId }));
+    }
+  };
+
+/**
+ * When the leaf ring is omitted (`hide === true`), outermost visible wedges have no children in
+ * Highcharts' tree so `allowTraversingTree` does not fire `setRootNode` on click. This handler
+ * forwards clicks on that ring to `onDrill` so clicking a ring-3 wedge still drills into its leaves.
+ */
+const drillCollapsedLeaf = (leafLevel: number, onDrill: (id: string) => void) =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function (this: any) {
+    if (this.node?.level === leafLevel - 1 && this.id) {
+      onDrill(this.id);
+    }
+  };
+
 export interface SunburstPlotProps {
   chartKey: string;
   height: string;
@@ -71,6 +99,7 @@ const SunburstPlot = ({
             color: theme.vars.palette.text.primary,
           },
           events: {
+            load: rootId ? syncBreadcrumbs(rootId) : undefined,
             // Asked for from the top, the ring is the reading rather than detail under it.
             // Skip walking points while the leaf ring is collapsed (`hide`) to zero radius.
             render: leaves === "always" || hide ? undefined : dimLeafRing(leafLevel),
@@ -96,6 +125,7 @@ const SunburstPlot = ({
             },
           },
           tooltip: { pointFormatter: wedgeFormatter(displayValue) },
+          point: hide ? { events: { click: drillCollapsedLeaf(leafLevel, onDrill) } } : undefined,
           events: {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             setRootNode: (event: any) => {

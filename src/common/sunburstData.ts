@@ -98,3 +98,28 @@ export const generateSunburstData = <T, K extends string>(
  */
 export const firstRing = (data: SunburstEntry[]): SunburstEntry[] =>
   data.filter((entry) => entry.parent === "").sort((a, b) => b.value - a.value);
+
+/**
+ * Drops every node at or deeper than `leafLevel` (1-indexed from the root ring), used while the
+ * outermost leaf ring is collapsed to zero radius so Highcharts does not allocate hundreds of
+ * invisible SVG paths and point trackers on initial paint.
+ *
+ * Depth is walked through `parent` references rather than counted from `-` delimiters because a
+ * node's own name may contain hyphens.
+ */
+export const withoutLeafRing = (data: readonly SunburstEntry[], leafLevel: number): SunburstEntry[] => {
+  const parentOf = new Map<string, string>();
+  for (const entry of data) parentOf.set(entry.id, entry.parent);
+
+  const depthCache = new Map<string, number>();
+  const depthOf = (id: string): number => {
+    const cached = depthCache.get(id);
+    if (cached !== undefined) return cached;
+    const parent = parentOf.get(id);
+    const depth = !parent ? 1 : depthOf(parent) + 1;
+    depthCache.set(id, depth);
+    return depth;
+  };
+
+  return data.filter((entry) => depthOf(entry.id) < leafLevel);
+};

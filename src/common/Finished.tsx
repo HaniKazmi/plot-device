@@ -1,10 +1,10 @@
-import { Box, Card, CardContent, Dialog, Stack, Typography, type SxProps, type Theme } from "@mui/material";
+import { Box, CardContent, Dialog, Stack, Typography } from "@mui/material";
 import { usePhone } from "./breakpoints";
 import { CutButton, SegmentedControl } from "./SelectionComponents";
 import { segments } from "./segments";
 import Grid from "@mui/material/Grid";
 import { Collections, GridView } from "@mui/icons-material";
-import { useDeferredValue, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { type CardMediaImageProps, type TypedCardMediaImage } from "./Card";
 import { INLINE_SWATCH_SIZE, Swatch } from "./Swatch";
 import { ColourKey } from "./ColourKey";
@@ -123,7 +123,7 @@ const WallCard = <U extends FinishedItem>({
   /** The shelf's picture height; left off on the wall, where the grid cell sets the width. */
   height?: number;
   compact?: boolean;
-  cardSx?: SxProps<Theme>;
+  cardSx?: typeof WALL_CARD_SX;
   unit?: FinishedFold<U>;
   folded: boolean;
   MediaComponent: TypedCardMediaImage<U>;
@@ -135,34 +135,33 @@ const WallCard = <U extends FinishedItem>({
   const label = grouped && unit ? foldLabel(unit, card.item) : undefined;
   const countLabel = grouped && unit ? stated(card.members.length, unit.labels[0].toLowerCase()) : undefined;
   return (
-    <Card sx={{ ...cardSx, ...borderSx(colour?.(card.item)) }}>
-      <MediaComponent
-        item={displayItem}
-        initialScope={grouped ? unit?.scope : undefined}
-        landscape={shapeToArrangement(shape) === "stacked"}
-        lazy
-        sx={height === undefined ? tiledArtworkSx(shape) : pictureAtHeight(shape, height)}
-        chip={
-          grouped
-            ? captioned
-              ? undefined
-              : { label: format(card.members.length), icon: <Collections /> }
-            : folded
-              ? undefined
-              : chipOf?.(card.item)
-        }
-        caption={
-          captioned
-            ? {
-                title: label ?? card.item.name,
-                subtitle: countLabel,
-                compact,
-              }
-            : undefined
-        }
-        openLabel={grouped && label && countLabel ? `Open ${label}, ${countLabel}` : undefined}
-      />
-    </Card>
+    <MediaComponent
+      item={displayItem}
+      initialScope={grouped ? unit?.scope : undefined}
+      landscape={shapeToArrangement(shape) === "stacked"}
+      lazy
+      cardSx={{ ...cardSx, ...borderSx(colour?.(card.item)) }}
+      sx={height === undefined ? tiledArtworkSx(shape) : pictureAtHeight(shape, height)}
+      chip={
+        grouped
+          ? captioned
+            ? undefined
+            : { label: format(card.members.length), icon: <Collections /> }
+          : folded
+            ? undefined
+            : chipOf?.(card.item)
+      }
+      caption={
+        captioned
+          ? {
+              title: label ?? card.item.name,
+              subtitle: countLabel,
+              compact,
+            }
+          : undefined
+      }
+      openLabel={grouped && label && countLabel ? `Open ${label}, ${countLabel}` : undefined}
+    />
   );
 };
 
@@ -528,8 +527,30 @@ const Finished = <U extends FinishedItem>({
   // two walls to choose between.
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
+  // Defer mounting the hundreds-of-cards library body until the section comes within 800px of
+  // the viewport (and only after the deferred data pass has expanded Timeline and Charts above it
+  // to their real heights), so initial tab load does not block behind a 40,000–60,000px wall pass.
+  const hasSlowData = slowData.length > 0;
+  const [nearWall, setNearWall] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (nearWall || !hasSlowData) return;
+    const node = sectionRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearWall(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "800px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [nearWall, hasSlowData]);
 
   const renderContent = (isDialog: boolean, toggle: ReactNode) => {
+    const wallReady = isDialog || nearWall;
     // The wall, whether it is drawn whole or a bucket at a time: everything but which cards and
     // which element the marker measures is the same either way, and stating it twice is two lists
     // of ten props that can come apart.
@@ -602,6 +623,8 @@ const Finished = <U extends FinishedItem>({
         <CardContent>
           {cards.length === 0 && nothing ? (
             <NothingMatches />
+          ) : !wallReady ? (
+            <Box sx={{ minHeight: 400 }} />
           ) : layout === "Shelves" ? (
             <Stack spacing={2}>
               {runs.map((group, index) => {
@@ -667,7 +690,7 @@ const Finished = <U extends FinishedItem>({
           the pill everywhere else. Which one is the hook's answer, so they cannot both appear.
           Neither is mounted on a phone, where the wall carries its own headings instead. Nothing
           on an empty wall to mark a position in. */}
-        {!isDialog && !phone && layout === "Wall" && cards.length > 0 && (
+        {!isDialog && !phone && layout === "Wall" && wallReady && cards.length > 0 && (
           <WallScrollMarker
             section={sectionRef}
             grid={gridRef}
