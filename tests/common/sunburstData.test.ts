@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { firstRing, generateSunburstData, ringOptions, sunburstRoot } from "../../src/common/sunburstData";
+import {
+  firstRing,
+  generateSunburstData,
+  ringOptions,
+  sunburstRoot,
+  withoutLeafRing,
+} from "../../src/common/sunburstData";
 import type { Colour } from "../../src/utils/types";
 
 type Game = { name: string; company: string; platform: string; hours?: number };
@@ -230,5 +236,24 @@ describe("firstRing", () => {
 
   it("answers nothing for an empty hierarchy", () => {
     expect(firstRing([])).toEqual([]);
+  });
+});
+
+describe("withoutLeafRing", () => {
+  it("drops only nodes at the leaf level while keeping every ancestor ring in order", () => {
+    const entries = build([
+      game({ name: "Breath of the Wild", company: "Nintendo", platform: "Switch", hours: 50 }),
+      game({ name: "Spider-Man", company: "Sony", platform: "PS5", hours: 30 }),
+    ]);
+
+    const pruned = withoutLeafRing(entries, 3);
+    expect(pruned.map((e) => e.id)).toEqual(["-Nintendo", "-Nintendo-Switch", "-Sony", "-Sony-PS5"]);
+  });
+
+  it("handles names containing hyphens accurately via parent links", () => {
+    const entries = build([game({ name: "Half-Life 2", company: "Valve-Corp", platform: "PC-Steam", hours: 20 })]);
+
+    const pruned = withoutLeafRing(entries, 3);
+    expect(pruned.map((e) => e.id)).toEqual(["-Valve-Corp", "-Valve-Corp-PC-Steam"]);
   });
 });

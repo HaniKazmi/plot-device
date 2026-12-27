@@ -22,7 +22,14 @@ import { neutralFill, type Colour } from "../utils/types";
 import { keyLabel } from "../utils/stringUtils";
 import { format } from "../utils/mathUtils";
 import { topNWithOther } from "./statsData";
-import { firstRing, generateSunburstData, ringOptions, sunburstRoot, type SunburstEntry } from "./sunburstData";
+import {
+  firstRing,
+  generateSunburstData,
+  ringOptions,
+  sunburstRoot,
+  withoutLeafRing,
+  type SunburstEntry,
+} from "./sunburstData";
 
 /**
  * How tall the circle stands.
@@ -111,6 +118,10 @@ const Sunburst = <T, K extends string>({
    */
   const root = sunburstRoot(generatedData, drilledId);
   const hide = root.atTop && leaves !== "always";
+  // Omit collapsed zero-radius leaf nodes at the top level so Highcharts never allocates hundreds
+  // of invisible SVG paths on initial load; remount cleanly across the `hide` boundary so
+  // `chart.update` never index-matches pruned nodes against the full leaf tree.
+  const plottedData = hide ? withoutLeafRing(generatedData, leafLevel) : generatedData;
   /**
    * The chart is rebuilt rather than updated whenever the hierarchy it drew is not the one it is
    * handed. `chart.update` matches incoming nodes to the points the chart already holds by
@@ -119,7 +130,7 @@ const Sunburst = <T, K extends string>({
    * with gaps in it. A subset of the same ids (a filter) and the same ids at new values (the
    * measure toggle) both update faithfully, so those keep the animation from one state to the next.
    */
-  const chartKey = `${groupsKey}-${rebuilds}`;
+  const chartKey = `${groupsKey}-${rebuilds}-${hide ? "top" : "drilled"}`;
 
   /**
    * A drilled root that a filter has emptied out of the data is dropped, and the chart rebuilt
@@ -159,7 +170,7 @@ const Sunburst = <T, K extends string>({
             <LazySunburstPlot
               chartKey={chartKey}
               height={height}
-              generatedData={generatedData}
+              generatedData={plottedData}
               rootId={root.id}
               leafLevel={leafLevel}
               hide={hide}
