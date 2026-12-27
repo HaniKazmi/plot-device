@@ -72,7 +72,8 @@ const SunburstPlot = ({
           },
           events: {
             // Asked for from the top, the ring is the reading rather than detail under it.
-            render: leaves === "always" ? undefined : dimLeafRing(leafLevel),
+            // Skip walking points while the leaf ring is collapsed (`hide`) to zero radius.
+            render: leaves === "always" || hide ? undefined : dimLeafRing(leafLevel),
           },
         },
       }}
@@ -83,6 +84,17 @@ const SunburstPlot = ({
           allowTraversingTree: true,
           rootId,
           name: "All",
+          // Highcharts sets `width = 1px` on any slice whose outer arc is narrower than one 16px
+          // line of text, yet still creates and measures its SVG `<text>` via `getBBox()` before
+          // hiding it. Filtering before creation skips hundreds of unreadable ring-3 labels on
+          // dense libraries (e.g. Shows) without dropping any label that could actually fit.
+          dataLabels: {
+            filter: {
+              property: "outerArcLength",
+              operator: ">=",
+              value: 16,
+            },
+          },
           tooltip: { pointFormatter: wedgeFormatter(displayValue) },
           events: {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
