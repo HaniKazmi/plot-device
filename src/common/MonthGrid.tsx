@@ -31,16 +31,19 @@ const TABLE_SX = {
   borderSpacing: `${GAP}px`,
 } as const;
 
-const CORNER_TH_SX = {
+const cornerThSx = (theme: Theme, scrolled: boolean) => ({
   width: YEAR_COLUMN,
   position: "sticky",
   left: 0,
   top: 0,
   zIndex: 3,
-  backgroundColor: "background.paper",
-} as const;
+  backgroundColor: theme.vars.palette.background.paper,
+  boxShadow: scrolled
+    ? `0 0 0 ${GAP}px ${theme.vars.palette.background.paper}, 6px 0 10px -4px color-mix(in srgb, ${theme.vars.palette.text.primary} 16%, transparent)`
+    : `0 0 0 ${GAP}px ${theme.vars.palette.background.paper}`,
+});
 
-const MONTH_SX = {
+const monthThSx = (theme: Theme) => ({
   ...MUTED_FIGURE_SX,
   fontSize: 11,
   fontWeight: 500,
@@ -48,18 +51,26 @@ const MONTH_SX = {
   padding: "2px 4px 4px",
   position: "sticky",
   top: 0,
-  zIndex: 2,
-  backgroundColor: "background.paper",
-} as const;
+  zIndex: 1,
+  backgroundColor: theme.vars.palette.background.paper,
+  // Seal the `border-spacing` gutters around sticky month headers so vertically scrolled artwork
+  // never peeks through the 4px channels between them.
+  boxShadow: `-${GAP}px 0 0 0 ${theme.vars.palette.background.paper}, ${GAP}px 0 0 0 ${theme.vars.palette.background.paper}, 0 -${GAP}px 0 0 ${theme.vars.palette.background.paper}`,
+});
 
-const YEAR_TD_SX = {
+const yearTdSx = (theme: Theme, scrolled: boolean) => ({
   verticalAlign: "top",
   position: "sticky",
   left: 0,
-  zIndex: 1,
-  backgroundColor: "background.paper",
+  zIndex: 2,
+  backgroundColor: theme.vars.palette.background.paper,
   paddingRight: "2px",
-} as const;
+  // Seal the left and vertical `border-spacing` gutters behind the pinned year column, and show a
+  // soft right-edge shadow once month columns scroll underneath it.
+  boxShadow: scrolled
+    ? `-${GAP}px 0 0 0 ${theme.vars.palette.background.paper}, 0 -${GAP}px 0 0 ${theme.vars.palette.background.paper}, 0 ${GAP}px 0 0 ${theme.vars.palette.background.paper}, 6px 0 10px -4px color-mix(in srgb, ${theme.vars.palette.text.primary} 16%, transparent)`
+    : `-${GAP}px 0 0 0 ${theme.vars.palette.background.paper}, 0 -${GAP}px 0 0 ${theme.vars.palette.background.paper}, 0 ${GAP}px 0 0 ${theme.vars.palette.background.paper}`,
+});
 
 const activeCellSx = (theme: Theme) => ({
   verticalAlign: "top",
@@ -177,8 +188,10 @@ export const MonthGrid = ({
   return (
     <CardContent>
       <Box ref={frameRef}>
+        {/* Keep `ScrollFade` on the right edge only: the sticky year column owns the left edge and
+            casts its own subtle shadow once months scroll underneath it, avoiding fading out year labels. */}
         <ScrollFade
-          edges={edges}
+          edges={{ start: false, end: edges.end }}
           ground={theme.vars.palette.background.paper}
         >
           <Box
@@ -193,14 +206,14 @@ export const MonthGrid = ({
                 <tr>
                   <Box
                     component="th"
-                    sx={CORNER_TH_SX}
+                    sx={(t) => cornerThSx(t, edges.start)}
                   />
                   {monthStringsArray.map((name) => (
                     <Box
                       component="th"
                       scope="col"
                       key={name}
-                      sx={MONTH_SX}
+                      sx={monthThSx}
                     >
                       {name}
                     </Box>
@@ -214,7 +227,7 @@ export const MonthGrid = ({
                     <tr key={row.year}>
                       <Box
                         component="td"
-                        sx={YEAR_TD_SX}
+                        sx={(t) => yearTdSx(t, edges.start)}
                       >
                         <ButtonBase
                           onClick={() => onYear(row.year)}

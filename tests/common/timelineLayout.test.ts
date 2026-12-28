@@ -6,7 +6,6 @@ import {
   buildSteppedPillPath,
   buildTicks,
   combineSameDayMoments,
-  decideMomentPlacement,
   decideMultiMomentPlacement,
   decidePlacement,
   dropOverlapping,
@@ -381,11 +380,23 @@ describe("decidePlacement", () => {
   });
 });
 
-describe("decideMomentPlacement", () => {
-  const base = { pillWidth: 120, minPillWidth: 58, capWidth: 10, leftWidth: 0, rightWidth: 0, rightUsed: false };
+describe("decideMultiMomentPlacement (single row)", () => {
+  const place = (row: { pillWidth?: number; leftWidth: number; rightWidth: number; rightUsed?: boolean }) =>
+    decideMultiMomentPlacement(
+      [
+        {
+          pillWidth: row.pillWidth ?? 120,
+          leftWidth: row.leftWidth,
+          rightWidth: row.rightWidth,
+          rightUsed: row.rightUsed ?? false,
+        },
+      ],
+      58,
+      10,
+    )[0];
 
   it("places a moment pill on the left when the left gap holds it whole", () => {
-    expect(decideMomentPlacement({ ...base, leftWidth: 130, rightWidth: 130 })).toEqual({
+    expect(place({ leftWidth: 130, rightWidth: 130 })).toEqual({
       placement: "left",
       widthPx: 120,
       rightUsed: false,
@@ -393,27 +404,27 @@ describe("decideMomentPlacement", () => {
   });
 
   it("spills right when the preceding item already claimed the left gap", () => {
-    expect(decideMomentPlacement({ ...base, leftWidth: 130, rightWidth: 130, rightUsed: true })).toEqual({
+    expect(place({ leftWidth: 130, rightWidth: 130, rightUsed: true })).toEqual({
       placement: "right",
       widthPx: 120,
       rightUsed: true,
     });
   });
 
-  it("splits a same-day double feature cleanly left and right", () => {
-    const first = decideMomentPlacement({ ...base, leftWidth: 130, rightWidth: 0, rightUsed: false });
-    const second = decideMomentPlacement({ ...base, leftWidth: 0, rightWidth: 130, rightUsed: first.rightUsed });
+  it("splits a same-day pair cleanly left and right when packed independently", () => {
+    const first = place({ leftWidth: 130, rightWidth: 0, rightUsed: false });
+    const second = place({ leftWidth: 0, rightWidth: 130, rightUsed: first.rightUsed });
     expect(first).toEqual({ placement: "left", widthPx: 120, rightUsed: false });
     expect(second).toEqual({ placement: "right", widthPx: 120, rightUsed: true });
   });
 
   it("truncates the pill into whichever usable gap has more room when above minPillWidth", () => {
-    expect(decideMomentPlacement({ ...base, leftWidth: 70, rightWidth: 90 })).toEqual({
+    expect(place({ leftWidth: 70, rightWidth: 90 })).toEqual({
       placement: "right",
       widthPx: 100,
       rightUsed: true,
     });
-    expect(decideMomentPlacement({ ...base, leftWidth: 90, rightWidth: 60 })).toEqual({
+    expect(place({ leftWidth: 90, rightWidth: 60 })).toEqual({
       placement: "left",
       widthPx: 100,
       rightUsed: false,
@@ -421,7 +432,7 @@ describe("decideMomentPlacement", () => {
   });
 
   it("falls back to a bare dot when neither gap meets minPillWidth", () => {
-    expect(decideMomentPlacement({ ...base, leftWidth: 20, rightWidth: 20, rightUsed: true })).toEqual({
+    expect(place({ leftWidth: 20, rightWidth: 20, rightUsed: true })).toEqual({
       placement: "dot",
       widthPx: 0,
       rightUsed: true,

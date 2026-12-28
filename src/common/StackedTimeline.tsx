@@ -13,12 +13,13 @@ import { useYearCut, YEARS_SHOWN } from "./useYearCut";
  */
 const YEAR_TICKS = buildTicks(YearMonth.get(2001, 1), YearMonth.get(2001, 12), 365);
 
-/** Where today sits on the current year's January–December track, so future months can recede. */
+/** Where the end of today sits on the current year's track, aligned with open bands' right edge. */
 const CURRENT_YEAR_START = YearMonthDay.get(CURRENT_YEAR, 1, 1);
 const CURRENT_TODAY_PERCENT = percentAtDate(
   CURRENT_YEAR_START,
   CURRENT_PLAINDATE,
   CURRENT_YEAR_START.daysTo(YearMonthDay.get(CURRENT_YEAR, 12, 31)),
+  1,
 );
 
 /**
