@@ -107,7 +107,11 @@ const BarchartPlot = ({
             fillOpacity: 0.72,
             lineWidth: 1.5,
             marker: {
-              enabled: false,
+              // Keep `enabled` unset so Highcharts still draws markers on single-point series
+              // (e.g. a one-year Cumulative view on Omnibus or January on tracked tabs) while
+              // hiding markers on dense multi-month runs via `enabledThreshold`.
+              enabledThreshold: 6,
+              radius: 3,
               states: { hover: { enabled: true, radius: 4 } },
             },
           },

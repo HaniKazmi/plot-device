@@ -6,6 +6,9 @@ import { format } from "../utils/mathUtils";
 import { CONTROL_RADIUS, primaryWash, RAIL_CHIP_HEIGHT } from "./typography";
 import type { SunburstEntry } from "./sunburstData";
 
+/** Vertical padding added by Highcharts' `SVGLabel` on top of `height` (`height + 2 * padding`). */
+const BREADCRUMB_PADDING = 3;
+
 /**
  * The tooltip's line, Highcharts' own `<b>{point.name}</b>: {point.value}` with the value printed
  * through the caller's `displayValue`. At module scope because Highcharts binds the point to
@@ -128,9 +131,11 @@ const SunburstPlot = ({
               fill: "none",
               stroke: theme.vars.palette.divider,
               "stroke-width": 1,
-              height: RAIL_CHIP_HEIGHT,
+              height: RAIL_CHIP_HEIGHT - 2 * BREADCRUMB_PADDING,
               r: CONTROL_RADIUS,
-              padding: 6,
+              padding: BREADCRUMB_PADDING,
+              paddingLeft: 7,
+              paddingRight: 7,
               style: {
                 color: theme.vars.palette.text.primary,
                 fontSize: "12px",
