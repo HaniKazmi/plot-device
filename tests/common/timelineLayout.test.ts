@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { YearMonth, YearMonthDay } from "../../src/common/date";
 import {
   assignRows,
+  beneathRowOf,
+  buildSteppedPillPath,
   buildTicks,
+  combineSameDayMoments,
+  decideMomentPlacement,
+  decideMultiMomentPlacement,
   decidePlacement,
   dropOverlapping,
   groupMarks,
@@ -16,9 +21,11 @@ import {
   percentOfSpan,
   scrollBehaviourFor,
   scrollAtPercent,
+  snapSteppedRows,
   keptScrollLeft,
   axisDensity,
   scrollPlace,
+  visibleYears,
   yearAtPercent,
   yearMarkers,
   type TimelineData,
@@ -267,6 +274,37 @@ describe("packRows", () => {
   it("returns no rows for empty data", () => {
     expect(packRows([])[0]).toEqual([]);
   });
+
+  describe("moment visual padding", () => {
+    it("separates a moment from a bar ending within its padded radius", () => {
+      const [rows, maxRow] = packRows(
+        [item("bar", [2024, 1, 1], [2024, 2, 1]), item("film", [2024, 2, 3], [2024, 2, 3])],
+        5,
+      );
+      expect(maxRow).toBe(1);
+      expect(rows.map((r) => [r.name, r.rowNumber])).toEqual([
+        ["bar", 0],
+        ["film", 1],
+      ]);
+    });
+
+    it("separates two moments within twice the padded radius and keeps distant moments on one row", () => {
+      const [rows, maxRow] = packRows(
+        [
+          item("film 1", [2024, 1, 10], [2024, 1, 10]),
+          item("film 2", [2024, 1, 14], [2024, 1, 14]),
+          item("film 3", [2024, 1, 25], [2024, 1, 25]),
+        ],
+        5,
+      );
+      expect(maxRow).toBe(1);
+      expect(rows.map((r) => [r.name, r.rowNumber])).toEqual([
+        ["film 1", 0],
+        ["film 2", 1],
+        ["film 3", 0],
+      ]);
+    });
+  });
 });
 
 describe("decidePlacement", () => {
@@ -340,6 +378,54 @@ describe("decidePlacement", () => {
 
   it("releases the right gap whenever the label lands inside its own bar", () => {
     expect(decidePlacement({ ...base, textWidth: 10, rectWidth: 50, rightUsed: true }).rightUsed).toBe(false);
+  });
+});
+
+describe("decideMomentPlacement", () => {
+  const base = { pillWidth: 120, minPillWidth: 58, capWidth: 10, leftWidth: 0, rightWidth: 0, rightUsed: false };
+
+  it("places a moment pill on the left when the left gap holds it whole", () => {
+    expect(decideMomentPlacement({ ...base, leftWidth: 130, rightWidth: 130 })).toEqual({
+      placement: "left",
+      widthPx: 120,
+      rightUsed: false,
+    });
+  });
+
+  it("spills right when the preceding item already claimed the left gap", () => {
+    expect(decideMomentPlacement({ ...base, leftWidth: 130, rightWidth: 130, rightUsed: true })).toEqual({
+      placement: "right",
+      widthPx: 120,
+      rightUsed: true,
+    });
+  });
+
+  it("splits a same-day double feature cleanly left and right", () => {
+    const first = decideMomentPlacement({ ...base, leftWidth: 130, rightWidth: 0, rightUsed: false });
+    const second = decideMomentPlacement({ ...base, leftWidth: 0, rightWidth: 130, rightUsed: first.rightUsed });
+    expect(first).toEqual({ placement: "left", widthPx: 120, rightUsed: false });
+    expect(second).toEqual({ placement: "right", widthPx: 120, rightUsed: true });
+  });
+
+  it("truncates the pill into whichever usable gap has more room when above minPillWidth", () => {
+    expect(decideMomentPlacement({ ...base, leftWidth: 70, rightWidth: 90 })).toEqual({
+      placement: "right",
+      widthPx: 100,
+      rightUsed: true,
+    });
+    expect(decideMomentPlacement({ ...base, leftWidth: 90, rightWidth: 60 })).toEqual({
+      placement: "left",
+      widthPx: 100,
+      rightUsed: false,
+    });
+  });
+
+  it("falls back to a bare dot when neither gap meets minPillWidth", () => {
+    expect(decideMomentPlacement({ ...base, leftWidth: 20, rightWidth: 20, rightUsed: true })).toEqual({
+      placement: "dot",
+      widthPx: 0,
+      rightUsed: true,
+    });
   });
 });
 
@@ -788,5 +874,330 @@ describe("axisDensity", () => {
     // Every year of a quarter-century library on a phone.
     expect(axisDensity(12).yearLabelEvery).toBe(5);
     expect(axisDensity(4).yearLabelEvery).toBe(10);
+  });
+});
+
+describe("visibleYears", () => {
+  const markers = [
+    { year: 2020, percent: 0 },
+    { year: 2021, percent: 20 },
+    { year: 2022, percent: 40 },
+    { year: 2023, percent: 60 },
+    { year: 2024, percent: 80 },
+  ];
+
+  it("returns every year when the whole chart fits the viewport", () => {
+    expect(visibleYears(markers, 0, 1000, 1000)).toEqual([2020, 2021, 2022, 2023, 2024]);
+  });
+
+  it("returns only the years overlapping the current scroll window", () => {
+    // Viewport is 40% of the grid: 40%..80% covers 2022 and 2023 cleanly.
+    expect(visibleYears(markers, 400, 400, 1000)).toEqual([2022, 2023]);
+  });
+
+  it("ignores a hairline sliver peeking in at an edge", () => {
+    // 39.8%..79.8% has only 0.2% of 2021 on the left edge (well inside the 2% viewport margin).
+    expect(visibleYears(markers, 398, 400, 1000)).toEqual([2022, 2023]);
+  });
+
+  it("returns nothing for empty markers", () => {
+    expect(visibleYears([], 0, 400, 1000)).toEqual([]);
+  });
+});
+
+describe("beneathRowOf", () => {
+  it("returns the first beneath row when both normal and beneath rows exist", () => {
+    const [rows] = packRows([
+      item("a", [2024, 1, 1], [2024, 6, 1]),
+      item("b", [2024, 2, 1], [2024, 4, 1]),
+      { ...item("serial", [2024, 1, 1], [2024, 12, 1]), beneath: true },
+    ]);
+    expect(beneathRowOf(rows)).toBe(2);
+  });
+
+  it("returns undefined when all rows are normal or all rows are beneath", () => {
+    const [normal] = packRows([item("a", [2024, 1, 1], [2024, 6, 1])]);
+    const [onlyBeneath] = packRows([{ ...item("serial", [2024, 1, 1], [2024, 6, 1]), beneath: true }]);
+    expect(beneathRowOf(normal)).toBeUndefined();
+    expect(beneathRowOf(onlyBeneath)).toBeUndefined();
+  });
+});
+
+describe("combineSameDayMoments", () => {
+  const coloured = (
+    name: string,
+    start: [number, number, number],
+    end: [number, number, number],
+    colour: string,
+    colourGroup: string,
+  ): TimelineData => ({
+    ...item(name, start, end),
+    key: `${name}-${colourGroup}`,
+    colour: colour as Colour,
+    colourGroup,
+  });
+
+  it("merges same-day moments with the same colour and group into one mark with members", () => {
+    const combined = combineSameDayMoments([
+      coloured("Dune", [2024, 3, 1], [2024, 3, 1], "#c00", "Movies"),
+      coloured("Oppenheimer", [2024, 3, 1], [2024, 3, 1], "#c00", "Movies"),
+    ]);
+
+    expect(combined).toHaveLength(1);
+    expect(combined[0].name).toBe("Dune · Oppenheimer");
+    expect(combined[0].members?.map((m) => m.name)).toEqual(["Dune", "Oppenheimer"]);
+  });
+
+  it("keeps same-day moments of different types separate, and never merges multi-day spans", () => {
+    const combined = combineSameDayMoments([
+      coloured("Dune", [2024, 3, 1], [2024, 3, 1], "#c00", "Movies"),
+      coloured("Short Book", [2024, 3, 1], [2024, 3, 1], "#0a0", "Books"),
+      coloured("Long Game", [2024, 3, 1], [2024, 3, 10], "#c00", "Movies"),
+    ]);
+
+    expect(combined).toHaveLength(3);
+    expect(combined.every((entry) => entry.members === undefined)).toBe(true);
+  });
+
+  it("leaves solo moments unchanged with no members array", () => {
+    const solo = coloured("Akira", [2024, 3, 1], [2024, 3, 1], "#c00", "Movies");
+    const [result] = combineSameDayMoments([solo]);
+
+    expect(result).toBe(solo);
+  });
+
+  it("packs a combined multi-member moment across consecutive free rows and links per-row neighbours", () => {
+    const combined = combineSameDayMoments([
+      item("top-blocker", [2024, 1, 1], [2024, 4, 1]),
+      item("row1-before", [2024, 1, 2], [2024, 2, 1]),
+      item("row2-before", [2024, 1, 2], [2024, 2, 15]),
+      coloured("Dune", [2024, 3, 1], [2024, 3, 1], "#c00", "Movies"),
+      coloured("Oppenheimer", [2024, 3, 1], [2024, 3, 1], "#c00", "Movies"),
+      item("row1-after", [2024, 3, 20], [2024, 4, 1]),
+      item("row2-after", [2024, 3, 25], [2024, 4, 1]),
+    ]);
+
+    const [rows, maxRow] = packRows(combined, 5);
+    const pill = rows.find((r) => r.members?.length === 2)!;
+    const row1Before = rows.find((r) => r.name === "row1-before")!;
+    const row2Before = rows.find((r) => r.name === "row2-before")!;
+    const row1After = rows.find((r) => r.name === "row1-after")!;
+    const row2After = rows.find((r) => r.name === "row2-after")!;
+
+    // Row 0 is occupied through April, so the 2-row pill lands on rows 1 and 2.
+    expect(pill.rowNumber).toBe(1);
+    expect(pill.rowSpan).toBe(2);
+    expect(maxRow).toBe(2);
+
+    // Both preceding bars see the multi-row pill as their right moment neighbour.
+    expect(row1Before.nextDate?.toString()).toBe("2024-03-01");
+    expect(row1Before.nextIsMoment).toBe(true);
+    expect(row2Before.nextDate?.toString()).toBe("2024-03-01");
+    expect(row2Before.nextIsMoment).toBe(true);
+
+    // Both following bars see the multi-row pill as their left moment neighbour.
+    expect(row1After.rowNumber).toBe(1);
+    expect(row1After.previousDate?.toString()).toBe("2024-03-01");
+    expect(row1After.previousIsMoment).toBe(true);
+    expect(row2After.rowNumber).toBe(2);
+    expect(row2After.previousDate?.toString()).toBe("2024-03-01");
+    expect(row2After.previousIsMoment).toBe(true);
+
+    // Per-row neighbours preserve the exact previous/next dates on each occupied row.
+    expect(pill.rowNeighbours?.map((n) => [n.previousDate?.toString(), n.nextDate?.toString()])).toEqual([
+      ["2024-02-01", "2024-03-20"],
+      ["2024-02-15", "2024-03-25"],
+    ]);
+  });
+
+  it("places beneath rows strictly after all rows spanned by a combined moment above", () => {
+    const combined = combineSameDayMoments([
+      coloured("Dune", [2024, 3, 1], [2024, 3, 1], "#c00", "Movies"),
+      coloured("Oppenheimer", [2024, 3, 1], [2024, 3, 1], "#c00", "Movies"),
+      { ...item("serial", [2024, 1, 1], [2024, 12, 1]), beneath: true },
+    ]);
+
+    const [rows, maxRow] = packRows(combined);
+    const pill = rows.find((r) => r.members?.length === 2)!;
+    const serial = rows.find((r) => r.name === "serial")!;
+
+    expect(pill.rowNumber).toBe(0);
+    expect(pill.rowSpan).toBe(2);
+    expect(serial.rowNumber).toBe(2);
+    expect(beneathRowOf(rows)).toBe(2);
+    expect(maxRow).toBe(2);
+  });
+});
+
+describe("snapSteppedRows", () => {
+  const row = (
+    left: number,
+    right: number,
+    overrides?: Partial<{ minLeft: number; maxRight: number; isDot: boolean }>,
+  ) => ({
+    left,
+    right,
+    minLeft: overrides?.minLeft ?? -200,
+    maxRight: overrides?.maxRight ?? 200,
+    isDot: overrides?.isDot ?? false,
+  });
+
+  it("flushes small width differences between adjacent expanded rows when room allows", () => {
+    const snapped = snapSteppedRows([row(-10, 84), row(-10, 92)]);
+    expect(snapped.map((r) => [r.left, r.right])).toEqual([
+      [-10, 92],
+      [-10, 92],
+    ]);
+  });
+
+  it("refuses to snap across a neighbour guard or stretch a collapsed dot row", () => {
+    const blocked = snapSteppedRows([row(-10, 84, { maxRight: 88 }), row(-10, 92)]);
+    expect(blocked[0].right).toBe(84);
+
+    const withDot = snapSteppedRows([row(-10, 10, { isDot: true }), row(-10, 18)]);
+    expect(withDot[0].right).toBe(10);
+  });
+
+  it("leaves genuine width steps above the threshold untouched", () => {
+    const stepped = snapSteppedRows([row(-10, 60), row(-10, 140)]);
+    expect(stepped.map((r) => [r.left, r.right])).toEqual([
+      [-10, 60],
+      [-10, 140],
+    ]);
+  });
+});
+
+describe("buildSteppedPillPath", () => {
+  const arcsIn = (d: string) =>
+    [...d.matchAll(/A ([\d.]+) ([\d.]+) 0 0 ([01]) (-?[\d.]+) (-?[\d.]+)/g)].map((m) => ({
+      r: Number(m[1]),
+      sweep: Number(m[3]),
+      x: Number(m[4]),
+      y: Number(m[5]),
+    }));
+
+  it("builds a clean 4-corner capsule with only convex arcs when all rows share the same width", () => {
+    const d = buildSteppedPillPath(
+      [
+        { left: -10, right: 10 },
+        { left: -10, right: 10 },
+      ],
+      23,
+      20,
+    );
+    const arcs = arcsIn(d);
+    expect(d.endsWith("Z")).toBe(true);
+    expect(arcs).toHaveLength(4);
+    expect(arcs.every((a) => a.sweep === 1 && a.r === 9.5)).toBe(true);
+  });
+
+  it("adds a concave inner fillet (sweep=0) and convex outer cap (sweep=1) at a step", () => {
+    const d = buildSteppedPillPath(
+      [
+        { left: -10, right: 70 },
+        { left: -10, right: 150 },
+      ],
+      23,
+      20,
+    );
+    const arcs = arcsIn(d);
+    // 6 corners: 5 convex outer corners (r=9.5, sweep=1) and 1 concave step fillet (r=6, sweep=0).
+    expect(arcs).toHaveLength(6);
+    expect(arcs.filter((a) => a.sweep === 0)).toEqual([{ r: 6, sweep: 0, x: 76, y: 21.5 }]);
+    expect(arcs.filter((a) => a.sweep === 1)).toHaveLength(5);
+  });
+
+  it("handles opposite-side L/Z stepped rows with concave fillets on both sides", () => {
+    const d = buildSteppedPillPath(
+      [
+        { left: -110, right: 10 },
+        { left: -10, right: 130 },
+      ],
+      23,
+      20,
+    );
+    const arcs = arcsIn(d);
+    expect(arcs).toHaveLength(8);
+    expect(arcs.filter((a) => a.sweep === 0)).toHaveLength(2);
+    expect(arcs.filter((a) => a.sweep === 1)).toHaveLength(6);
+  });
+
+  it("clamps radii proportionally on a narrow step so adjacent arcs never overlap", () => {
+    // 6px step < 6 (inner) + 9.5 (outer) = 15.5, so the pair scales down to sum to 6.
+    const d = buildSteppedPillPath(
+      [
+        { left: -10, right: 90 },
+        { left: -10, right: 96 },
+      ],
+      23,
+      20,
+    );
+    const arcs = arcsIn(d);
+    const concave = arcs.find((a) => a.sweep === 0)!;
+    const stepOuter = arcs[3];
+    expect(concave.r + stepOuter.r).toBeLessThanOrEqual(6.02);
+    expect(concave.r).toBeGreaterThan(0);
+    expect(stepOuter.r).toBeGreaterThan(0);
+  });
+});
+
+describe("decideMultiMomentPlacement", () => {
+  it("keeps all expanded titles on one shared side and never alternates left and right", () => {
+    // Row 0 only fits on the left; row 1 only fits on the right. Must pick one side rather than zigzag.
+    const decisions = decideMultiMomentPlacement(
+      [
+        { pillWidth: 100, leftWidth: 140, rightWidth: 20, rightUsed: false },
+        { pillWidth: 100, leftWidth: 20, rightWidth: 140, rightUsed: false },
+      ],
+      58,
+      10,
+    );
+    const sides = new Set(decisions.map((d) => d.placement).filter((p) => p !== "dot"));
+    expect(sides.size).toBe(1);
+    // Tie (1 full fit each) prefers left: row 0 expands left, row 1 collapses to dot.
+    expect(decisions.map((d) => d.placement)).toEqual(["left", "dot"]);
+  });
+
+  it("picks right when right fits more titles than left", () => {
+    const decisions = decideMultiMomentPlacement(
+      [
+        { pillWidth: 100, leftWidth: 20, rightWidth: 140, rightUsed: false },
+        { pillWidth: 120, leftWidth: 140, rightWidth: 140, rightUsed: false },
+      ],
+      58,
+      10,
+    );
+    expect(decisions).toEqual([
+      { placement: "right", widthPx: 100, rightUsed: true },
+      { placement: "right", widthPx: 120, rightUsed: true },
+    ]);
+  });
+
+  it("picks the side that exposes more total width when both sides truncate", () => {
+    const decisions = decideMultiMomentPlacement(
+      [
+        { pillWidth: 160, leftWidth: 70, rightWidth: 95, rightUsed: false },
+        { pillWidth: 160, leftWidth: 75, rightWidth: 105, rightUsed: false },
+      ],
+      58,
+      10,
+    );
+    expect(decisions.map((d) => [d.placement, d.widthPx])).toEqual([
+      ["right", 105],
+      ["right", 115],
+    ]);
+  });
+
+  it("honours rightUsed on individual rows when scoring the left side", () => {
+    const decisions = decideMultiMomentPlacement(
+      [
+        { pillWidth: 90, leftWidth: 140, rightWidth: 140, rightUsed: true },
+        { pillWidth: 90, leftWidth: 140, rightWidth: 140, rightUsed: false },
+      ],
+      58,
+      10,
+    );
+    // Row 0 cannot use left because rightUsed is true, so right fits 2 vs left's 1.
+    expect(decisions.map((d) => d.placement)).toEqual(["right", "right"]);
   });
 });

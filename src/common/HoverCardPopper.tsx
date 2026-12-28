@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { HoverCardHoldContext } from "./hoverCardHold";
+import type { OverlayAnchor } from "./HoverCardTooltip";
 
 const MAT = 4;
 const WIDTH = 500;
@@ -149,7 +150,7 @@ export const HoverCardOverlayPopper = ({
   colour,
   title,
 }: {
-  anchorEl: Element | null;
+  anchorEl: OverlayAnchor | null;
   colour: string | undefined;
   title: ReactNode;
 }) => {

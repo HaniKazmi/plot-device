@@ -14,7 +14,8 @@ import { placeBandLabels } from "./timelineLayout";
 import { useElementWidth } from "./useElementReading";
 import { useCoarsePointer } from "./useCoarsePointer";
 import type { TimelineTick } from "./timelineLayout";
-import { MUTED_FIGURE_SX, focusRingSx } from "./typography";
+import { MUTED_FIGURE_SX, NUMERIC_LABEL_SX, focusRingSx, primaryWash } from "./typography";
+import { format } from "../utils/mathUtils";
 
 interface RibbonRow {
   key: string;
@@ -23,6 +24,10 @@ interface RibbonRow {
   /** What pressing the label does, and the same in words. */
   onPress: () => void;
   pressLabel: string;
+  /** Optional item count displayed quietly at the right end of the row. */
+  count?: number;
+  /** Offset of today inside the current year's row, dimming unelapsed months to its right. */
+  todayPercent?: number;
   bands: TimelineBand[];
   laneCount: number;
 }
@@ -30,6 +35,7 @@ interface RibbonRow {
 /** A row's height while its marks take one lane, as a ribbon of points does. */
 const TRACK_HEIGHT = 24;
 const LABEL_WIDTH = 5;
+const COUNT_WIDTH = 28;
 
 /**
  * The height one lane of a row takes, which is what a row grows by once its spans overlap.
@@ -42,13 +48,75 @@ const LANE_PITCH = 8;
 
 /** A row's label and the axis's spacer stay one width, or the axis desynchronises from the tracks. */
 const GUTTER_SX = { width: (theme: Theme) => theme.spacing(LABEL_WIDTH), flexShrink: 0 } as const;
+const COUNT_GUTTER_SX = { width: COUNT_WIDTH, flexShrink: 0, textAlign: "right" } as const;
 
 /** A row's label, which is a press: the gutter's own shape, right-aligned against the track. */
-const PRESS_SX = {
+const pressYearSx = (theme: Theme) => ({
   ...GUTTER_SX,
   justifyContent: "flex-end",
+  padding: "2px 6px",
   borderRadius: 1,
+  color: theme.vars.palette.text.secondary,
+  transition: "background-color 0.15s, color 0.15s",
+  "@media (hover: hover)": {
+    "&:hover": {
+      backgroundColor: primaryWash(theme, 0.12),
+      color: theme.vars.palette.primary.main,
+    },
+  },
+  ...focusRingSx(theme, 1),
+});
+
+const trackSx = (theme: Theme) => ({
+  position: "relative",
+  flexGrow: 1,
+  borderRadius: 1,
+  overflow: "hidden",
+  backgroundColor: `color-mix(in srgb, ${theme.vars.palette.divider} 14%, transparent)`,
+  border: `1px solid color-mix(in srgb, ${theme.vars.palette.divider} 55%, transparent)`,
+});
+
+const futureShadeSx = (theme: Theme) => ({
+  position: "absolute",
+  top: 0,
+  bottom: 0,
+  right: 0,
+  pointerEvents: "none",
+  backgroundImage: `repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, ${theme.vars.palette.divider} 40%, transparent) 4px 5px)`,
+});
+
+const TODAY_LINE_SX = {
+  position: "absolute",
+  top: 0,
+  bottom: 0,
+  width: "1.5px",
+  backgroundColor: "primary.main",
+  opacity: 0.65,
+  pointerEvents: "none",
 } as const;
+
+/** Subtle alternating Q2 and Q4 shading so seasonality reads cleanly down the stack. */
+const QuarterBands = ({ ticks }: { ticks: TimelineTick[] }) => {
+  const theme = useTheme();
+  const quarters = ticks.filter((tick) => tick.level === "year" || tick.level === "quarter");
+  if (quarters.length < 4) return null;
+
+  return (
+    <Box sx={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {quarters.map((quarter, index) => {
+        if (index % 2 === 0) return null;
+        const end = quarters[index + 1]?.percent ?? 100;
+        return (
+          <Box
+            key={quarter.percent}
+            sx={{ position: "absolute", top: 0, bottom: 0, backgroundColor: theme.vars.palette.divider, opacity: 0.14 }}
+            style={{ left: `${quarter.percent}%`, width: `${end - quarter.percent}%` }}
+          />
+        );
+      })}
+    </Box>
+  );
+};
 
 /**
  * A stack of tracks on one shared scale, each row a period and each mark a moment or a span in it.
@@ -81,10 +149,11 @@ export const EventRibbon = ({ rows, ticks }: { rows: RibbonRow[]; ticks: Timelin
     row.laneCount === 1 && trackWidth && row.bands.some((band) => band.label)
       ? placeBandLabels(row.bands, trackWidth, measure)
       : undefined;
+  const hasCounts = rows.some((row) => row.count !== undefined);
 
   return (
     <CardContent sx={{ ":last-child": { paddingBottom: 2 } }}>
-      <Stack spacing={0.75}>
+      <Stack spacing={0.5}>
         {rows.map((row) => {
           const labels = labelsOf(row);
           return (
@@ -97,30 +166,37 @@ export const EventRibbon = ({ rows, ticks }: { rows: RibbonRow[]; ticks: Timelin
               <ButtonBase
                 onClick={row.onPress}
                 aria-label={row.pressLabel}
-                sx={{ ...PRESS_SX, ...focusRingSx(theme) }}
+                sx={pressYearSx}
               >
                 <Typography
                   variant="caption"
-                  sx={MUTED_FIGURE_SX}
+                  sx={{ ...NUMERIC_LABEL_SX, fontWeight: 600, color: "inherit" }}
                 >
                   {row.label}
                 </Typography>
               </ButtonBase>
               <Box
-                sx={{
-                  position: "relative",
-                  flexGrow: 1,
-                  borderRadius: 1,
-                  overflow: "hidden",
-                  backgroundColor: "action.hover",
-                }}
+                sx={trackSx}
                 style={{ height: Math.max(TRACK_HEIGHT, row.laneCount * LANE_PITCH) }}
               >
+                <QuarterBands ticks={ticks} />
                 <TimelineScale
                   ticks={ticks}
                   colour="divider"
-                  opacityOf={(tick) => (tick.level === "month" ? 0.5 : 1)}
+                  opacityOf={(tick) => (tick.level === "month" ? 0.35 : 0.75)}
                 />
+                {row.todayPercent !== undefined && (
+                  <>
+                    <Box
+                      sx={futureShadeSx}
+                      style={{ left: `${row.todayPercent}%` }}
+                    />
+                    <Box
+                      sx={TODAY_LINE_SX}
+                      style={{ left: `${row.todayPercent}%` }}
+                    />
+                  </>
+                )}
                 {row.bands.map((band) => (
                   <TimelineBandBox
                     {...band}
@@ -133,12 +209,21 @@ export const EventRibbon = ({ rows, ticks }: { rows: RibbonRow[]; ticks: Timelin
                   />
                 ))}
               </Box>
+              {hasCounts && (
+                <Typography
+                  variant="caption"
+                  sx={{ ...MUTED_FIGURE_SX, ...COUNT_GUTTER_SX, fontSize: 11 }}
+                >
+                  {row.count !== undefined ? format(row.count) : ""}
+                </Typography>
+              )}
             </Stack>
           );
         })}
         <RibbonAxis
           ticks={ticks}
           trackRef={trackRef}
+          hasCounts={hasCounts}
         />
       </Stack>
     </CardContent>
@@ -146,10 +231,19 @@ export const EventRibbon = ({ rows, ticks }: { rows: RibbonRow[]; ticks: Timelin
 };
 
 /** The months beneath the stack, in a column the tracks' own width, which is measured here. */
-const RibbonAxis = ({ ticks, trackRef }: { ticks: TimelineTick[]; trackRef: Ref<HTMLDivElement> }) => (
+const RibbonAxis = ({
+  ticks,
+  trackRef,
+  hasCounts,
+}: {
+  ticks: TimelineTick[];
+  trackRef: Ref<HTMLDivElement>;
+  hasCounts: boolean;
+}) => (
   <Stack
     direction="row"
     spacing={1}
+    sx={{ paddingTop: 0.25 }}
   >
     <Box sx={GUTTER_SX} />
     <Box
@@ -158,5 +252,6 @@ const RibbonAxis = ({ ticks, trackRef }: { ticks: TimelineTick[]; trackRef: Ref<
     >
       <TimelineAxis ticks={ticks} />
     </Box>
+    {hasCounts && <Box sx={COUNT_GUTTER_SX} />}
   </Stack>
 );

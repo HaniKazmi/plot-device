@@ -9,6 +9,7 @@ import { QUIET_SIDEWAYS_SCROLL } from "./scrollbarSx";
 export interface ChipRailItem {
   id: string;
   label: string;
+  inView?: boolean;
 }
 
 /**
@@ -113,6 +114,7 @@ export const ChipRail = (props: {
           label={item.label}
           railId={item.id}
           active={item.id === activeId}
+          inView={item.inView}
           onClick={() => onSelect(item.id)}
         />
       ))}

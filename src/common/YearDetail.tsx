@@ -43,12 +43,14 @@ export const YearPictures = ({
   from,
   to,
   shape,
+  highlightedGroup,
   onOpen,
 }: {
   data: TimelineData[];
   from: YearMonthDay;
   to: YearMonthDay;
   shape: ArtworkShape;
+  highlightedGroup?: string | null;
   onOpen: (mark: TimelineData) => void;
 }) => {
   const [ref, measured] = useElementWidth<HTMLDivElement>();
@@ -99,6 +101,7 @@ export const YearPictures = ({
             height={PICTURE_HEIGHT}
             lineStart={geometry[index].lineStart}
             lineEnd={geometry[index].x1}
+            dimmed={highlightedGroup != null && item.colourGroup !== highlightedGroup}
             onOpen={onOpen}
           />
         ))}
@@ -120,6 +123,7 @@ export const PictureMark = ({
   height,
   lineStart,
   lineEnd,
+  dimmed,
   onOpen,
 }: {
   item: TimelineData;
@@ -129,6 +133,7 @@ export const PictureMark = ({
   height: number;
   lineStart: number;
   lineEnd: number;
+  dimmed?: boolean;
   onOpen: (mark: TimelineData) => void;
 }) => (
   <>
@@ -137,20 +142,20 @@ export const PictureMark = ({
       coarse={coarse}
     >
       <Box
-        sx={{ position: "absolute" }}
-        style={{ left, top, height }}
+        sx={{ position: "absolute", transition: "opacity 0.15s" }}
+        style={{ left, top, height, opacity: dimmed ? 0.18 : 1 }}
       >
         {item.picture?.(height, { onOpen: () => onOpen(item), openLabel: item.name })}
       </Box>
     </PictureHover>
     <Box
-      sx={{ position: "absolute", height: 4, borderRadius: 2 }}
+      sx={{ position: "absolute", height: 4, borderRadius: 2, transition: "opacity 0.15s" }}
       style={{
         left: lineStart,
         top: top + height + 3,
         width: Math.max(4, lineEnd - lineStart),
         backgroundColor: item.colour,
-        opacity: item.open ? 0.6 : 1,
+        opacity: dimmed ? 0.18 : item.open ? 0.6 : 1,
       }}
     />
   </>
@@ -186,11 +191,13 @@ export const YearLog = ({
   data,
   from,
   to,
+  highlightedGroup,
   onOpen,
 }: {
   data: TimelineData[];
   from: YearMonthDay;
   to: YearMonthDay;
+  highlightedGroup?: string | null;
   onOpen: (mark: TimelineData) => void;
 }) => {
   const coarse = useCoarsePointer();
@@ -220,8 +227,12 @@ export const YearLog = ({
             const item = items[index];
             const x = laneX(line.lane);
             const begunHere = line.bottom < height;
+            const dimmed = highlightedGroup != null && item.colourGroup !== highlightedGroup;
             return (
-              <g key={item.key}>
+              <g
+                key={item.key}
+                style={{ opacity: dimmed ? 0.18 : 1, transition: "opacity 0.15s" }}
+              >
                 {line.bottom - line.top >= 2 && (
                   <line
                     x1={x}
@@ -278,6 +289,7 @@ export const YearLog = ({
               height={row.height}
               left={gutter}
               coarse={coarse}
+              dimmed={highlightedGroup != null && items[row.index].colourGroup !== highlightedGroup}
               onOpen={onOpen}
             />
           ),
@@ -294,6 +306,7 @@ const LogEntryRow = ({
   height,
   left,
   coarse,
+  dimmed,
   onOpen,
 }: {
   item: TimelineData;
@@ -301,13 +314,14 @@ const LogEntryRow = ({
   height: number;
   left: number;
   coarse: boolean;
+  dimmed?: boolean;
   onOpen: (mark: TimelineData) => void;
 }) => (
   <Stack
     direction="row"
     spacing={1}
-    sx={{ position: "absolute", alignItems: "center" }}
-    style={{ top, left, right: 0, height }}
+    sx={{ position: "absolute", alignItems: "center", transition: "opacity 0.15s" }}
+    style={{ top, left, right: 0, height, opacity: dimmed ? 0.2 : 1 }}
   >
     <PictureHover
       mark={item}

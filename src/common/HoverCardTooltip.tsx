@@ -20,6 +20,16 @@ const LazyOverlaySheet = lazy(() => loadSheet().then((module) => ({ default: mod
 
 export const HOVER_CARD_ENTER_DELAY = 120;
 
+/**
+ * DOM element or Popper virtual element (`getBoundingClientRect` + optional `contextElement`).
+ * Using a virtual anchor computed from the chart's own `<svg>` rect avoids WebKit/Safari's
+ * `getBoundingClientRect` bugs on `<foreignObject>` and CSS-transformed `<g>` descendants.
+ */
+export type OverlayAnchor = {
+  getBoundingClientRect: () => DOMRect;
+  contextElement?: Element;
+};
+
 interface HoverCardProps {
   /** The bar's fill, which the mat and the arrow are drawn in. */
   colour: string;
@@ -122,7 +132,7 @@ export const HoverCardOverlay = ({
 }: {
   coarse: boolean;
   /** Hovered mark on desktop, or `null` when idle. */
-  anchorEl: Element | null;
+  anchorEl: OverlayAnchor | null;
   sheetOpen: boolean;
   sheetMounted: boolean;
   colour: string | undefined;
