@@ -1,4 +1,4 @@
-import { Box, ButtonBase, CardContent, Typography, useTheme } from "@mui/material";
+import { Box, ButtonBase, CardContent, Typography, useTheme, type Theme } from "@mui/material";
 import { Fragment } from "react";
 import type { ArtworkShape } from "./cardArrangement";
 import { shortYear, type YearNumber } from "./date";
@@ -12,7 +12,7 @@ import { useElementWidth } from "./useElementReading";
 import { useCoarsePointer } from "./useCoarsePointer";
 import { useOpenAtLatest } from "./useOpenAtLatest";
 import { useScrollEdges } from "./useScrollEdges";
-import { focusRingSx, NUMERIC_LABEL_SX } from "./typography";
+import { focusRingSx, NUMERIC_LABEL_SX, primaryWash } from "./typography";
 
 /** The room a picture's line and a gap take beneath it. */
 const LINE_ROOM = 14;
@@ -32,6 +32,19 @@ const FOLD_SX = {
 } as const;
 
 const LABEL_SX = { ...NUMERIC_LABEL_SX, position: "absolute", top: 2, paddingX: 0.5, borderRadius: 1 } as const;
+
+const clockYearButtonSx = (theme: Theme) => ({
+  ...LABEL_SX,
+  color: theme.vars.palette.text.primary,
+  transition: "background-color 0.15s, color 0.15s",
+  "@media (hover: hover)": {
+    "&:hover": {
+      backgroundColor: primaryWash(theme, 0.12),
+      color: theme.vars.palette.primary.main,
+    },
+  },
+  ...focusRingSx(theme, 1),
+});
 
 /**
  * The axis, pinned to the foot of the clock's own scroller: a library's clock runs to dozens of
@@ -91,7 +104,7 @@ const ClockLabel = ({
     <ButtonBase
       onClick={() => onYear(year)}
       aria-label={`In ${year}`}
-      sx={(theme) => ({ ...LABEL_SX, ...focusRingSx(theme) })}
+      sx={clockYearButtonSx}
       style={{ left: x }}
     >
       {text}

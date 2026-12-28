@@ -52,7 +52,7 @@ import "../utils/arrayUtils";
 import { useScheme } from "../common/useScheme";
 import { captionLines, inProgressBeyondHero, type DrilldownGroup } from "../common/statsData";
 import { categoryKeys } from "../common/filterSchema";
-import { bookFilters } from "./filters";
+import { bookFilters, pageState } from "./filters";
 
 const Stats = ({
   data,
@@ -99,6 +99,7 @@ const Stats = ({
             yearType={yearType}
             allTime={bookTotals(upTo)}
             inYear={booksInYear(data, yearTo)}
+            onScope={(next) => pageState.dispatch({ type: "scope", yearTo, yearType: next })}
           />
           <StatSummary
             icon={<ShowChart />}

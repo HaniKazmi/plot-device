@@ -1,8 +1,9 @@
 import { useTheme } from "@mui/material";
 import { SunburstSeries } from "@highcharts/react/series/Sunburst";
 import type {} from "@mui/material/themeCssVarsAugmentation";
-import { Chart } from "../highcharts";
+import { Chart, chartTooltipOptions } from "../highcharts";
 import { format } from "../utils/mathUtils";
+import { CONTROL_RADIUS, primaryWash } from "./typography";
 import type { SunburstEntry } from "./sunburstData";
 
 /**
@@ -97,6 +98,7 @@ const SunburstPlot = ({
           backgroundColor: "transparent",
           style: {
             color: theme.vars.palette.text.primary,
+            fontFamily: theme.typography.fontFamily,
           },
           events: {
             load: rootId ? syncBreadcrumbs(rootId) : undefined,
@@ -105,6 +107,7 @@ const SunburstPlot = ({
             render: leaves === "always" || hide ? undefined : dimLeafRing(leafLevel),
           },
         },
+        tooltip: chartTooltipOptions(theme),
       }}
     >
       <SunburstSeries
@@ -113,11 +116,46 @@ const SunburstPlot = ({
           allowTraversingTree: true,
           rootId,
           name: "All",
+          borderColor: theme.vars.palette.background.paper,
+          borderWidth: 1.5,
+          breadcrumbs: {
+            position: { align: "left" },
+            separator: {
+              text: "\u203A",
+              style: { color: theme.vars.palette.text.secondary, fontSize: "13px" },
+            },
+            buttonTheme: {
+              fill: "transparent",
+              stroke: theme.vars.palette.divider,
+              "stroke-width": 1,
+              r: CONTROL_RADIUS,
+              padding: 5,
+              style: {
+                color: theme.vars.palette.text.primary,
+                fontSize: "12px",
+                fontWeight: "500",
+                fontFamily: theme.typography.fontFamily,
+              },
+              states: {
+                hover: {
+                  fill: primaryWash(theme, 0.12),
+                  stroke: theme.vars.palette.primary.main,
+                  style: { color: theme.vars.palette.primary.main },
+                },
+                select: {
+                  fill: "transparent",
+                  stroke: "transparent",
+                  style: { color: theme.vars.palette.text.secondary, fontWeight: "600" },
+                },
+              },
+            },
+          },
           // Highcharts sets `width = 1px` on any slice whose outer arc is narrower than one 16px
           // line of text, yet still creates and measures its SVG `<text>` via `getBBox()` before
           // hiding it. Filtering before creation skips hundreds of unreadable ring-3 labels on
           // dense libraries (e.g. Shows) without dropping any label that could actually fit.
           dataLabels: {
+            style: { fontWeight: "500" },
             filter: {
               property: "outerArcLength",
               operator: ">=",

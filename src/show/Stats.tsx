@@ -51,7 +51,7 @@ import {
 import { useSelectBox } from "../common/SelectBoxHook";
 import "../utils/arrayUtils";
 import { categoryKeys } from "../common/filterSchema";
-import { showFilters } from "./filters";
+import { pageState, showFilters } from "./filters";
 
 const Stats = ({
   data,
@@ -98,6 +98,7 @@ const Stats = ({
             yearType={yearType}
             allTime={allTimeTotals(upTo)}
             inYear={seasonsInYear(data, yearTo)}
+            onScope={(next) => pageState.dispatch({ type: "scope", yearTo, yearType: next })}
           />
           <StatSummary
             icon={<ShowChart />}

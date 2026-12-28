@@ -16,6 +16,7 @@ import { MEDIA_LAZY } from "../app/mediaLazy";
 import { allInFlight, hasNow, unionTotals, type NowElection } from "./adapter";
 import type { NowPanel, OmniItem } from "../common/medium";
 import { OMNIBUS_SECTIONS } from "./sections";
+import { pageState } from "./filters";
 import { MEDIA as MEDIA_ORDER, mediumToColour, mediumToLabel, type Colour, type Medium } from "../utils/types";
 import { shapeIsExact, shapeToArrangement, shapeToPinnedAspect, useCardArrangement } from "../common/cardArrangement";
 import { useScheme } from "../common/useScheme";
@@ -112,6 +113,7 @@ const Stats = ({
             // The years figure is dropped: inside one year it can only ever read 1.
             inYear={{ hours: inYear.hours, items: inYear.items }}
             span={beside ? COLUMN_SPAN : undefined}
+            onScope={(next) => pageState.dispatch({ type: "scope", yearTo, yearType: next })}
           />
           {/* A figure no one tab can state: a series held by two media is one franchise here and
               one on each of their tabs, so the union's count is not the three counts added up.

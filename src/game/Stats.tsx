@@ -59,7 +59,7 @@ import type { ReactNode } from "react";
 import { useSelectBox } from "../common/SelectBoxHook";
 import "../utils/arrayUtils";
 import { categoryKeys } from "../common/filterSchema";
-import { gameFilters } from "./filters";
+import { gameFilters, pageState } from "./filters";
 
 const Stats = ({
   data,
@@ -106,6 +106,7 @@ const Stats = ({
             yearType={yearType}
             allTime={gamesAndHours(upTo)}
             inYear={gamesAndHours(data.filter((game) => game.startDate.year === yearTo))}
+            onScope={(next) => pageState.dispatch({ type: "scope", yearTo, yearType: next })}
           />
           <StatSummary
             icon={<ShowChart />}

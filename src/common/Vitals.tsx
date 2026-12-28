@@ -1,5 +1,5 @@
 import { Timer, Update } from "@mui/icons-material";
-import { Box, Card, CardContent, CardHeader, Divider, Stack, Typography, type Theme } from "@mui/material";
+import { Box, ButtonBase, Card, CardContent, CardHeader, Divider, Stack, Typography, type Theme } from "@mui/material";
 import Grid from "@mui/material/Grid";
 import type { ReactNode } from "react";
 import { format } from "../utils/mathUtils";
@@ -12,7 +12,7 @@ import { ProportionalBar } from "./ProportionalBar";
 import { scopeLabel } from "./scope";
 import { groupTotals } from "./statsData";
 import { INLINE_SWATCH_SIZE, Swatch } from "./Swatch";
-import { dimSx, LABEL_SX, MUTED_FIGURE_SX } from "./typography";
+import { dimSx, focusRingSx, LABEL_SX, MUTED_FIGURE_SX, primaryWash } from "./typography";
 
 type StatCardSpan = { xs?: number; sm?: number; md?: number | "grow" };
 
@@ -20,11 +20,31 @@ const STAT_CARD = "stat-card";
 const FIGURES_ABREAST = `@container ${STAT_CARD} (min-width: 320px)`;
 
 const STAT_CARD_SX = { height: "100%", containerType: "inline-size", containerName: STAT_CARD } as const;
+const clickableCardSx = (theme: Theme) => ({
+  ...STAT_CARD_SX,
+  transition: "border-color 0.15s, box-shadow 0.15s",
+  "@media (hover: hover)": {
+    "&:hover": {
+      borderColor: primaryWash(theme, 0.45),
+    },
+  },
+});
 const SCOPED_STAT_CARD_SX = {
   ...STAT_CARD_SX,
   boxShadow: (theme: Theme) => `inset 0 3px 0 0 ${theme.vars.palette.primary.main}`,
   borderColor: "primary.main",
 } as const;
+const cardButtonSx = (theme: Theme) => ({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "stretch",
+  justifyContent: "flex-start",
+  width: "100%",
+  height: "100%",
+  textAlign: "left",
+  borderRadius: "inherit",
+  ...focusRingSx(theme, -2),
+});
 const FIGURES_SX = {
   flexDirection: "column",
   [FIGURES_ABREAST]: { flexDirection: "row", justifyContent: "space-evenly" },
@@ -47,6 +67,7 @@ export const StatCard = ({
   content,
   span,
   scoped,
+  onClick,
 }: {
   icon: ReactNode;
   title: ReactNode;
@@ -54,6 +75,8 @@ export const StatCard = ({
   content: [string, number][];
   scoped?: boolean;
   span?: StatCardSpan;
+  /** Makes the whole card a scope toggle when no `action` control sits inside its header. */
+  onClick?: () => void;
 }) => {
   const formattedContent = (
     <Stack
@@ -87,6 +110,21 @@ export const StatCard = ({
       ))}
     </Stack>
   );
+  const body = (
+    <>
+      <CardHeader
+        title={title}
+        avatar={icon}
+        sx={{ paddingBottom: "5px" }}
+        action={action}
+        slotProps={{
+          title: { variant: "h6" },
+        }}
+      />
+      <CardContent sx={{ paddingTop: "5px" }}>{formattedContent}</CardContent>
+    </>
+  );
+
   return (
     <Grid
       size={{
@@ -96,17 +134,18 @@ export const StatCard = ({
         ...span,
       }}
     >
-      <Card sx={scoped ? SCOPED_STAT_CARD_SX : STAT_CARD_SX}>
-        <CardHeader
-          title={title}
-          avatar={icon}
-          sx={{ paddingBottom: "5px" }}
-          action={action}
-          slotProps={{
-            title: { variant: "h6" },
-          }}
-        />
-        <CardContent sx={{ paddingTop: "5px" }}>{formattedContent}</CardContent>
+      <Card sx={scoped ? SCOPED_STAT_CARD_SX : onClick ? clickableCardSx : STAT_CARD_SX}>
+        {onClick ? (
+          <ButtonBase
+            onClick={onClick}
+            aria-pressed={scoped}
+            sx={cardButtonSx}
+          >
+            {body}
+          </ButtonBase>
+        ) : (
+          body
+        )}
       </Card>
     </Grid>
   );
@@ -137,12 +176,15 @@ export const YearVitalsPair = ({
   allTime,
   inYear,
   span,
+  onScope,
 }: {
   yearTo: YearNumber;
   yearType: YearType;
   allTime: Record<string, number>;
   inYear: Record<string, number>;
   span?: StatCardSpan;
+  /** Switches the page's year scope directly when either card is pressed. */
+  onScope?: (yearType: YearType) => void;
 }) => (
   <>
     <StatCard
@@ -151,6 +193,7 @@ export const YearVitalsPair = ({
       scoped={yearType === "upto"}
       content={statRows(allTime)}
       span={span}
+      onClick={onScope ? () => onScope("upto") : undefined}
     />
     <StatCard
       icon={<Update />}
@@ -158,6 +201,7 @@ export const YearVitalsPair = ({
       scoped={yearType === "matching"}
       content={statRows(inYear)}
       span={span}
+      onClick={onScope ? () => onScope("matching") : undefined}
     />
   </>
 );
