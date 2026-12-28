@@ -56,7 +56,7 @@ import {
 import "../utils/arrayUtils";
 import { useScheme } from "../common/useScheme";
 import { categoryKeys } from "../common/filterSchema";
-import { movieFilters } from "./filters";
+import { movieFilters, pageState } from "./filters";
 
 const Stats = ({
   data,
@@ -96,6 +96,7 @@ const Stats = ({
             yearType={yearType}
             allTime={allTimeTotals(upTo)}
             inYear={filmsInYear(data, yearTo)}
+            onScope={(next) => pageState.dispatch({ type: "scope", yearTo, yearType: next })}
           />
           <StatSummary
             icon={<ShowChart />}

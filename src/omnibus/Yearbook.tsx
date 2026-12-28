@@ -1,10 +1,10 @@
 import { CalendarMonth } from "@mui/icons-material";
-import { Box, ButtonBase, CardContent, Stack, Typography } from "@mui/material";
+import { Box, ButtonBase, CardContent, Stack, Typography, type Theme } from "@mui/material";
 import type { YearNumber } from "../common/date";
 import { SectionHeader } from "../common/SectionHeader";
 import { ExpandableCard } from "../common/ExpandableCard";
 import { all, stated } from "../common/population";
-import { focusRingSx, MUTED_FIGURE_SX } from "../common/typography";
+import { focusRingSx, MUTED_FIGURE_SX, NUMERIC_LABEL_SX, primaryWash } from "../common/typography";
 import { useElementWidth } from "../common/useElementReading";
 import { usePhone } from "../common/breakpoints";
 import { CARD_LIST } from "../common/cardStep";
@@ -35,7 +35,33 @@ const TILE_ROWS: readonly (readonly Medium[])[] = [["game"], ["show", "book"], [
 const ROWS_SHOWN = 1;
 const PHONE_ROWS_SHOWN = 2;
 
-const YEAR_PRESS_SX = { borderRadius: 1, paddingX: 0.5, marginLeft: -0.5 } as const;
+const yearTileFrameSx = (theme: Theme) => ({
+  padding: { xs: 1, sm: 1.25 },
+  borderRadius: 1.5,
+  border: `1px solid color-mix(in srgb, ${theme.vars.palette.divider} 65%, transparent)`,
+  backgroundColor: `color-mix(in srgb, ${theme.vars.palette.divider} 14%, transparent)`,
+  transition: "border-color 0.15s",
+  "@media (hover: hover)": {
+    "&:hover": {
+      borderColor: primaryWash(theme, 0.4),
+    },
+  },
+});
+
+const yearPressSx = (theme: Theme) => ({
+  borderRadius: 1,
+  padding: "1px 6px",
+  marginLeft: "-6px",
+  color: theme.vars.palette.text.primary,
+  transition: "background-color 0.15s, color 0.15s",
+  "@media (hover: hover)": {
+    "&:hover": {
+      backgroundColor: primaryWash(theme, 0.12),
+      color: theme.vars.palette.primary.main,
+    },
+  },
+  ...focusRingSx(theme, 1),
+});
 
 const FIGURES_SX = {
   display: { xs: "grid", sm: "flex" },
@@ -132,7 +158,10 @@ const YearTile = ({
   });
 
   return (
-    <Stack spacing={0.5}>
+    <Stack
+      spacing={0.5}
+      sx={yearTileFrameSx}
+    >
       <Stack
         direction="row"
         sx={{ alignItems: "baseline", flexWrap: "wrap", columnGap: 1.5, rowGap: 0.25 }}
@@ -140,9 +169,14 @@ const YearTile = ({
         <ButtonBase
           onClick={() => onYear(year.year)}
           aria-label={`In ${year.year}`}
-          sx={(theme) => ({ ...YEAR_PRESS_SX, ...focusRingSx(theme) })}
+          sx={yearPressSx}
         >
-          <Typography variant="h6">{year.year}</Typography>
+          <Typography
+            variant="h6"
+            sx={{ fontVariantNumeric: NUMERIC_LABEL_SX.fontVariantNumeric, color: "inherit", lineHeight: 1.25 }}
+          >
+            {year.year}
+          </Typography>
         </ButtonBase>
         <Typography
           variant="body2"

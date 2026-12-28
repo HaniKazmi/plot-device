@@ -7,7 +7,7 @@ import { ProportionalBar } from "./ProportionalBar";
 import { Swatch } from "./Swatch";
 import { ValueLink } from "./ValueLink";
 import { SectionHeader } from "./SectionHeader";
-import { dimSx } from "./typography";
+import { dimSx, MUTED_FIGURE_SX } from "./typography";
 import { useSelectBox } from "./SelectBoxHook";
 import { topNWithOther, type TopGroup } from "./statsData";
 import { stated } from "./population";
@@ -46,6 +46,22 @@ interface TopListCardProps<O extends string, T> {
  * varies: its option list (whose order feeds that offset), an icon per option, how to group, and
  * its colour vocabularies.
  */
+const ROW_SX = {
+  alignItems: "center",
+  padding: "3px 6px",
+  marginX: "-6px",
+  borderRadius: 1,
+  cursor: "default",
+  "@media (hover: hover)": {
+    "&:hover": { backgroundColor: "action.hover" },
+  },
+} as const;
+
+const COUNT_SX = { flexShrink: 0, fontVariantNumeric: "tabular-nums" } as const;
+const SHARE_SX = { ...MUTED_FIGURE_SX, flexShrink: 0, minWidth: 32, textAlign: "right", fontSize: 12 } as const;
+
+const formatShare = (percent: number) => (percent > 0 && percent < 1 ? "<1%" : `${Math.round(percent)}%`);
+
 const TopListCard = <O extends string, T>(props: TopListCardProps<O, T>) => {
   const { options, icons, groups, colourOf, measureLabel, categories } = props;
   const scheme = useScheme();
@@ -91,9 +107,9 @@ const TopListCard = <O extends string, T>(props: TopListCardProps<O, T>) => {
           />
           <Stack
             direction="column"
-            spacing={1}
+            spacing={0.5}
             sx={{
-              mt: 2,
+              mt: 1.75,
             }}
           >
             {items.map((item) => (
@@ -104,9 +120,8 @@ const TopListCard = <O extends string, T>(props: TopListCardProps<O, T>) => {
                 onMouseEnter={() => setHovered(item.name)}
                 onMouseLeave={() => setHovered(null)}
                 sx={{
-                  alignItems: "center",
+                  ...ROW_SX,
                   ...dimSx(hovered, item.name),
-                  cursor: "default",
                 }}
               >
                 <Swatch
@@ -131,10 +146,18 @@ const TopListCard = <O extends string, T>(props: TopListCardProps<O, T>) => {
                 </Typography>
                 <Typography
                   variant="body2"
-                  sx={{ flexShrink: 0 }}
+                  sx={COUNT_SX}
                 >
                   {stated(item.count, measureLabel)}
                 </Typography>
+                {Number.isFinite(item.percent) && (
+                  <Typography
+                    variant="caption"
+                    sx={SHARE_SX}
+                  >
+                    {formatShare(item.percent)}
+                  </Typography>
+                )}
               </Stack>
             ))}
           </Stack>

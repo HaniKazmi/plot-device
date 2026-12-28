@@ -1,6 +1,6 @@
 import { useTheme } from "@mui/material";
 import type {} from "@mui/material/themeCssVarsAugmentation";
-import { Chart, Series, XAxis, YAxis, PlotOptions, Tooltip, Legend } from "../highcharts";
+import { Chart, Series, XAxis, YAxis, PlotOptions, Tooltip, Legend, chartTooltipOptions } from "../highcharts";
 import type { Colour } from "../utils/types";
 import type { Year, YearMonth } from "./date";
 
@@ -34,6 +34,11 @@ const BarchartPlot = ({
   share,
 }: BarchartPlotProps) => {
   const theme = useTheme();
+  const axisLabelStyle = {
+    color: theme.vars.palette.text.secondary,
+    fontSize: "11px",
+    fontVariantNumeric: "tabular-nums",
+  } as Record<string, string>;
 
   return (
     <Chart
@@ -43,6 +48,7 @@ const BarchartPlot = ({
           backgroundColor: "transparent",
           style: {
             color: theme.vars.palette.text.primary,
+            fontFamily: theme.typography.fontFamily,
           },
         },
       }}
@@ -50,11 +56,9 @@ const BarchartPlot = ({
       <XAxis
         type="category"
         categories={dates.map((date) => date.toString())}
-        labels={{
-          style: {
-            color: theme.vars.palette.text.primary,
-          } as Record<string, string>,
-        }}
+        lineColor={theme.vars.palette.divider}
+        tickLength={0}
+        labels={{ style: axisLabelStyle }}
       />
       <YAxis
         title={{
@@ -64,21 +68,22 @@ const BarchartPlot = ({
         floor={isRank ? 1 : undefined}
         max={share ? 100 : undefined}
         minTickInterval={1}
-        labels={{
-          style: {
-            color: theme.vars.palette.text.primary,
-          } as Record<string, string>,
-        }}
+        gridLineColor={theme.vars.palette.divider}
+        labels={{ style: axisLabelStyle }}
         endOnTick={false}
       />
       <PlotOptions
         {...({
           column: {
             stacking: "normal",
+            borderRadius: 3,
+            borderWidth: 1,
+            borderColor: theme.vars.palette.background.paper,
             dataLabels: {
               enabled: false,
             },
-            groupPadding: 0,
+            pointPadding: 0.06,
+            groupPadding: 0.06,
             events: {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               click: (event: any) => {
@@ -99,8 +104,21 @@ const BarchartPlot = ({
           },
           area: {
             stacking: "normal",
+            fillOpacity: 0.72,
+            lineWidth: 1.5,
+            marker: {
+              enabled: false,
+              states: { hover: { enabled: true, radius: 4 } },
+            },
           },
           spline: {
+            lineWidth: 3.5,
+            marker: {
+              enabled: true,
+              radius: 3.5,
+              lineWidth: 1.5,
+              lineColor: theme.vars.palette.background.paper,
+            },
             tooltip: {
               pointFormat:
                 '<span style="color:{series.color}">\u25CF</span> {series.name}: <b>{point.tooltip}</b><br/>',
@@ -113,6 +131,7 @@ const BarchartPlot = ({
         its dim, and the dim is what isolates a series across the whole chart rather than
         inside the one column under the pointer. */}
       <Tooltip
+        {...chartTooltipOptions(theme)}
         valueSuffix={share ? "%" : undefined}
         valueDecimals={share ? 1 : undefined}
       />
@@ -127,8 +146,23 @@ const BarchartPlot = ({
         enabled={groups.length > 1}
         verticalAlign="top"
         align="left"
+        symbolRadius={6}
+        symbolHeight={9}
+        symbolWidth={9}
+        itemDistance={14}
+        padding={4}
+        margin={12}
         itemStyle={{
           color: theme.vars.palette.text.primary,
+          fontSize: "12px",
+          fontWeight: "500",
+        }}
+        itemHoverStyle={{
+          color: theme.vars.palette.primary.main,
+        }}
+        itemHiddenStyle={{
+          color: theme.vars.palette.text.disabled,
+          textDecoration: "none",
         }}
       />
       {results.map((values, groupindex) => (
@@ -142,7 +176,6 @@ const BarchartPlot = ({
           options={{
             name: groups[groupindex].name,
             color: groups.length === 1 ? theme.palette.primary.main : groups[groupindex].colour,
-            lineWidth: 4,
           }}
         />
       ))}
