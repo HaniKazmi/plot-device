@@ -155,9 +155,18 @@ export const TimelineSection = ({
   const [chosenSpan, setSpan] = useState<YearSpan | undefined>(undefined);
   const [hoveredGroup, setHoveredGroup] = useHoverDim();
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
-  const activeSelected =
-    selectedGroup && colourKey?.entries.some((entry) => entry.value === selectedGroup) ? selectedGroup : null;
-  const highlightedGroup = hoveredGroup ?? activeSelected;
+  const keyField = colourKey?.field;
+  const [prevKeyField, setPrevKeyField] = useState(keyField);
+  if (prevKeyField !== keyField) {
+    setPrevKeyField(keyField);
+    setSelectedGroup(null);
+    setHoveredGroup(null);
+  }
+  const hasKeyEntry = (value: string | null) =>
+    value !== null && (colourKey?.entries.some((entry) => entry.value === value) ?? false);
+  const activeSelected = hasKeyEntry(selectedGroup) ? selectedGroup : null;
+  const activeHovered = hasKeyEntry(hoveredGroup) ? hoveredGroup : null;
+  const highlightedGroup = activeHovered ?? activeSelected;
   const [open, openedCard] = useOpenedCard();
   const { active } = useNothingMatches();
   const scopeTo = (year: YearNumber) => dispatch({ type: "scope", yearTo: year, yearType: "matching" });
@@ -229,7 +238,14 @@ export const TimelineSection = ({
           highlighted={highlightedGroup}
           selected={activeSelected}
           onHover={setHoveredGroup}
-          onSelect={(value) => setSelectedGroup((prev) => (prev === value ? null : value))}
+          onSelect={(value) => {
+            if (activeSelected === value) {
+              setSelectedGroup(null);
+              setHoveredGroup(null);
+            } else {
+              setSelectedGroup(value);
+            }
+          }}
           bordered
         />
       )}

@@ -805,50 +805,6 @@ export const buildSteppedPillPath = (
   return parts.join(" ");
 };
 
-/**
- * Where a single-day moment's tinted capsule pill sits relative to its date anchor.
- *
- * 1. Fits the full pill without truncation if either gap holds it (preferring left, honouring `rightUsed`).
- * 2. Otherwise fits a truncated pill (`widthPx` clamped to the larger usable gap) whenever that gap is
- *    at least `minPillWidth` wide — enough for a readable title prefix + ellipsis.
- * 3. Only falls back to a bare circular dot-in-pill (`"dot"`) when neither gap holds `minPillWidth`.
- */
-export const decideMomentPlacement = ({
-  pillWidth,
-  minPillWidth,
-  capWidth,
-  leftWidth,
-  rightWidth,
-  rightUsed,
-}: {
-  pillWidth: number;
-  minPillWidth: number;
-  capWidth: number;
-  leftWidth: number;
-  rightWidth: number;
-  rightUsed: boolean;
-}): { placement: MomentPlacement; widthPx: number; rightUsed: boolean } => {
-  const leftRoom = Math.floor(leftWidth + Math.min(capWidth, rightWidth));
-  const rightRoom = Math.floor(rightWidth + Math.min(capWidth, leftWidth));
-
-  if (!rightUsed && pillWidth <= leftRoom) {
-    return { placement: "left", widthPx: pillWidth, rightUsed: false };
-  }
-  if (pillWidth <= rightRoom) {
-    return { placement: "right", widthPx: pillWidth, rightUsed: true };
-  }
-
-  const usableLeft = rightUsed ? 0 : leftRoom;
-  if (usableLeft >= minPillWidth && usableLeft >= rightRoom) {
-    return { placement: "left", widthPx: usableLeft, rightUsed: false };
-  }
-  if (rightRoom >= minPillWidth) {
-    return { placement: "right", widthPx: rightRoom, rightUsed: true };
-  }
-
-  return { placement: "dot", widthPx: 0, rightUsed };
-};
-
 export interface MultiMomentRowInput {
   pillWidth: number;
   leftWidth: number;
@@ -863,13 +819,12 @@ export interface MultiMomentRowDecision {
 }
 
 /**
- * Places every row of a multi-row combined moment pill onto a single shared side (`"left"` or
+ * Places every row of a single- or multi-row moment pill onto one shared side (`"left"` or
  * `"right"`, with individual crowded rows still allowed to collapse to `"dot"`), so titles never
  * alternate sides within one pill.
  *
  * Scores both sides by full titles fitted, then total titles shown (including truncated pills
- * `>= minPillWidth`), then total visible width — preferring `"left"` on ties to match
- * `decideMomentPlacement`.
+ * `>= minPillWidth`), then total visible width — preferring `"left"` on ties.
  */
 export const decideMultiMomentPlacement = (
   rows: readonly MultiMomentRowInput[],

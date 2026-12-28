@@ -90,8 +90,6 @@ const MOMENT_TEXT_PAD = 8;
 const MOMENT_PILL_CHROME = MOMENT_OUTER_PAD + MOMENT_DOT_SIZE + MOMENT_DOT_GAP + MOMENT_TEXT_PAD;
 const MOMENT_CAP_PX = BAR_HEIGHT / 2;
 const MOMENT_CLEARANCE_PX = BAR_HEIGHT / 2 + 2;
-/** Minimum half-width of the vertical spine joining rows of a stepped multi-row pill. */
-const MIN_SPINE_HALF_PX = 5;
 /** Minimum gap width worth rendering a truncated moment pill (dot + ~5 chars + ellipsis). */
 const MIN_MOMENT_PILL_PX = 58;
 /** Small breathing gap between a moment pill and an adjacent bar or dot on the same row. */
@@ -246,6 +244,8 @@ type MomentRowLayout = {
   /** Pill horizontal bounds in pixels relative to the moment's own `<g>` origin (`0` = date center). */
   leftPx: number;
   rightPx: number;
+  /** Dot center X in pixels relative to the moment's `<g>` origin, shared across all rows of a pill. */
+  dotX: number;
   /** Hit/anchor horizontal bounds in SVG pixels for this specific row. */
   hitLeftPx: number;
   hitRightPx: number;
@@ -363,31 +363,74 @@ const placeLabels = (
       });
 
       const decisions = decideMultiMomentPlacement(rowMetrics, MIN_MOMENT_PILL_PX, MOMENT_CAP_PX);
+      const sharedSide = decisions.find((decision) => decision.placement !== "dot")?.placement ?? "dot";
+
+      // Share one consistent dot-spine edge across all rows of the pill (clamped inside the SVG)
+      // so the dot column stays dead-straight and never jogs or clips past the chart edges.
+      const spineCap =
+        sharedSide === "right"
+          ? Math.min(MOMENT_CAP_PX, Math.max(0, xPx), ...rowMetrics.map((metric) => metric.leftWidth))
+          : sharedSide === "left"
+            ? Math.min(MOMENT_CAP_PX, Math.max(0, gridPx - xPx), ...rowMetrics.map((metric) => metric.rightWidth))
+            : MOMENT_CAP_PX;
+      const dotOnlyLeft = Math.max(-xPx, Math.min(gridPx - xPx - BAR_HEIGHT, -BAR_HEIGHT / 2));
+
       const rawRows = decisions.map((decision, j) => {
         const { leftWidth, rightWidth } = rowMetrics[j];
-        rightUsed[event.rowNumber + j] = decision.rightUsed;
+        let placement = decision.placement;
+        let left = dotOnlyLeft;
+        let right = dotOnlyLeft + BAR_HEIGHT;
+        let dotX = dotOnlyLeft + BAR_HEIGHT / 2;
+        let nextRightUsed = decision.rightUsed;
 
-        let left = -BAR_HEIGHT / 2;
-        let right = BAR_HEIGHT / 2;
-        if (decision.placement === "left") {
-          left = Math.max(-leftWidth, Math.min(MOMENT_CAP_PX, rightWidth) - decision.widthPx);
-          right = left + decision.widthPx;
-        } else if (decision.placement === "right") {
-          left = -Math.min(MOMENT_CAP_PX, leftWidth);
-          right = left + decision.widthPx;
+        if (sharedSide === "right") {
+          const spineLeft = -spineCap;
+          dotX = spineLeft + BAR_HEIGHT / 2;
+          if (placement === "right") {
+            const width = Math.min(decision.widthPx, Math.floor(rightWidth + spineCap));
+            if (width >= MIN_MOMENT_PILL_PX) {
+              left = spineLeft;
+              right = spineLeft + width;
+            } else {
+              placement = "dot";
+              left = spineLeft;
+              right = spineLeft + BAR_HEIGHT;
+              nextRightUsed = rowMetrics[j].rightUsed;
+            }
+          } else {
+            left = spineLeft;
+            right = spineLeft + BAR_HEIGHT;
+          }
+        } else if (sharedSide === "left") {
+          const spineRight = spineCap;
+          dotX = spineRight - BAR_HEIGHT / 2;
+          if (placement === "left") {
+            const width = Math.min(decision.widthPx, Math.floor(leftWidth + spineCap));
+            if (width >= MIN_MOMENT_PILL_PX) {
+              right = spineRight;
+              left = spineRight - width;
+            } else {
+              placement = "dot";
+              right = spineRight;
+              left = spineRight - BAR_HEIGHT;
+              nextRightUsed = rowMetrics[j].rightUsed;
+            }
+          } else {
+            right = spineRight;
+            left = spineRight - BAR_HEIGHT;
+          }
         }
-        if (rowSpan > 1) {
-          left = Math.min(left, -MIN_SPINE_HALF_PX);
-          right = Math.max(right, MIN_SPINE_HALF_PX);
-        }
+
+        rightUsed[event.rowNumber + j] = nextRightUsed;
 
         return {
-          placement: decision.placement,
+          placement,
           left,
           right,
+          dotX,
           minLeft: -leftWidth,
           maxRight: rightWidth,
-          isDot: decision.placement === "dot",
+          isDot: placement === "dot",
         };
       });
 
@@ -396,6 +439,7 @@ const placeLabels = (
         placement: row.placement,
         leftPx: row.left,
         rightPx: row.right,
+        dotX: row.dotX,
         hitLeftPx: xPx + row.left,
         hitRightPx: xPx + row.right,
       }));
@@ -493,7 +537,8 @@ const memberIndexAtY = (event: PlacedTimelineData, beneathRow: number | undefine
   const rowSpan = event.rowSpan ?? 1;
   if (rowSpan <= 1) return 0;
   const topY = rowY(event.rowNumber, beneathRow);
-  return Math.min(rowSpan - 1, Math.max(0, Math.floor((my - topY) / ROW_HEIGHT)));
+  // Match `buildSteppedPillPath`, which splits adjacent rows at `i * ROW_HEIGHT - ROW_PADDING / 2`.
+  return Math.min(rowSpan - 1, Math.max(0, Math.floor((my - topY + ROW_PADDING / 2) / ROW_HEIGHT)));
 };
 
 const hitAtPoint = (
@@ -542,7 +587,7 @@ const layoutTimeline = (timelineData: TimelineData[]) => {
   const markers = yearMarkers(ticks);
   const todayPercent =
     earliestStart && gridEnd && earliestStart.lte(CURRENT_PLAINDATE) && CURRENT_PLAINDATE.lte(gridEnd)
-      ? percentAtDate(earliestStart, CURRENT_PLAINDATE, totalDays)
+      ? percentAtDate(earliestStart, CURRENT_PLAINDATE, totalDays, 1)
       : undefined;
   return { validData, earliestStart, gridEnd, totalDays, ticks, markers, todayPercent };
 };
@@ -1480,16 +1525,10 @@ const TimelineText = ({
         )}
         {members.map((member, memberIndex) => {
           const row = layoutInfo.rows[memberIndex];
-          const dotCenterX =
-            row.placement === "dot"
-              ? 0
-              : row.placement === "left"
-                ? row.rightPx - MOMENT_OUTER_PAD - MOMENT_DOT_SIZE / 2
-                : row.leftPx + MOMENT_OUTER_PAD + MOMENT_DOT_SIZE / 2;
           return (
             <circle
               key={`dot-${member.key}`}
-              cx={dotCenterX}
+              cx={row.dotX}
               cy={memberIndex * ROW_HEIGHT + BAR_HEIGHT / 2}
               r={MOMENT_DOT_SIZE / 2}
               fill={member.colour}
