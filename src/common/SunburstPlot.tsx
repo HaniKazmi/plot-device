@@ -3,7 +3,7 @@ import { SunburstSeries } from "@highcharts/react/series/Sunburst";
 import type {} from "@mui/material/themeCssVarsAugmentation";
 import { Chart, chartTooltipOptions } from "../highcharts";
 import { format } from "../utils/mathUtils";
-import { CONTROL_RADIUS, primaryWash } from "./typography";
+import { CONTROL_RADIUS, primaryWash, RAIL_CHIP_HEIGHT } from "./typography";
 import type { SunburstEntry } from "./sunburstData";
 
 /**
@@ -125,11 +125,12 @@ const SunburstPlot = ({
               style: { color: theme.vars.palette.text.secondary, fontSize: "13px" },
             },
             buttonTheme: {
-              fill: "transparent",
+              fill: "none",
               stroke: theme.vars.palette.divider,
               "stroke-width": 1,
+              height: RAIL_CHIP_HEIGHT,
               r: CONTROL_RADIUS,
-              padding: 5,
+              padding: 6,
               style: {
                 color: theme.vars.palette.text.primary,
                 fontSize: "12px",
@@ -143,8 +144,8 @@ const SunburstPlot = ({
                   style: { color: theme.vars.palette.primary.main },
                 },
                 select: {
-                  fill: "transparent",
-                  stroke: "transparent",
+                  fill: "none",
+                  "stroke-width": 0,
                   style: { color: theme.vars.palette.text.secondary, fontWeight: "600" },
                 },
               },

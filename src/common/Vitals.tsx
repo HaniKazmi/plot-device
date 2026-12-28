@@ -26,11 +26,13 @@ const clickableCardSx = (theme: Theme) => ({
   "@media (hover: hover)": {
     "&:hover": {
       borderColor: primaryWash(theme, 0.45),
+      boxShadow: `inset 0 3px 0 0 ${primaryWash(theme, 0.35)}`,
     },
   },
 });
 const SCOPED_STAT_CARD_SX = {
   ...STAT_CARD_SX,
+  transition: "border-color 0.15s, box-shadow 0.15s",
   boxShadow: (theme: Theme) => `inset 0 3px 0 0 ${theme.vars.palette.primary.main}`,
   borderColor: "primary.main",
 } as const;

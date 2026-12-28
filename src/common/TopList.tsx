@@ -52,9 +52,6 @@ const ROW_SX = {
   marginX: "-6px",
   borderRadius: 1,
   cursor: "default",
-  "@media (hover: hover)": {
-    "&:hover": { backgroundColor: "action.hover" },
-  },
 } as const;
 
 const COUNT_SX = { flexShrink: 0, fontVariantNumeric: "tabular-nums" } as const;
@@ -122,6 +119,7 @@ const TopListCard = <O extends string, T>(props: TopListCardProps<O, T>) => {
                 sx={{
                   ...ROW_SX,
                   ...dimSx(hovered, item.name),
+                  backgroundColor: hovered === item.name ? "action.hover" : undefined,
                 }}
               >
                 <Swatch

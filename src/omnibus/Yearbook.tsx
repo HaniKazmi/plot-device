@@ -40,12 +40,6 @@ const yearTileFrameSx = (theme: Theme) => ({
   borderRadius: 1.5,
   border: `1px solid color-mix(in srgb, ${theme.vars.palette.divider} 65%, transparent)`,
   backgroundColor: `color-mix(in srgb, ${theme.vars.palette.divider} 14%, transparent)`,
-  transition: "border-color 0.15s",
-  "@media (hover: hover)": {
-    "&:hover": {
-      borderColor: primaryWash(theme, 0.4),
-    },
-  },
 });
 
 const yearPressSx = (theme: Theme) => ({

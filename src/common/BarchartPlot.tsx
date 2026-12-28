@@ -76,7 +76,7 @@ const BarchartPlot = ({
         {...({
           column: {
             stacking: "normal",
-            borderRadius: 3,
+            borderRadius: { radius: 3, where: "end" },
             borderWidth: 1,
             borderColor: theme.vars.palette.background.paper,
             dataLabels: {
