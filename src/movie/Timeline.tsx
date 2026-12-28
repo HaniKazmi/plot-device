@@ -70,6 +70,7 @@ const MovieTimeline = ({ data, yearType, yearTo }: { data: Movie[]; yearType: Ye
       />
     ),
     colour: colour.fill(movie),
+    colourGroup: colour.group(movie),
     start: movie.startDate,
     end: movie.startDate,
     picture: pictureOf(movie, initialScope),

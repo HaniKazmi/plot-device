@@ -122,11 +122,13 @@ const ClockLabel = ({
 export const PictureClock = ({
   data,
   shape,
+  highlightedGroup,
   onOpen,
   onYear,
 }: {
   data: TimelineData[];
   shape: ArtworkShape;
+  highlightedGroup?: string | null;
   onOpen: (mark: TimelineData) => void;
   onYear?: (year: YearNumber) => void;
 }) => {
@@ -201,6 +203,7 @@ export const PictureClock = ({
                     height={pictureHeight}
                     lineStart={spans[index].lineStart}
                     lineEnd={spans[index].lineEnd}
+                    dimmed={highlightedGroup != null && item.colourGroup !== highlightedGroup}
                     onOpen={onOpen}
                   />
                 ))}

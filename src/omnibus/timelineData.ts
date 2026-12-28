@@ -10,6 +10,7 @@ import { mediumToShape, moduleOf, omniWork } from "../app/media";
 /** How one mark of the union is drawn: its colour, its hover card and its picture. */
 interface MarkDrawing {
   colourOf: (item: OmniItem) => Colour;
+  groupOf?: (item: OmniItem) => string | undefined;
   hoverCard: (item: OmniItem) => () => ReactNode;
   picture: (item: OmniItem) => (height: number, press: PicturePress) => ReactNode;
 }
@@ -30,6 +31,7 @@ const omniMark = (item: OmniItem, today: YearMonthDay, drawing: MarkDrawing): Ti
     name: omniTitle(item),
     tooltip: drawing.hoverCard(item),
     colour: drawing.colourOf(item),
+    colourGroup: drawing.groupOf?.(item),
     start,
     end,
     open: !item.closeDate,

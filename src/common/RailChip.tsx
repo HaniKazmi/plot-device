@@ -1,6 +1,6 @@
 import { Chip, type Theme } from "@mui/material";
 import type { ReactElement } from "react";
-import { COARSE_CONTROL_HEIGHT, RAIL_CHIP_HEIGHT } from "./typography";
+import { COARSE_CONTROL_HEIGHT, primaryWash, RAIL_CHIP_HEIGHT } from "./typography";
 
 /**
  * What every rail's chips are, beyond being chips.
@@ -58,6 +58,15 @@ const chipColourSx = (colour: string, active: boolean) =>
       }
     : { color: colour, borderColor: colour };
 
+const inViewChipSx = (theme: Theme) => ({
+  backgroundColor: primaryWash(theme, 0.1),
+  borderColor: primaryWash(theme, 0.35),
+  color: theme.vars.palette.primary.main,
+  "@media (hover: hover)": {
+    "&.MuiChip-clickable:hover": { backgroundColor: primaryWash(theme, 0.18) },
+  },
+});
+
 /**
  * One rail chip, exported so a caller can put chips of its own in the `leading` slot or beside the
  * rail's own controls.
@@ -76,6 +85,7 @@ const chipColourSx = (colour: string, active: boolean) =>
 export const RailChip = ({
   label,
   active,
+  inView,
   icon,
   ariaLabel,
   colour,
@@ -84,6 +94,8 @@ export const RailChip = ({
 }: {
   label?: string;
   active?: boolean;
+  /** Secondary highlight for items inside the current visible range (e.g. visible years on a timeline). */
+  inView?: boolean;
   icon?: ReactElement;
   ariaLabel?: string;
   colour?: string;
@@ -111,7 +123,7 @@ export const RailChip = ({
       // An array rather than one spread object: both halves state a rule for `& .MuiChip-icon`,
       // and a spread keeps only the later key, which puts the lit chip's glyph back on MUI's
       // beside-a-word offset.
-      sx={colour ? [base, chipColourSx(colour, !!active)] : base}
+      sx={colour ? [base, chipColourSx(colour, !!active)] : !active && inView ? [base, inViewChipSx] : base}
     />
   );
 };

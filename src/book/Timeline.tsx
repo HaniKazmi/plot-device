@@ -113,6 +113,7 @@ const BookTimeline = ({
             // The book that opens the series, so the bar's colour is that of the read it begins
             // with — the same book whose cover fronts the card behind it.
             colour: colour.fill(span.lead),
+            colourGroup: colour.group(span.lead),
             // The extent is the reads in scope, not the series': the year scope says which stretch
             // of time the chart is about, so a series reaching past it would carry the axis and the
             // year rail with it and draw a range the reader asked not to see. A genre narrowing is
@@ -130,6 +131,7 @@ const BookTimeline = ({
           name: book.name,
           tooltip: () => <BookHoverCard item={book} />,
           colour: colour.fill(book),
+          colourGroup: colour.group(book),
           start: book.startDate,
           end: book.endDate,
           open: !book.endDate,

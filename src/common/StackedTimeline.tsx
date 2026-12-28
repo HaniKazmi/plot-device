@@ -1,8 +1,8 @@
 import { Box } from "@mui/material";
 import { EventRibbon } from "./EventRibbon";
 import { LazyTooltip } from "./LazyTooltip";
-import { YearMonth, shortYear, type YearNumber } from "./date";
-import { buildTicks, type TimelineData } from "./timelineLayout";
+import { CURRENT_PLAINDATE, CURRENT_YEAR, YearMonth, YearMonthDay, shortYear, type YearNumber } from "./date";
+import { buildTicks, percentAtDate, type TimelineData } from "./timelineLayout";
 import { yearRows } from "./timelineStripData";
 import { useYearCut, YEARS_SHOWN } from "./useYearCut";
 
@@ -12,6 +12,14 @@ import { useYearCut, YEARS_SHOWN } from "./useYearCut";
  * wide of where its own February falls.
  */
 const YEAR_TICKS = buildTicks(YearMonth.get(2001, 1), YearMonth.get(2001, 12), 365);
+
+/** Where today sits on the current year's January–December track, so future months can recede. */
+const CURRENT_YEAR_START = YearMonthDay.get(CURRENT_YEAR, 1, 1);
+const CURRENT_TODAY_PERCENT = percentAtDate(
+  CURRENT_YEAR_START,
+  CURRENT_PLAINDATE,
+  CURRENT_YEAR_START.daysTo(YearMonthDay.get(CURRENT_YEAR, 12, 31)),
+);
 
 /**
  * The timeline as a row per year, the whole library on one screen at any width.
@@ -29,11 +37,13 @@ const YEAR_TICKS = buildTicks(YearMonth.get(2001, 1), YearMonth.get(2001, 12), 3
  */
 export const StackedTimeline = ({
   data,
+  highlightedGroup,
   onYear,
   onOpen,
   labelled,
 }: {
   data: TimelineData[];
+  highlightedGroup?: string | null;
   onYear: (year: YearNumber) => void;
   onOpen: (mark: TimelineData) => void;
   /** Whether a band wears its name where the whole of it fits on the band. */
@@ -51,6 +61,8 @@ export const StackedTimeline = ({
           label: shortYear(row.year),
           pressLabel: `In ${row.year}`,
           onPress: () => onYear(row.year),
+          count: row.bands.length,
+          todayPercent: row.year === CURRENT_YEAR ? CURRENT_TODAY_PERCENT : undefined,
           laneCount: row.laneCount,
           bands: row.bands.map((band) => ({
             key: band.key,
@@ -61,6 +73,9 @@ export const StackedTimeline = ({
             tooltip: <LazyTooltip render={band.tooltip} />,
             cutStart: band.cutStart,
             cutEnd: band.cutEnd,
+            point: band.start.dayNumber === band.end.dayNumber,
+            open: band.open,
+            dimmed: highlightedGroup != null && band.colourGroup !== highlightedGroup,
             label: labelled ? band.name : undefined,
             onPress: () => onOpen(band),
           })),

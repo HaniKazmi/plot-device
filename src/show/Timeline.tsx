@@ -93,6 +93,7 @@ const ShowTimeline = ({ data, yearType, yearTo }: { data: Season[]; yearType: Ye
         name: span.name,
         tooltip: () => <ShowSpanHoverCard span={span} />,
         colour: colour.fill(span.latest),
+        colourGroup: colour.group(span.latest),
         start: span.start,
         end: span.end,
         open: span.open,
@@ -110,6 +111,7 @@ const ShowTimeline = ({ data, yearType, yearTo }: { data: Season[]; yearType: Ye
             />
           ),
           colour: colour.fill(season),
+          colourGroup: colour.group(season),
           start: season.startDate,
           end: season.endDate ?? CURRENT_PLAINDATE,
           open: !season.endDate,

@@ -13,6 +13,7 @@ import { TimeLineChart } from "./Timeline";
 import { YearLog, YearPictures } from "./YearDetail";
 import { PictureClock } from "./PictureClock";
 import { useOpenedCard } from "./useOpenedCard";
+import { useHoverDim } from "./hoverDim";
 import { usePhone } from "./breakpoints";
 import { KIT_OUTLINED_SX } from "./typography";
 import type { ArtworkShape } from "./cardArrangement";
@@ -152,6 +153,11 @@ export const TimelineSection = ({
   // Not yet chosen until the reader picks one, so the span follows the screen — a phone turned to a
   // tablet's width takes the desktop's — until the reader has said which they want.
   const [chosenSpan, setSpan] = useState<YearSpan | undefined>(undefined);
+  const [hoveredGroup, setHoveredGroup] = useHoverDim();
+  const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
+  const activeSelected =
+    selectedGroup && colourKey?.entries.some((entry) => entry.value === selectedGroup) ? selectedGroup : null;
+  const highlightedGroup = hoveredGroup ?? activeSelected;
   const [open, openedCard] = useOpenedCard();
   const { active } = useNothingMatches();
   const scopeTo = (year: YearNumber) => dispatch({ type: "scope", yearTo: year, yearType: "matching" });
@@ -220,6 +226,11 @@ export const TimelineSection = ({
           field={colourKey.field}
           entries={colourKey.entries}
           control={colourKey.control}
+          highlighted={highlightedGroup}
+          selected={activeSelected}
+          onHover={setHoveredGroup}
+          onSelect={(value) => setSelectedGroup((prev) => (prev === value ? null : value))}
+          bordered
         />
       )}
       {data.length === 0 ? (
@@ -231,6 +242,7 @@ export const TimelineSection = ({
           data={data}
           from={from}
           to={to}
+          highlightedGroup={highlightedGroup}
           onOpen={open}
         />
       ) : layout === "Pictures" && inYear ? (
@@ -239,12 +251,14 @@ export const TimelineSection = ({
           from={from}
           to={to}
           shape={shape}
+          highlightedGroup={highlightedGroup}
           onOpen={open}
         />
       ) : layout === "Pictures" ? (
         <PictureClock
           data={data}
           shape={shape}
+          highlightedGroup={highlightedGroup}
           onOpen={open}
           onYear={scopeTo}
         />
@@ -254,6 +268,7 @@ export const TimelineSection = ({
         <MonthGrid
           data={data}
           yearsShown={gridYears}
+          highlightedGroup={highlightedGroup}
           onYear={scopeTo}
           onOpen={open}
         />
@@ -262,12 +277,15 @@ export const TimelineSection = ({
           <TimeLineChart
             timelineData={data}
             yearsOnScreen={inYear || span === "All" ? undefined : Number(span)}
+            highlightedGroup={highlightedGroup}
             onOpen={open}
+            onYear={inYear ? undefined : scopeTo}
           />
         </CardContent>
       ) : (
         <StackedTimeline
           data={stacked?.data ?? data}
+          highlightedGroup={highlightedGroup}
           onYear={scopeTo}
           onOpen={open}
           labelled={stacked?.labelled}

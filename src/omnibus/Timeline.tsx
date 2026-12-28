@@ -94,6 +94,7 @@ const OmniTimeline = (props: {
 
   const drawing = {
     colourOf: colour.fill,
+    groupOf: colour.group,
     hoverCard: hoverCard(mark === "group" ? grouping : undefined),
     picture: pictureOf,
   };

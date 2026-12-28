@@ -31,10 +31,23 @@ export interface TimelineData {
    */
   tooltip: () => React.ReactNode;
   colour: Colour;
+  /**
+   * The legend bucket this mark's colour came from (e.g. a genre, company or medium name), used
+   * by the interactive colour key to highlight or isolate matching marks without conflating two
+   * buckets that happen to share a hex value.
+   */
+  colourGroup?: string;
   start: YearMonthDay;
   end: YearMonthDay;
   /** Still going: `end` is today rather than a day it ended. */
   open?: boolean;
+  /**
+   * Single-day point event (e.g. a film), drawn as a dot or tinted capsule pill rather than a
+   * span bar. When omitted, `Across` infers it for closed single-day entries (`start === end`).
+   */
+  moment?: boolean;
+  /** Underlying items when two or more same-day, same-type moments were combined into one mark. */
+  members?: readonly TimelineData[];
   /**
    * Packed into rows of its own beneath every other mark's, for an item running beside the rest
    * rather than among them: in the rows the rest share, it takes the row a later item would have
@@ -64,11 +77,73 @@ export interface PicturePress {
   openLabel: string;
 }
 
+export interface RowNeighbour {
+  previousDate?: YearMonthDay;
+  previousIsMoment?: boolean;
+  nextDate?: YearMonthDay;
+  nextIsMoment?: boolean;
+}
+
 export interface PositionedTimelineData extends TimelineData {
   rowNumber: number;
+  /** Consecutive rows occupied by a vertically stacked combined moment (omitted for single-row items). */
+  rowSpan?: number;
   nextDate?: YearMonthDay;
   previousDate?: YearMonthDay;
+  previousIsMoment?: boolean;
+  nextIsMoment?: boolean;
+  /** Per-row neighbours for multi-row marks (`length === rowSpan`). */
+  rowNeighbours?: RowNeighbour[];
 }
+
+/** Whether a timeline item is a single-day moment (dot/pill) rather than a multi-day span bar. */
+export const isMomentMark = (item: Pick<TimelineData, "start" | "end" | "open" | "moment">) =>
+  item.moment ?? (!item.open && item.start.dayNumber === item.end.dayNumber);
+
+/**
+ * Merges single-day moments that share the same calendar day, colour/type bucket, and `beneath`
+ * band into a single count-badged moment carrying its `members`.
+ *
+ * Non-moments and solo moments pass through untouched, preserving original input order.
+ */
+export const combineSameDayMoments = (items: readonly TimelineData[]): TimelineData[] => {
+  const groups = new Map<string, TimelineData[]>();
+  const slots: ({ kind: "item"; item: TimelineData } | { kind: "group"; groupKey: string })[] = [];
+
+  for (const item of items) {
+    if (!isMomentMark(item)) {
+      slots.push({ kind: "item", item });
+      continue;
+    }
+    const groupKey = `${item.start.dayNumber}\0${item.colour}\0${item.colourGroup ?? ""}\0${item.beneath ? 1 : 0}`;
+    const existing = groups.get(groupKey);
+    if (existing) {
+      existing.push(item);
+    } else {
+      groups.set(groupKey, [item]);
+      slots.push({ kind: "group", groupKey });
+    }
+  }
+
+  return slots.map((slot) => {
+    if (slot.kind === "item") return slot.item;
+    const members = groups.get(slot.groupKey)!;
+    if (members.length === 1) return members[0];
+    const first = members[0];
+    return {
+      key: `combined:${members.map((m) => m.key).join("|")}`,
+      name: members.map((m) => m.name).join(" · "),
+      tooltip: first.tooltip,
+      colour: first.colour,
+      colourGroup: first.colourGroup,
+      start: first.start,
+      end: first.end,
+      moment: true,
+      beneath: first.beneath,
+      members,
+    };
+  });
+};
 
 /**
  * The span from `start` to `end` as a percentage of the whole timeline grid, which is the width
@@ -263,6 +338,57 @@ export const keptScrollLeft = (place: ScrollPlace, clientWidth: number, scrollWi
 };
 
 /**
+ * The calendar years whose columns overlap the currently visible portion of a sideways-scrolling
+ * grid, so the year rail can show the whole visible window rather than a single active chip.
+ *
+ * A small inset (`2%` of the viewport width) ignores a hairline sliver of an adjacent year peeking
+ * in at either edge of the card. Falls back to an exact overlap check if the viewport is narrower
+ * than twice that inset.
+ */
+export const visibleYears = (
+  markers: readonly YearMarker[],
+  scrollLeft: number,
+  clientWidth: number,
+  scrollWidth: number,
+): number[] => {
+  if (markers.length === 0) return [];
+  if (scrollWidth <= 0 || clientWidth <= 0 || clientWidth >= scrollWidth) return markers.map((m) => m.year);
+
+  const left = (scrollLeft / scrollWidth) * 100;
+  const right = ((scrollLeft + clientWidth) / scrollWidth) * 100;
+  const margin = (right - left) * 0.02;
+
+  const overlap = (inset: number) =>
+    markers
+      .filter((marker, index) => {
+        const end = markers[index + 1]?.percent ?? 100;
+        return end > left + inset && marker.percent < right - inset;
+      })
+      .map((marker) => marker.year);
+
+  const years = overlap(margin);
+  return years.length > 0 ? years : overlap(0);
+};
+
+/**
+ * The first row index occupied by `beneath` items when both normal and `beneath` rows are present,
+ * so the chart can draw a divider between the two bands. `undefined` when all items belong to one
+ * band.
+ */
+export const beneathRowOf = (rows: readonly PositionedTimelineData[]): number | undefined => {
+  let hasAbove = false;
+  let firstBeneath = Infinity;
+  for (const row of rows) {
+    if (row.beneath) {
+      if (row.rowNumber < firstBeneath) firstBeneath = row.rowNumber;
+    } else {
+      hasAbove = true;
+    }
+  }
+  return hasAbove && firstBeneath < Infinity ? firstBeneath : undefined;
+};
+
+/**
  * How far a jump has to travel before the animation stops being worth anything, as a multiple of
  * the viewport it crosses.
  */
@@ -299,25 +425,35 @@ export const scrollBehaviourFor = (distance: number, viewport: number): ScrollBe
  * item is then also its latest-ending, which is what lets one date per row stand for the whole of
  * it. Returns a row index per item, in the order given.
  */
-export const assignRows = <T extends { start: YearMonthDay; end: YearMonthDay }>(items: readonly T[]) => {
+const assignRanges = (ranges: readonly { start: number; end: number; span?: number }[]) => {
   /** The day each row's last item ends, from which the row is free again. */
   const rowEnds: number[] = [];
 
-  return items.map((item) => {
-    const start = item.start.dayNumber;
-    const end = item.end.dayNumber;
-    let row = -1;
-    for (let i = 0; i < rowEnds.length; i++) {
-      if (rowEnds[i] <= start) {
+  return ranges.map(({ start, end, span }) => {
+    const height = span ?? 1;
+    let row = rowEnds.length;
+    for (let i = 0; i <= rowEnds.length; i++) {
+      let fits = true;
+      for (let j = 0; j < height; j++) {
+        if ((rowEnds[i + j] ?? -Infinity) > start) {
+          fits = false;
+          break;
+        }
+      }
+      if (fits) {
         row = i;
         break;
       }
     }
-    if (row === -1) row = rowEnds.push(end) - 1;
-    else rowEnds[row] = end;
+    for (let j = 0; j < height; j++) {
+      rowEnds[row + j] = end;
+    }
     return row;
   });
 };
+
+export const assignRows = <T extends { start: YearMonthDay; end: YearMonthDay }>(items: readonly T[]) =>
+  assignRanges(items.map((item) => ({ start: item.start.dayNumber, end: item.end.dayNumber })));
 
 /**
  * Whether two spans run at once, by `assignRows`' own rule: a span is over on the day it ends, so
@@ -418,38 +554,89 @@ export const byStartThenShortest = (
  * its row neighbours on the way through, which is what the label step measures its gaps against.
  *
  * An item marked `beneath` is packed against the others so marked alone, in rows numbered on from
- * the last the rest take. The rows come back in start order either way, which is what the chart
- * reads its first date off.
+ * the last the rest take. When `momentPadDays > 0`, single-day moments reserve that many days on
+ * either side of their date so their circular pill markers never overlap adjacent bars or dots.
  */
-export const packRows = (timelineData: TimelineData[]) => {
+export const packRows = (timelineData: TimelineData[], momentPadDays = 0) => {
   // A start after its own end has nothing to draw: an open item runs to today, so a start typed
   // ahead of today is that shape, and `daysTo` throws on it once the bar is measured. Left off
   // here rather than by each caller, so a new timeline cannot forget the rule.
-  const sortedData = timelineData.filter((row) => row.start.lte(row.end)).toSorted(byStartThenShortest);
-  const aboveRows = assignRows(sortedData.filter((row) => !row.beneath));
-  const beneathRows = assignRows(sortedData.filter((row) => row.beneath));
-  const firstBeneath = aboveRows.reduce((last, row) => Math.max(last, row), -1) + 1;
-  // Each half's rows are in the start order the whole list is in, so walking that list takes the
+  const entries = timelineData
+    .filter((row) => row.start.lte(row.end))
+    .map((row) => {
+      const moment = isMomentMark(row);
+      const pad = moment && momentPadDays > 0 ? momentPadDays : 0;
+      const rowSpan = moment && row.members && row.members.length > 1 ? row.members.length : 1;
+      return { row, moment, rowSpan, effStart: row.start.dayNumber - pad, effEnd: row.end.dayNumber + pad };
+    })
+    .toSorted(
+      (a, b) =>
+        a.effStart - b.effStart ||
+        a.effEnd - b.effEnd ||
+        b.rowSpan - a.rowSpan ||
+        a.row.start.dayNumber - b.row.start.dayNumber ||
+        a.row.end.dayNumber - b.row.end.dayNumber,
+    );
+
+  const aboveEntries = entries.filter((entry) => !entry.row.beneath);
+  const beneathEntries = entries.filter((entry) => entry.row.beneath);
+  const aboveRows = assignRanges(
+    aboveEntries.map((entry) => ({ start: entry.effStart, end: entry.effEnd, span: entry.rowSpan })),
+  );
+  const beneathRows = assignRanges(
+    beneathEntries.map((entry) => ({ start: entry.effStart, end: entry.effEnd, span: entry.rowSpan })),
+  );
+  const firstBeneath =
+    aboveRows.reduce((last, row, idx) => Math.max(last, row + aboveEntries[idx].rowSpan - 1), -1) + 1;
+  // Each half's rows are in the sorted order the whole list is in, so walking that list takes the
   // next of whichever half the item belongs to.
   let above = 0;
   let beneath = 0;
-  const rows = sortedData.map((row) => (row.beneath ? firstBeneath + beneathRows[beneath++] : aboveRows[above++]));
+  const rows = entries.map((entry) => (entry.row.beneath ? firstBeneath + beneathRows[beneath++] : aboveRows[above++]));
 
   // The last event placed in each row.
-  const lastInRow: PositionedTimelineData[] = [];
+  const lastInRow: { data: PositionedTimelineData; moment: boolean }[] = [];
 
-  const positionedRows = sortedData.map((row, index) => {
+  const positionedRows = entries.map(({ row, moment, rowSpan }, index) => {
     const targetRow = rows[index];
-    const newRow: PositionedTimelineData = { ...row, rowNumber: targetRow };
+    const rowNeighbours: RowNeighbour[] | undefined =
+      rowSpan > 1 ? Array.from({ length: rowSpan }, () => ({})) : undefined;
+    const newRow: PositionedTimelineData =
+      rowSpan > 1 ? { ...row, rowNumber: targetRow, rowSpan, rowNeighbours } : { ...row, rowNumber: targetRow };
 
-    // Link neighbouring events in the same row so the layout step knows how much empty space
-    // surrounds each bar and can spill a label into it.
-    const last = lastInRow[targetRow];
-    if (last) {
-      last.nextDate = newRow.start;
-      newRow.previousDate = last.end;
+    // Link neighbouring events on every row this mark occupies so the label step measures exact
+    // clearance on both sides of single-row bars and multi-row stacked moment pills.
+    for (let j = 0; j < rowSpan; j++) {
+      const rowIdx = targetRow + j;
+      const last = lastInRow[rowIdx];
+      if (last) {
+        if (last.data.rowNeighbours) {
+          const prevSlot = last.data.rowNeighbours[rowIdx - last.data.rowNumber];
+          prevSlot.nextDate = newRow.start;
+          prevSlot.nextIsMoment = moment;
+          if (!last.data.nextDate || newRow.start.dayNumber < last.data.nextDate.dayNumber) {
+            last.data.nextDate = newRow.start;
+            last.data.nextIsMoment = moment;
+          }
+        } else {
+          last.data.nextDate = newRow.start;
+          last.data.nextIsMoment = moment;
+        }
+
+        if (rowNeighbours) {
+          rowNeighbours[j].previousDate = last.data.end;
+          rowNeighbours[j].previousIsMoment = last.moment;
+          if (!newRow.previousDate || last.data.end.dayNumber > newRow.previousDate.dayNumber) {
+            newRow.previousDate = last.data.end;
+            newRow.previousIsMoment = last.moment;
+          }
+        } else {
+          newRow.previousDate = last.data.end;
+          newRow.previousIsMoment = last.moment;
+        }
+      }
+      lastInRow[rowIdx] = { data: newRow, moment };
     }
-    lastInRow[targetRow] = newRow;
     return newRow;
   });
 
@@ -473,6 +660,258 @@ export const latestEnd = (items: readonly { end: YearMonthDay }[]): YearMonthDay
   items.length ? latestOf(items, (item) => item.end) : undefined;
 
 export type Placement = "center" | "right" | "left" | "span";
+export type MomentPlacement = "left" | "right" | "dot";
+
+export interface SteppedPillSpan {
+  left: number;
+  right: number;
+}
+
+export interface SnappablePillRow extends SteppedPillSpan {
+  minLeft: number;
+  maxRight: number;
+  isDot: boolean;
+}
+
+const roundCoord = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Aligns tiny horizontal steps (`< threshold` px) between adjacent expanded rows of a multi-row
+ * moment pill when the narrower row has room to stretch without crossing its neighbour guard.
+ */
+export const snapSteppedRows = <T extends SnappablePillRow>(rows: readonly T[], threshold = 12): T[] => {
+  const result = rows.map((row) => ({ ...row }));
+  for (let i = 0; i < result.length - 1; i++) {
+    const a = result[i];
+    const b = result[i + 1];
+    if (a.isDot || b.isDot) continue;
+
+    const rightDiff = b.right - a.right;
+    if (rightDiff > 0 && rightDiff < threshold && b.right <= a.maxRight) {
+      a.right = b.right;
+    } else if (rightDiff < 0 && -rightDiff < threshold && a.right <= b.maxRight) {
+      b.right = a.right;
+    }
+
+    const leftDiff = a.left - b.left;
+    if (leftDiff > 0 && leftDiff < threshold && b.left >= a.minLeft) {
+      a.left = b.left;
+    } else if (leftDiff < 0 && -leftDiff < threshold && a.left >= b.minLeft) {
+      b.left = a.left;
+    }
+  }
+  return result;
+};
+
+/**
+ * Builds one closed SVG `<path>` for a vertical stack of horizontal pill bands sharing a vertical
+ * spine (a combined same-day moment whose rows each size to fit their own title and clearance).
+ *
+ * Traces the outer rectilinear contour clockwise and rounds every 90-degree corner with circular
+ * arcs (`outerRadius` on convex caps, `innerRadius` on concave step fillets), scaling any corner
+ * pair proportionally if an edge is shorter than `rA + rB` so arcs can never overlap or kink.
+ */
+export const buildSteppedPillPath = (
+  rows: readonly SteppedPillSpan[],
+  rowHeight: number,
+  barHeight: number,
+  innerRadius = 6,
+): string => {
+  const count = rows.length;
+  if (count === 0) return "";
+
+  const rowPadding = rowHeight - barHeight;
+  const strokeInset = 0.5;
+  const outerRadius = (barHeight - strokeInset * 2) / 2;
+
+  const ys: number[] = [strokeInset];
+  for (let i = 1; i < count; i++) {
+    ys.push(i * rowHeight - rowPadding / 2);
+  }
+  ys.push(count * rowHeight - rowPadding - strokeInset);
+
+  const spans = rows.map((row) => ({ left: row.left, right: row.right }));
+  for (let i = 1; i < count; i++) {
+    if (Math.abs(spans[i].right - spans[i - 1].right) < 0.5) spans[i].right = spans[i - 1].right;
+    if (Math.abs(spans[i].left - spans[i - 1].left) < 0.5) spans[i].left = spans[i - 1].left;
+  }
+
+  const pts: { x: number; y: number }[] = [
+    { x: spans[0].left, y: ys[0] },
+    { x: spans[0].right, y: ys[0] },
+  ];
+  for (let i = 0; i < count - 1; i++) {
+    if (spans[i + 1].right !== spans[i].right) {
+      pts.push({ x: spans[i].right, y: ys[i + 1] });
+      pts.push({ x: spans[i + 1].right, y: ys[i + 1] });
+    }
+  }
+  pts.push({ x: spans[count - 1].right, y: ys[count] });
+  pts.push({ x: spans[count - 1].left, y: ys[count] });
+  for (let i = count - 1; i > 0; i--) {
+    if (spans[i - 1].left !== spans[i].left) {
+      pts.push({ x: spans[i].left, y: ys[i] });
+      pts.push({ x: spans[i - 1].left, y: ys[i] });
+    }
+  }
+
+  const n = pts.length;
+  const edges = pts.map((p, i) => {
+    const next = pts[(i + 1) % n];
+    const dx = next.x - p.x;
+    const dy = next.y - p.y;
+    const len = Math.hypot(dx, dy);
+    return { dx: len > 0 ? dx / len : 0, dy: len > 0 ? dy / len : 0, len };
+  });
+
+  const corners = pts.map((_, i) => {
+    const eIn = edges[(i - 1 + n) % n];
+    const eOut = edges[i];
+    const cross = eIn.dx * eOut.dy - eIn.dy * eOut.dx;
+    const convex = cross > 0;
+    const ideal = convex ? outerRadius : innerRadius;
+    return { convex, ideal, radius: ideal };
+  });
+
+  for (let i = 0; i < n; i++) {
+    const a = corners[i];
+    const b = corners[(i + 1) % n];
+    const total = a.ideal + b.ideal;
+    if (total > edges[i].len && total > 0) {
+      const ratio = edges[i].len / total;
+      a.radius = Math.min(a.radius, a.ideal * ratio);
+      b.radius = Math.min(b.radius, b.ideal * ratio);
+    }
+  }
+
+  const parts: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    const eIn = edges[(i - 1 + n) % n];
+    const eOut = edges[i];
+    const { convex, radius } = corners[i];
+    const startX = roundCoord(p.x - eIn.dx * radius);
+    const startY = roundCoord(p.y - eIn.dy * radius);
+    const endX = roundCoord(p.x + eOut.dx * radius);
+    const endY = roundCoord(p.y + eOut.dy * radius);
+    const r = roundCoord(radius);
+
+    parts.push(i === 0 ? `M ${startX} ${startY}` : `L ${startX} ${startY}`);
+    if (r > 0) {
+      parts.push(`A ${r} ${r} 0 0 ${convex ? 1 : 0} ${endX} ${endY}`);
+    }
+  }
+  parts.push("Z");
+  return parts.join(" ");
+};
+
+/**
+ * Where a single-day moment's tinted capsule pill sits relative to its date anchor.
+ *
+ * 1. Fits the full pill without truncation if either gap holds it (preferring left, honouring `rightUsed`).
+ * 2. Otherwise fits a truncated pill (`widthPx` clamped to the larger usable gap) whenever that gap is
+ *    at least `minPillWidth` wide — enough for a readable title prefix + ellipsis.
+ * 3. Only falls back to a bare circular dot-in-pill (`"dot"`) when neither gap holds `minPillWidth`.
+ */
+export const decideMomentPlacement = ({
+  pillWidth,
+  minPillWidth,
+  capWidth,
+  leftWidth,
+  rightWidth,
+  rightUsed,
+}: {
+  pillWidth: number;
+  minPillWidth: number;
+  capWidth: number;
+  leftWidth: number;
+  rightWidth: number;
+  rightUsed: boolean;
+}): { placement: MomentPlacement; widthPx: number; rightUsed: boolean } => {
+  const leftRoom = Math.floor(leftWidth + Math.min(capWidth, rightWidth));
+  const rightRoom = Math.floor(rightWidth + Math.min(capWidth, leftWidth));
+
+  if (!rightUsed && pillWidth <= leftRoom) {
+    return { placement: "left", widthPx: pillWidth, rightUsed: false };
+  }
+  if (pillWidth <= rightRoom) {
+    return { placement: "right", widthPx: pillWidth, rightUsed: true };
+  }
+
+  const usableLeft = rightUsed ? 0 : leftRoom;
+  if (usableLeft >= minPillWidth && usableLeft >= rightRoom) {
+    return { placement: "left", widthPx: usableLeft, rightUsed: false };
+  }
+  if (rightRoom >= minPillWidth) {
+    return { placement: "right", widthPx: rightRoom, rightUsed: true };
+  }
+
+  return { placement: "dot", widthPx: 0, rightUsed };
+};
+
+export interface MultiMomentRowInput {
+  pillWidth: number;
+  leftWidth: number;
+  rightWidth: number;
+  rightUsed: boolean;
+}
+
+export interface MultiMomentRowDecision {
+  placement: MomentPlacement;
+  widthPx: number;
+  rightUsed: boolean;
+}
+
+/**
+ * Places every row of a multi-row combined moment pill onto a single shared side (`"left"` or
+ * `"right"`, with individual crowded rows still allowed to collapse to `"dot"`), so titles never
+ * alternate sides within one pill.
+ *
+ * Scores both sides by full titles fitted, then total titles shown (including truncated pills
+ * `>= minPillWidth`), then total visible width — preferring `"left"` on ties to match
+ * `decideMomentPlacement`.
+ */
+export const decideMultiMomentPlacement = (
+  rows: readonly MultiMomentRowInput[],
+  minPillWidth: number,
+  capWidth: number,
+): MultiMomentRowDecision[] => {
+  const evaluate = (side: "left" | "right") => {
+    let fullFits = 0;
+    let shown = 0;
+    let totalWidth = 0;
+    const decisions: MultiMomentRowDecision[] = rows.map((row) => {
+      const room =
+        side === "left"
+          ? row.rightUsed
+            ? 0
+            : Math.floor(row.leftWidth + Math.min(capWidth, row.rightWidth))
+          : Math.floor(row.rightWidth + Math.min(capWidth, row.leftWidth));
+
+      if (row.pillWidth <= room) {
+        fullFits++;
+        shown++;
+        totalWidth += row.pillWidth;
+        return { placement: side, widthPx: row.pillWidth, rightUsed: side === "right" };
+      }
+      if (room >= minPillWidth) {
+        shown++;
+        totalWidth += room;
+        return { placement: side, widthPx: room, rightUsed: side === "right" };
+      }
+      return { placement: "dot", widthPx: 0, rightUsed: row.rightUsed };
+    });
+    return { fullFits, shown, totalWidth, decisions };
+  };
+
+  const left = evaluate("left");
+  const right = evaluate("right");
+  const pickRight =
+    right.fullFits > left.fullFits ||
+    (right.fullFits === left.fullFits &&
+      (right.shown > left.shown || (right.shown === left.shown && right.totalWidth > left.totalWidth)));
+  return pickRight ? right.decisions : left.decisions;
+};
 
 /**
  * Where a label sits relative to its bar. A label that fits inside the bar is centred;
@@ -632,6 +1071,7 @@ export const groupMarks = <T>(
         name: members.length > 1 ? groupOf(lead.item) : lead.mark.name,
         tooltip: latest.mark.tooltip,
         colour: lead.mark.colour,
+        colourGroup: lead.mark.colourGroup,
         start,
         end,
         open: members.some(({ mark }) => mark.open),

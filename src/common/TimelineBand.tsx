@@ -21,8 +21,14 @@ export type TimelineBand = Omit<StripBand<StripSpan>, "start" | "end"> & {
    */
   cutStart?: boolean;
   cutEnd?: boolean;
+  /** Single-day point mark (e.g. a film), drawn as a crisp capsule rather than a span bar. */
+  point?: boolean;
+  /** Still in progress, tapering smoothly at its right edge when not cut by year-end. */
+  open?: boolean;
   /** The band's name, which a strip with room for names places by the packed chart's rule. */
   label?: string;
+  /** Faded back while the reader hovers or pins another bucket in the colour key. */
+  dimmed?: boolean;
   /**
    * What pressing the band does, where it opens the item: then the card ignores the pointer, as the
    * packed chart's does, and the press that opens the item's layer is also what puts the card away.
@@ -65,16 +71,19 @@ export const TimelineScale = ({
  * line, the line being the month's opening edge, so a centred label would name the gap between two.
  */
 export const TimelineAxis = ({ ticks }: { ticks: TimelineTick[] }) => (
-  <Box sx={{ position: "relative", height: 14 }}>
+  <Box sx={{ position: "relative", height: 16 }}>
     {ticks.map((tick) => (
       <Typography
         key={tick.percent}
         variant="caption"
         sx={{
           position: "absolute",
-          fontSize: 10,
-          lineHeight: "14px",
-          opacity: 0.6,
+          fontSize: 10.5,
+          fontWeight: 500,
+          fontVariantNumeric: "tabular-nums",
+          lineHeight: "16px",
+          color: "text.secondary",
+          opacity: 0.8,
           userSelect: "none",
           paddingLeft: 0.5,
         }}
@@ -104,10 +113,11 @@ const LANE_PADDING = 0.08;
  */
 const BAND_SX = {
   position: "absolute",
-  borderRadius: 0.5,
+  borderRadius: "4px",
+  transition: "opacity 0.15s",
   // A tap leaves the band it landed on lit until the next tap lands elsewhere, which reads as a
   // selection the strip never made.
-  "@media (hover: hover)": { "&:hover": { opacity: 1, filter: "brightness(1.25)" } },
+  "@media (hover: hover)": { "&:hover": { opacity: 1, filter: "brightness(1.2)" } },
   userSelect: "none",
 } as const;
 
@@ -184,6 +194,9 @@ export const TimelineBandBox = ({
   tooltip,
   cutStart,
   cutEnd,
+  point,
+  open,
+  dimmed,
   placedLabel,
   onPress,
   coarse,
@@ -198,6 +211,7 @@ export const TimelineBandBox = ({
   const laneHeight = 100 / laneCount;
   // Lanes keep a gap between them; a single lane takes the strip's whole height.
   const inset = laneCount > 1 ? laneHeight * LANE_PADDING : 0;
+  const openTail = Boolean(open && !cutEnd);
 
   return (
     <HoverCardTooltip
@@ -216,7 +230,13 @@ export const TimelineBandBox = ({
           width: `${widthPercent}%`,
           top: `${lane * laneHeight + inset}%`,
           height: `${laneHeight - inset * 2}%`,
-          backgroundColor: colour,
+          backgroundColor: openTail ? undefined : colour,
+          backgroundImage: openTail
+            ? `linear-gradient(to right, ${colour} 0%, ${colour} 65%, color-mix(in srgb, ${colour} 22%, transparent) 100%)`
+            : undefined,
+          boxShadow: openTail ? undefined : `0 0 0 0.75px ${theme.vars.palette.background.paper}`,
+          borderRadius: point ? 999 : undefined,
+          opacity: dimmed ? 0.16 : 1,
           borderTopLeftRadius: cutStart ? 0 : undefined,
           borderBottomLeftRadius: cutStart ? 0 : undefined,
           borderTopRightRadius: cutEnd ? 0 : undefined,

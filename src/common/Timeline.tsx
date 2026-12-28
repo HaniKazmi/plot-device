@@ -1,9 +1,9 @@
-import { Box, useTheme, type Theme } from "@mui/material";
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import { shortYear, type YearMonthDay } from "./date";
+import { Box, ButtonBase, Stack, Typography, useTheme, type Theme } from "@mui/material";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { CURRENT_PLAINDATE, shortYear, type YearMonthDay, type YearNumber } from "./date";
 import type {} from "@mui/material/themeCssVarsAugmentation";
 import { ChipRail } from "./ChipRail";
-import { HOVER_CARD_ENTER_DELAY, HoverCardOverlay } from "./HoverCardTooltip";
+import { HOVER_CARD_ENTER_DELAY, HoverCardOverlay, type OverlayAnchor } from "./HoverCardTooltip";
 import { useCoarsePointer } from "./useCoarsePointer";
 import { useDialogMount } from "./useDialogMount";
 import { LazyTooltip } from "./LazyTooltip";
@@ -14,10 +14,16 @@ import { useKeepPlace } from "./useKeepPlace";
 import { useScrollEdges } from "./useScrollEdges";
 import { useElementWidth } from "./useElementReading";
 import { measureLabel } from "./labelWidth";
+import { focusRingSx, NUMERIC_LABEL_SX, primaryWash } from "./typography";
 import {
   axisDensity,
+  beneathRowOf,
+  buildSteppedPillPath,
   buildTicks,
+  combineSameDayMoments,
+  decideMultiMomentPlacement,
   decidePlacement,
+  isMomentMark,
   latestEnd,
   packRows,
   percentAtDate,
@@ -25,9 +31,12 @@ import {
   percentOfSpan,
   scrollAtPercent,
   scrollBehaviourFor,
+  snapSteppedRows,
+  visibleYears,
   yearAtPercent,
   yearMarkers,
   type AxisDensity,
+  type MomentPlacement,
   type Placement,
   type PositionedTimelineData,
   type TimelineData,
@@ -40,18 +49,17 @@ export type { TimelineData };
 // ============================================================================
 // Constants
 // ============================================================================
-const AXIS_HEIGHT = 45;
+const AXIS_HEIGHT = 36;
 /**
- * Row pitch and padding are what keep the chart inside one screen: the Shows timeline runs to 22
- * rows, and a taller pitch pushes it past the viewport, so a chart that reads in one glance starts
- * scrolling instead. The padding is half the pitch's own margin because the height it feeds counts
- * the last row, which is what gives real clearance at both ends rather than double at the top and
- * none at the bottom.
+ * Row pitch and padding keep the chart dense enough to read in one glance while giving each bar's
+ * 12px label 4px of breathing room above and below inside its 20px height.
  */
-const ROW_HEIGHT = 25;
-const ROW_PADDING = 5;
+const ROW_HEIGHT = 23;
+const ROW_PADDING = 3;
 const BAR_HEIGHT = ROW_HEIGHT - ROW_PADDING;
-const BAR_RADIUS = 6;
+const BAR_RADIUS = 4;
+/** Extra vertical breathing room separating main rows from `beneath` rows (e.g. parallel serials). */
+const BENEATH_GAP = 14;
 /**
  * A sliver is a real event, not a rounding error: at ten years to a screen a single day is barely
  * a pixel, so without a floor the shortest entries disappear entirely.
@@ -65,19 +73,42 @@ const MIN_BAR_WIDTH = 4;
  */
 const LABEL_WEIGHT = 500;
 const SVG_PADDING = 10;
-const LABEL_FONT_SIZE = 13;
+const LABEL_FONT_SIZE = 12;
 /** The room a label keeps either side of its own text, and so what its box measures over its glyphs. */
-const LABEL_PADDING = 5;
+const LABEL_PADDING = 6;
 /** The days a year is read as when a span of years is turned into a width. */
 const DAYS_PER_YEAR = 365.25;
-/**
- * Both sit below the bar labels, because the scale is chrome and the bars are the content — the
- * axis reading larger than the data it measures is what made it shout.
- */
-const MONTH_FONT_SIZE = 12;
-const YEAR_FONT_SIZE = 15;
+/** Width in pixels over which an open (in-progress) bar gently tapers out towards today. */
+const OPEN_FADE_PX = 28;
+/** Single-day moment marker geometry: dot size, pill chrome, and truncation floor. */
+const MOMENT_DOT_SIZE = 7;
+const MOMENT_DOT_GAP = 5;
+/** Keeps the dot center at `MOMENT_OUTER_PAD + MOMENT_DOT_SIZE / 2 = 10 === MOMENT_CAP_PX`, aligning dots vertically across left, right, and dot rows. */
+const MOMENT_OUTER_PAD = 6.5;
+const MOMENT_TEXT_PAD = 8;
+/** Total horizontal chrome inside an expanded moment pill outside the title text glyphs. */
+const MOMENT_PILL_CHROME = MOMENT_OUTER_PAD + MOMENT_DOT_SIZE + MOMENT_DOT_GAP + MOMENT_TEXT_PAD;
+const MOMENT_CAP_PX = BAR_HEIGHT / 2;
+const MOMENT_CLEARANCE_PX = BAR_HEIGHT / 2 + 2;
+/** Minimum half-width of the vertical spine joining rows of a stepped multi-row pill. */
+const MIN_SPINE_HALF_PX = 5;
+/** Minimum gap width worth rendering a truncated moment pill (dot + ~5 chars + ellipsis). */
+const MIN_MOMENT_PILL_PX = 58;
+/** Small breathing gap between a moment pill and an adjacent bar or dot on the same row. */
+const MOMENT_NEIGHBOUR_GAP_PX = 3;
+/** Cap moment row-packing pad in days so `All` zoom over 25 years stays vertically compact. */
+const MAX_MOMENT_PAD_DAYS = 15;
+
+/** Height of a single- or multi-row moment pill spanning `rowSpan` consecutive rows. */
+const pillHeightFor = (rowSpan: number) => rowSpan * ROW_HEIGHT - ROW_PADDING;
+const MONTH_FONT_SIZE = 10.5;
+const YEAR_FONT_SIZE = 12;
 
 const pct = (percent: number) => `${percent}%`;
+
+/** Vertical offset of a row, accounting for the divider gap when `beneath` rows are present. */
+const rowY = (rowNumber: number, beneathRow: number | undefined) =>
+  rowNumber * ROW_HEIGHT + SVG_PADDING + (beneathRow !== undefined && rowNumber >= beneathRow ? BENEATH_GAP : 0);
 
 /**
  * The chart runs to several screens, and a bar runs to the container's edge at every scroll
@@ -99,12 +130,6 @@ const scrollSx = (theme: Theme) => ({
   ...scrollbarSx(theme),
 });
 
-/**
- * Grow from the bar's own centre rather than its top edge. `fill-box` makes the rect's bounding
- * box the transform origin; animating `y`/`height` instead is patchily supported.
- *
- * Hoisted so all 800-odd bars share one class and one object identity.
- */
 const BAR_SX = {
   transformBox: "fill-box",
   transformOrigin: "center",
@@ -157,23 +182,91 @@ const LABEL_SX = {
  */
 const TIMELINE_SVG_SX = {
   "& .pd-tl-bar": BAR_SX,
+  "& .pd-tl-pill-multi": BAR_SX,
   "& .pd-tl-label": LABEL_SX,
+  "& .pd-tl-row": { transition: "opacity 0.15s" },
   // Behind `hover: hover` because a tap on a touch screen leaves the last bar touched stuck at
-  // its hovered size until the next tap lands somewhere else, which reads as a selection the
-  // chart never made.
-  "@media (hover: hover)": { "& .pd-tl-row:hover rect": { transform: "scaleY(1.15)" } },
+  // its hovered style until the next tap lands somewhere else. Applied only to plain SVG `<rect>`
+  // bars (never to `<foreignObject>` HTML children or `<g>` groups, which trigger WebKit/Safari
+  // compositing/transform-origin bugs and 60fps hover blinking).
+  "@media (hover: hover)": {
+    "& .pd-tl-row:hover .pd-tl-bar": {
+      transform: "scaleY(1.15)",
+      filter: "brightness(1.14)",
+    },
+    // Multi-row pills skip `scaleY(1.15)` so taller pills never swell into adjacent rows.
+    "& .pd-tl-row:hover .pd-tl-pill-multi": {
+      filter: "brightness(1.14)",
+    },
+  },
+} as const;
+
+const axisYearButtonSx = (theme: Theme) => ({
+  pointerEvents: "auto",
+  position: "absolute",
+  bottom: 2,
+  marginLeft: "3px",
+  padding: "1px 5px",
+  borderRadius: 1,
+  color: theme.vars.palette.text.primary,
+  transition: "background-color 0.15s, color 0.15s",
+  "@media (hover: hover)": {
+    "&:hover": {
+      backgroundColor: primaryWash(theme, 0.12),
+      color: theme.vars.palette.primary.main,
+    },
+  },
+  ...focusRingSx(theme, 1),
+});
+
+const AXIS_YEAR_STATIC_SX = {
+  position: "absolute",
+  bottom: 3,
+  marginLeft: "6px",
+  userSelect: "none",
+} as const;
+
+const AXIS_QUARTER_SX = {
+  position: "absolute",
+  top: 2,
+  paddingLeft: "6px",
+  fontSize: MONTH_FONT_SIZE,
+  fontWeight: 500,
+  lineHeight: 1.2,
+  color: "text.secondary",
+  fontVariantNumeric: "tabular-nums",
+  userSelect: "none",
 } as const;
 
 // ============================================================================
 // Types
 // ============================================================================
-type LayoutInfo = {
-  placement: Placement;
-  textPx: number;
-  barPx: number;
-  availableLeftPx: number;
-  availableRightPx: number;
+type MomentRowLayout = {
+  placement: MomentPlacement;
+  /** Pill horizontal bounds in pixels relative to the moment's own `<g>` origin (`0` = date center). */
+  leftPx: number;
+  rightPx: number;
+  /** Hit/anchor horizontal bounds in SVG pixels for this specific row. */
+  hitLeftPx: number;
+  hitRightPx: number;
 };
+
+type LayoutInfo =
+  | {
+      kind: "span";
+      placement: Placement;
+      textPx: number;
+      barPx: number;
+      availableLeftPx: number;
+      availableRightPx: number;
+    }
+  | {
+      kind: "moment";
+      /** Per-row placement and bounds (`length === rowSpan`), shaped individually to each title. */
+      rows: MomentRowLayout[];
+      /** Precomputed stepped SVG path `d` for multi-row pills (single-row pills draw `<rect>`). */
+      pathD?: string;
+    };
 
 /**
  * A bar, where it sits, and how its label is placed on it.
@@ -189,11 +282,27 @@ type PlacedTimelineData = PositionedTimelineData & {
   /** The label's box, spanning to whatever the row holds either side of this bar. */
   labelXPercent: number;
   labelWidthPercent: number;
+  /** Horizontal hit/anchor bounds in SVG pixels, used for cross-browser hover & click hit-testing. */
+  hitLeftPx: number;
+  hitRightPx: number;
   layout: LayoutInfo;
 };
 
+type HoveredRange = {
+  xPercent: number;
+  widthPercent: number;
+  colour: string;
+  moment: boolean;
+};
+
+type ScrollReading = {
+  activeYear: number | undefined;
+  visible: number[];
+  screens: number;
+};
+
 // ============================================================================
-// Hooks
+// Helpers
 // ============================================================================
 /**
  * Where every bar sits and where its label goes, in one pass over the rows.
@@ -214,6 +323,109 @@ const placeLabels = (
   const rightUsed: boolean[] = [];
 
   return data.map((event) => {
+    const isMoment = isMomentMark(event);
+    const spaceLeftStart = event.previousDate ?? startDate;
+    const textPx = measureLabel(event.name, font, LABEL_FONT_SIZE, LABEL_PADDING);
+    const leftMomentInset = event.previousIsMoment ? MOMENT_CLEARANCE_PX : 0;
+    const rightMomentInset = event.nextIsMoment ? MOMENT_CLEARANCE_PX : 0;
+
+    if (isMoment) {
+      const members = event.members ?? [event];
+      const rowSpan = event.rowSpan ?? 1;
+      const xPercent = percentAtDate(startDate, event.start, totalDays, 0.5);
+      const xPx = (xPercent / 100) * gridPx;
+      const leftStartPercent = percentAtDate(startDate, spaceLeftStart, totalDays);
+      const rightEndPercent = percentAtDate(startDate, event.nextDate ?? endDate, totalDays);
+      const availableLeftPercent = Math.max(0, xPercent - leftStartPercent);
+      const labelWidthPercent = Math.max(0, rightEndPercent - leftStartPercent);
+
+      // Measure each row's own neighbour clearance and title width, then choose one shared side
+      // (`"left"` or `"right"`) across the whole pill so titles never zigzag across the dot spine.
+      const rowMetrics = Array.from({ length: rowSpan }, (_, j) => {
+        const neighbour = event.rowNeighbours?.[j] ?? event;
+        const rowLeftStart = percentAtDate(startDate, neighbour.previousDate ?? startDate, totalDays);
+        const rowRightEnd = percentAtDate(startDate, neighbour.nextDate ?? endDate, totalDays);
+        const rowRawLeftPx = (Math.max(0, xPercent - rowLeftStart) / 100) * gridPx;
+        const rowRawRightPx = (Math.max(0, rowRightEnd - xPercent) / 100) * gridPx;
+        const rowLeftGuard = neighbour.previousDate
+          ? (neighbour.previousIsMoment ? MOMENT_CLEARANCE_PX : 0) + MOMENT_NEIGHBOUR_GAP_PX
+          : 0;
+        const rowRightGuard = neighbour.nextDate
+          ? (neighbour.nextIsMoment ? MOMENT_CLEARANCE_PX : 0) + MOMENT_NEIGHBOUR_GAP_PX
+          : 0;
+        const leftWidth = Math.max(0, rowRawLeftPx - rowLeftGuard);
+        const rightWidth = Math.max(0, rowRawRightPx - rowRightGuard);
+        const memberTextPx =
+          members.length > 1 ? measureLabel(members[j].name, font, LABEL_FONT_SIZE, LABEL_PADDING) : textPx;
+        // `memberTextPx` includes `2 * LABEL_PADDING` around the glyphs; swap that for pill chrome.
+        const pillWidth = Math.ceil(memberTextPx - 2 * LABEL_PADDING + MOMENT_PILL_CHROME + 2);
+        return { pillWidth, leftWidth, rightWidth, rightUsed: rightUsed[event.rowNumber + j] ?? false };
+      });
+
+      const decisions = decideMultiMomentPlacement(rowMetrics, MIN_MOMENT_PILL_PX, MOMENT_CAP_PX);
+      const rawRows = decisions.map((decision, j) => {
+        const { leftWidth, rightWidth } = rowMetrics[j];
+        rightUsed[event.rowNumber + j] = decision.rightUsed;
+
+        let left = -BAR_HEIGHT / 2;
+        let right = BAR_HEIGHT / 2;
+        if (decision.placement === "left") {
+          left = Math.max(-leftWidth, Math.min(MOMENT_CAP_PX, rightWidth) - decision.widthPx);
+          right = left + decision.widthPx;
+        } else if (decision.placement === "right") {
+          left = -Math.min(MOMENT_CAP_PX, leftWidth);
+          right = left + decision.widthPx;
+        }
+        if (rowSpan > 1) {
+          left = Math.min(left, -MIN_SPINE_HALF_PX);
+          right = Math.max(right, MIN_SPINE_HALF_PX);
+        }
+
+        return {
+          placement: decision.placement,
+          left,
+          right,
+          minLeft: -leftWidth,
+          maxRight: rightWidth,
+          isDot: decision.placement === "dot",
+        };
+      });
+
+      const snapped = rowSpan > 1 ? snapSteppedRows(rawRows) : rawRows;
+      const rows: MomentRowLayout[] = snapped.map((row) => ({
+        placement: row.placement,
+        leftPx: row.left,
+        rightPx: row.right,
+        hitLeftPx: xPx + row.left,
+        hitRightPx: xPx + row.right,
+      }));
+      const pathD =
+        rowSpan > 1
+          ? buildSteppedPillPath(
+              rows.map((row) => ({ left: row.leftPx, right: row.rightPx })),
+              ROW_HEIGHT,
+              BAR_HEIGHT,
+            )
+          : undefined;
+      const hitLeftPx = Math.min(...rows.map((row) => row.hitLeftPx));
+      const hitRightPx = Math.max(...rows.map((row) => row.hitRightPx));
+
+      return {
+        ...event,
+        xPercent,
+        widthPercent: 0,
+        labelXPercent: -availableLeftPercent,
+        labelWidthPercent,
+        hitLeftPx,
+        hitRightPx,
+        layout: {
+          kind: "moment",
+          rows,
+          pathD,
+        },
+      };
+    }
+
     // The offset is `percentAtDate` and the width `percentOfSpan`, so a bar opens on the same
     // gridline the axis draws for its start date; the three quarters of a day is what leaves a
     // visible gap between a bar and the one handed over to it, which the width gives back.
@@ -222,16 +434,16 @@ const placeLabels = (
 
     // The label's box spans the entire empty space between the previous event and the next one on
     // this row, and is shifted back to start exactly where the previous event ended.
-    const spaceLeftStart = event.previousDate ?? startDate;
     const availableLeftPercent = percentOfSpan(spaceLeftStart, event.start, totalDays);
     const labelWidthPercent = percentOfSpan(spaceLeftStart, event.nextDate ?? endDate, totalDays);
 
     // The bar as drawn, floor included: a sliver bar is painted at `MIN_BAR_WIDTH`, and a label
     // centred on the width it was asked for would sit off the width it got.
     const barPx = Math.max((widthPercent / 100) * gridPx, MIN_BAR_WIDTH);
-    const availableLeftPx = (availableLeftPercent / 100) * gridPx;
-    const availableRightPx = (labelWidthPercent / 100) * gridPx - availableLeftPx - barPx;
-    const textPx = measureLabel(event.name, font, LABEL_FONT_SIZE, LABEL_PADDING);
+    const rawLeftPx = (availableLeftPercent / 100) * gridPx;
+    const rawRightPx = (labelWidthPercent / 100) * gridPx - rawLeftPx - barPx;
+    const availableLeftPx = Math.max(0, rawLeftPx - leftMomentInset);
+    const availableRightPx = Math.max(0, rawRightPx - rightMomentInset);
 
     const decision = decidePlacement({
       textWidth: textPx,
@@ -242,41 +454,102 @@ const placeLabels = (
     });
     rightUsed[event.rowNumber] = decision.rightUsed;
 
+    const barLeftPx = (xPercent / 100) * gridPx;
+    const barRightPx = barLeftPx + barPx;
+    const hitLeftPx = decision.placement === "left" ? Math.max(barLeftPx - rawLeftPx, barLeftPx - textPx) : barLeftPx;
+    const hitRightPx =
+      decision.placement === "right"
+        ? Math.min(barRightPx + rawRightPx, barRightPx + textPx)
+        : decision.placement === "span"
+          ? Math.min(barRightPx + rawRightPx, barLeftPx + textPx)
+          : barRightPx;
+
     return {
       ...event,
       xPercent,
       widthPercent,
       labelXPercent: -availableLeftPercent,
       labelWidthPercent,
+      hitLeftPx,
+      hitRightPx,
       layout: {
+        kind: "span",
         placement: decision.placement,
         textPx,
         barPx,
-        availableLeftPx,
-        availableRightPx,
+        availableLeftPx: rawLeftPx,
+        availableRightPx: rawRightPx,
       },
     };
   });
 };
 
-// ============================================================================
-// Components
-// ============================================================================
+type HitTarget = {
+  event: PlacedTimelineData;
+  memberIndex: number;
+};
+
+const memberIndexAtY = (event: PlacedTimelineData, beneathRow: number | undefined, my: number): number => {
+  const rowSpan = event.rowSpan ?? 1;
+  if (rowSpan <= 1) return 0;
+  const topY = rowY(event.rowNumber, beneathRow);
+  return Math.min(rowSpan - 1, Math.max(0, Math.floor((my - topY) / ROW_HEIGHT)));
+};
+
+const hitAtPoint = (
+  placed: readonly PlacedTimelineData[],
+  beneathRow: number | undefined,
+  mx: number,
+  my: number,
+): HitTarget | undefined => {
+  if (my < SVG_PADDING) return undefined;
+  for (const event of placed) {
+    if (mx < event.hitLeftPx || mx > event.hitRightPx) continue;
+    const topY = rowY(event.rowNumber, beneathRow);
+    const height = pillHeightFor(event.rowSpan ?? 1);
+    if (my >= topY && my <= topY + height) {
+      const memberIndex = memberIndexAtY(event, beneathRow, my);
+      if (event.layout.kind === "moment") {
+        const rowBounds = event.layout.rows[memberIndex];
+        if (mx < rowBounds.hitLeftPx || mx > rowBounds.hitRightPx) continue;
+      }
+      return { event, memberIndex };
+    }
+  }
+  return undefined;
+};
+
+const memberOfHit = (hit: HitTarget): TimelineData => hit.event.members?.[hit.memberIndex] ?? hit.event;
+
+const sameYears = (a: readonly number[], b: readonly number[]) =>
+  a.length === b.length && a.every((year, index) => year === b[index]);
+
 /**
- * Computes packed rows, date bounds, ticks, and year markers in one pass outside component hooks
- * so the React Compiler memoizes all derived arrays on `[timelineData]` across scroll/edge renders.
+ * Computes valid rows, date bounds, ticks, year markers, and Today marker in one pass outside
+ * component hooks so the React Compiler memoizes all derived arrays on `[timelineData]` across
+ * scroll/edge renders. Row packing runs inside `TimelineGrid` once `gridPx` is known so circular
+ * moment pills reserve their visual radius on the row and never overlap adjacent bars.
  */
 const layoutTimeline = (timelineData: TimelineData[]) => {
-  const [positionedTimelineData, maxRow] = packRows(timelineData);
-  const earliestStart = positionedTimelineData[0]?.start.startOfMonth();
-  const gridEnd = latestEnd(positionedTimelineData);
+  const validData = timelineData.filter((row) => row.start.lte(row.end));
+  const earliestStart = validData.length
+    ? validData.reduce((first, row) => (row.start < first ? row.start : first), validData[0].start).startOfMonth()
+    : undefined;
+  const gridEnd = latestEnd(validData);
   const totalDays = earliestStart && gridEnd ? earliestStart.daysTo(gridEnd) : 0;
   const ticks =
     earliestStart && gridEnd ? buildTicks(earliestStart.toYearMonth(), gridEnd.toYearMonth(), totalDays) : [];
   const markers = yearMarkers(ticks);
-  return { positionedTimelineData, maxRow, earliestStart, gridEnd, totalDays, ticks, markers };
+  const todayPercent =
+    earliestStart && gridEnd && earliestStart.lte(CURRENT_PLAINDATE) && CURRENT_PLAINDATE.lte(gridEnd)
+      ? percentAtDate(earliestStart, CURRENT_PLAINDATE, totalDays)
+      : undefined;
+  return { validData, earliestStart, gridEnd, totalDays, ticks, markers, todayPercent };
 };
 
+// ============================================================================
+// Components
+// ============================================================================
 /**
  * The chart without its card, for a section that already stands in one and switches between this
  * and another reading of the same rows.
@@ -285,6 +558,8 @@ export const TimeLineChart = ({
   timelineData,
   yearsOnScreen,
   onOpen,
+  onYear,
+  highlightedGroup,
 }: {
   timelineData: TimelineData[];
   /**
@@ -296,16 +571,23 @@ export const TimeLineChart = ({
   yearsOnScreen: number | undefined;
   /** Opens a pressed bar's item: the card cannot take the press itself, ignoring the pointer. */
   onOpen: (mark: TimelineData) => void;
+  /** Scopes the page to a year when a year label on the axis is pressed. */
+  onYear?: (year: YearNumber) => void;
+  /** Highlights marks belonging to this legend bucket and fades all others. */
+  highlightedGroup?: string | null;
 }) => {
-  const { positionedTimelineData, maxRow, earliestStart, gridEnd, totalDays, ticks, markers } =
-    layoutTimeline(timelineData);
+  const { validData, earliestStart, gridEnd, totalDays, ticks, markers, todayPercent } = layoutTimeline(timelineData);
   // The scroller's own ref does both jobs: the chart drives it from the year chips, and the fades
   // read the same node to know which ends have chart past them.
   const [scrollRef, edges] = useScrollEdges<HTMLDivElement>();
   // The card's own width, which the grid is a whole number of screens of.
   const [frameRef, frameWidth] = useElementWidth<HTMLDivElement>();
   const theme = useTheme();
-  const [scrolledYear, setScrolledYear] = useState<number | undefined>(undefined);
+  const [scrollReading, setScrollReading] = useState<ScrollReading>({
+    activeYear: undefined,
+    visible: [],
+    screens: 1,
+  });
 
   // How many card widths the grid runs to. Never under one: a span shorter than the years asked
   // for is drawn at the card's width rather than shrunk inside it.
@@ -316,6 +598,7 @@ export const TimeLineChart = ({
 
   const scrollFrame = useRef(0);
   const markersRef = useRef<YearMarker[]>([]);
+  const screensRef = useRef(screens);
 
   // The grid's width before it is measured, from the card's own until that has been measured too.
   const gridGuess = (frameWidth || window.innerWidth) * screens;
@@ -324,6 +607,7 @@ export const TimeLineChart = ({
   // the grid's span or ticks turn over.
   useLayoutEffect(() => {
     markersRef.current = markers;
+    screensRef.current = screens;
     if (scrollFrame.current) {
       cancelAnimationFrame(scrollFrame.current);
       scrollFrame.current = 0;
@@ -341,9 +625,6 @@ export const TimeLineChart = ({
     return null;
   }
 
-  // `maxRow` is the highest row index, so the last bar ends a full bar below its own offset.
-  const totalHeight = (maxRow + 1) * ROW_HEIGHT + SVG_PADDING * 2 - ROW_PADDING;
-
   // How much of the scale the axis and the gridlines can state, from the width a year is drawn at.
   const density = axisDensity(gridGuess / (totalDays / DAYS_PER_YEAR));
 
@@ -356,7 +637,15 @@ export const TimeLineChart = ({
    * corrects it. With nothing scrolled yet this is the latest year, which is the end the chart
    * opens at.
    */
-  const activeYear = markers.findLast((marker) => marker.year <= (scrolledYear ?? Infinity))?.year ?? markers[0]?.year;
+  const activeYear =
+    markers.findLast((marker) => marker.year <= (scrollReading.activeYear ?? Infinity))?.year ?? markers[0]?.year;
+
+  // Until a scroll event arrives for the current scale, derive the visible tail window from where
+  // `useOpenAtLatest` places the chart (its rightmost screen).
+  const currentVisible =
+    scrollReading.screens === screens && scrollReading.visible.length > 0
+      ? scrollReading.visible
+      : visibleYears(markers, Math.max(0, screens - 1), 1, screens);
 
   const maxScrollOf = (element: HTMLDivElement) => element.scrollWidth - element.clientWidth;
 
@@ -380,11 +669,10 @@ export const TimeLineChart = ({
           ref={scrollRef}
           sx={scrollSx}
           /**
-           * The scroll position reaches React as the year it lands in and nothing else, so the
-           * hundreds of events a single drag produces settle to one state change per year crossed —
-           * setting a state to the value it already holds costs no render. Coalesced to one layout
-           * read per animation frame so high-frequency wheel/touch drags never read `scrollWidth`
-           * multiple times per frame.
+           * The scroll position reaches React as the active year and visible year window, so a drag
+           * triggers state updates only when a year boundary enters or leaves the viewport. Coalesced
+           * to one layout read per animation frame so high-frequency wheel/touch drags never read
+           * `scrollWidth` multiple times per frame.
            */
           onScroll={(event) => {
             const target = event.currentTarget;
@@ -393,7 +681,19 @@ export const TimeLineChart = ({
             scrollFrame.current = requestAnimationFrame(() => {
               scrollFrame.current = 0;
               const current = markersRef.current;
-              setScrolledYear(yearAtPercent(current, percentAtScroll(current, target.scrollLeft, maxScrollOf(target))));
+              const nextActive = yearAtPercent(
+                current,
+                percentAtScroll(current, target.scrollLeft, maxScrollOf(target)),
+              );
+              const nextVisible = visibleYears(current, target.scrollLeft, target.clientWidth, target.scrollWidth);
+              const currentScreens = screensRef.current;
+              setScrollReading((prev) =>
+                prev.activeYear === nextActive &&
+                prev.screens === currentScreens &&
+                sameYears(prev.visible, nextVisible)
+                  ? prev
+                  : { activeYear: nextActive, visible: nextVisible, screens: currentScreens },
+              );
             });
           }}
         >
@@ -407,26 +707,20 @@ export const TimeLineChart = ({
               flexDirection: "column",
             }}
           >
-            {/* `minHeight: 0` because a column flex item defaults to `min-height: auto` and would
-              refuse to shrink below the grid's height — the scroll would fall through to the
-              container above and take the axis off-screen with it. */}
-            <div style={{ overflowY: "auto", minHeight: 0 }}>
-              <TimelineGrid
-                data={positionedTimelineData}
-                startDate={earliestStart}
-                endDate={gridEnd}
-                totalHeight={totalHeight}
-                totalDays={totalDays}
-                ticks={ticks}
-                markers={markers}
-                density={density}
-                gridGuess={gridGuess}
-                onOpen={onOpen}
-              />
-            </div>
-            <TimeAxis
+            <TimelineGrid
+              data={validData}
+              startDate={earliestStart}
+              endDate={gridEnd}
+              totalDays={totalDays}
               ticks={ticks}
+              markers={markers}
+              todayPercent={todayPercent}
               density={density}
+              gridGuess={gridGuess}
+              fit={fit}
+              highlightedGroup={highlightedGroup}
+              onOpen={onOpen}
+              onYear={onYear}
             />
           </Box>
         </Box>
@@ -435,6 +729,7 @@ export const TimeLineChart = ({
         <YearNav
           markers={markers}
           activeYear={activeYear}
+          visible={currentVisible}
           onSelect={scrollToPercent}
         />
       )}
@@ -451,25 +746,29 @@ export const TimeLineChart = ({
  * digits because the axis above already spells the year out, and a row of full years is wide
  * enough to need scrolling itself on a phone.
  *
- * The active chip is derived from the scroll position rather than set on click, so dragging the
- * chart moves the highlight too and the row reads as a position indicator either way.
+ * The active chip is solid primary and the remaining years currently visible inside the viewport
+ * wear a soft primary wash (`inView`), so the rail states both position and zoom span.
  */
 const YearNav = ({
   markers,
   activeYear,
+  visible,
   onSelect,
 }: {
   markers: YearMarker[];
   activeYear: number | undefined;
+  visible: readonly number[];
   onSelect: (percent: number) => void;
 }) => {
   const theme = useTheme();
+  const visibleSet = new Set(visible);
 
   return (
     <ChipRail
       items={markers.map((marker) => ({
         id: marker.year.toString(),
         label: shortYear(marker.year),
+        inView: visibleSet.has(marker.year),
       }))}
       activeId={activeYear?.toString()}
       onSelect={(id) => onSelect(markers.find((marker) => marker.year.toString() === id)!.percent)}
@@ -490,8 +789,7 @@ const YearNav = ({
 };
 
 /**
- * Year shading and gridlines, so a bar can be read against a date without tracing down to the
- * axis — which on a tall chart is several hundred pixels away.
+ * Year shading, gridlines, the optional `beneath` band divider, and the Today reference line.
  *
  * Shaded by calendar-year parity rather than by position in the list, so the same years are
  * shaded whatever date a given chart's data happens to begin on. Bands are drawn before lines so
@@ -503,11 +801,17 @@ const TimelineBackground = ({
   markers,
   density,
   height,
+  todayPercent,
+  beneathDividerY,
+  fit,
 }: {
   ticks: TimelineTick[];
   markers: YearMarker[];
   density: AxisDensity;
   height: number;
+  todayPercent: number | undefined;
+  beneathDividerY: number | undefined;
+  fit: boolean;
 }) => {
   const theme = useTheme();
 
@@ -526,7 +830,7 @@ const TimelineBackground = ({
           width={pct(band.end - band.percent)}
           height={height}
           style={{ fill: theme.vars.palette.divider }}
-          fillOpacity={0.35}
+          fillOpacity={0.18}
         />
       ))}
       {/* A quarter's line only where the axis draws its tick, or a decade to a phone's card is a
@@ -541,43 +845,196 @@ const TimelineBackground = ({
             y1={0}
             y2={height}
             style={{ stroke: theme.vars.palette.divider }}
-            strokeOpacity={tick.level === "year" ? 1 : 0.45}
+            strokeOpacity={tick.level === "year" ? 0.75 : 0.35}
             strokeWidth={1}
           />
         ))}
+      {todayPercent !== undefined && (
+        <line
+          x1={pct(todayPercent)}
+          x2={pct(todayPercent)}
+          y1={0}
+          y2={height}
+          style={{ stroke: theme.vars.palette.primary.main }}
+          strokeOpacity={0.55}
+          strokeWidth={1}
+          strokeDasharray="3 3"
+        />
+      )}
+      {beneathDividerY !== undefined && (
+        <g>
+          <line
+            x1={0}
+            x2="100%"
+            y1={beneathDividerY}
+            y2={beneathDividerY}
+            style={{ stroke: theme.vars.palette.divider }}
+            strokeWidth={1}
+            strokeDasharray="4 4"
+          />
+          <text
+            x={8}
+            y={beneathDividerY - 4}
+            style={{
+              fill: theme.vars.palette.text.secondary,
+              fontSize: 9.5,
+              fontWeight: 600,
+              letterSpacing: "0.08em",
+              opacity: 0.75,
+            }}
+          >
+            ALONGSIDE
+          </text>
+          {!fit && (
+            <text
+              x="100%"
+              dx={-8}
+              y={beneathDividerY - 4}
+              textAnchor="end"
+              style={{
+                fill: theme.vars.palette.text.secondary,
+                fontSize: 9.5,
+                fontWeight: 600,
+                letterSpacing: "0.08em",
+                opacity: 0.75,
+              }}
+            >
+              ALONGSIDE
+            </text>
+          )}
+        </g>
+      )}
     </g>
   );
 };
+
+/**
+ * Packs rows and places labels in one pure pass so `TimelineGrid` keeps all bar geometry memoized
+ * independently of hover state.
+ */
+const buildPlacedRows = (
+  data: TimelineData[],
+  startDate: YearMonthDay,
+  endDate: YearMonthDay,
+  totalDays: number,
+  gridPx: number,
+  labelFont: string,
+) => {
+  const combined = combineSameDayMoments(data);
+  const momentPadDays =
+    totalDays > 0 && gridPx > 0
+      ? Math.min(MAX_MOMENT_PAD_DAYS, Math.ceil((MOMENT_CLEARANCE_PX / gridPx) * totalDays))
+      : 0;
+  const [positionedData, maxRow] = packRows(combined, momentPadDays);
+  const beneathRow = beneathRowOf(positionedData);
+  const totalHeight =
+    (maxRow + 1) * ROW_HEIGHT + SVG_PADDING * 2 - ROW_PADDING + (beneathRow !== undefined ? BENEATH_GAP : 0);
+  const placed = placeLabels(positionedData, startDate, endDate, totalDays, gridPx, labelFont);
+  return { placed, beneathRow, totalHeight };
+};
+
+/**
+ * Pure static layer of open-bar gradients and placed rows, split out from `TimelineGrid` so
+ * hovering a mark never re-renders the hundreds of `<TimelineText>`/`<foreignObject>` nodes.
+ */
+const TimelineSvgRows = ({
+  placed,
+  beneathRow,
+  highlightedGroup,
+  gradientPrefix,
+  onCard,
+  paper,
+  theme,
+}: {
+  placed: PlacedTimelineData[];
+  beneathRow: number | undefined;
+  highlightedGroup?: string | null;
+  gradientPrefix: string;
+  onCard: string;
+  paper: string;
+  theme: Theme;
+}) => (
+  <>
+    <defs>
+      {placed.map((event, index) => {
+        if (!event.open || event.layout.kind !== "span") return null;
+        const solidStop = `${Math.round(Math.max(40, (1 - OPEN_FADE_PX / Math.max(event.layout.barPx, 1)) * 100))}%`;
+        return (
+          <linearGradient
+            key={event.key}
+            id={`${gradientPrefix}-open-${index}`}
+            x1="0%"
+            y1="0%"
+            x2="100%"
+            y2="0%"
+          >
+            <stop
+              offset="0%"
+              stopColor={event.colour}
+              stopOpacity={1}
+            />
+            <stop
+              offset={solidStop}
+              stopColor={event.colour}
+              stopOpacity={1}
+            />
+            <stop
+              offset="100%"
+              stopColor={event.colour}
+              stopOpacity={0.22}
+            />
+          </linearGradient>
+        );
+      })}
+    </defs>
+    {placed.map((event, index) => (
+      <TimelineText
+        key={event.key}
+        index={index}
+        event={event}
+        beneathRow={beneathRow}
+        openFill={event.open ? `url(#${gradientPrefix}-open-${index})` : undefined}
+        dimmed={highlightedGroup != null && event.colourGroup !== highlightedGroup}
+        onCard={onCard}
+        paper={paper}
+        theme={theme}
+      />
+    ))}
+  </>
+);
 
 const TimelineGrid = ({
   data,
   startDate,
   endDate,
-  totalHeight,
   totalDays,
   ticks,
   markers,
+  todayPercent,
   density,
   gridGuess,
+  fit,
+  highlightedGroup,
   onOpen,
+  onYear,
 }: {
-  data: PositionedTimelineData[];
+  data: TimelineData[];
   startDate: YearMonthDay;
   endDate: YearMonthDay;
-  totalHeight: number;
   totalDays: number;
   ticks: TimelineTick[];
   markers: YearMarker[];
+  todayPercent: number | undefined;
   density: AxisDensity;
   /** The grid's width until it has been measured. */
   gridGuess: number;
+  fit: boolean;
+  highlightedGroup?: string | null;
   onOpen: (mark: TimelineData) => void;
+  onYear?: (year: YearNumber) => void;
 }) => {
   const theme = useTheme();
-  // Asked once for the whole chart. Every bar mounts two hover cards, so a chart of a few hundred
-  // items would otherwise hold a thousand media-query subscriptions to answer one question that
-  // cannot differ between them.
-  const coarse = useCoarsePointer();
+  const gradientPrefix = useId();
   /**
    * The width the grid is actually drawn at, which is what its own percentages resolve against.
    *
@@ -595,11 +1052,90 @@ const TimelineGrid = ({
   // DOM would: the family off the theme, the size and weight `LABEL_SX` states.
   const labelFont = `${LABEL_WEIGHT} ${LABEL_FONT_SIZE}px ${theme.typography.fontFamily}`;
 
+  // Computed in a component with no hover state so `packRows`, `placeLabels`, and the static
+  // `<TimelineSvgRows>` tree never re-run or re-render when the user hovers across bars.
+  const { placed, beneathRow, totalHeight } = buildPlacedRows(data, startDate, endDate, totalDays, gridPx, labelFont);
+  const onCard = theme.vars.palette.text.primary;
+  const paper = theme.vars.palette.background.paper;
+  const beneathDividerY =
+    beneathRow !== undefined ? beneathRow * ROW_HEIGHT + SVG_PADDING + (BENEATH_GAP - ROW_PADDING) / 2 : undefined;
+
+  return (
+    <TimelineCanvas
+      gridRef={gridRef}
+      placed={placed}
+      beneathRow={beneathRow}
+      totalHeight={totalHeight}
+      gridPx={gridPx}
+      ticks={ticks}
+      markers={markers}
+      todayPercent={todayPercent}
+      density={density}
+      beneathDividerY={beneathDividerY}
+      fit={fit}
+      onOpen={onOpen}
+      onYear={onYear}
+    >
+      <TimelineSvgRows
+        placed={placed}
+        beneathRow={beneathRow}
+        highlightedGroup={highlightedGroup}
+        gradientPrefix={gradientPrefix}
+        onCard={onCard}
+        paper={paper}
+        theme={theme}
+      />
+    </TimelineCanvas>
+  );
+};
+
+const TimelineCanvas = ({
+  gridRef,
+  placed,
+  beneathRow,
+  totalHeight,
+  gridPx,
+  ticks,
+  markers,
+  todayPercent,
+  density,
+  beneathDividerY,
+  fit,
+  onOpen,
+  onYear,
+  children,
+}: {
+  gridRef: React.RefObject<SVGSVGElement | null>;
+  placed: PlacedTimelineData[];
+  beneathRow: number | undefined;
+  totalHeight: number;
+  gridPx: number;
+  ticks: TimelineTick[];
+  markers: YearMarker[];
+  todayPercent: number | undefined;
+  density: AxisDensity;
+  beneathDividerY: number | undefined;
+  fit: boolean;
+  onOpen: (mark: TimelineData) => void;
+  onYear?: (year: YearNumber) => void;
+  children: React.ReactNode;
+}) => {
+  // Asked once for the whole chart. Every bar mounts two hover cards, so a chart of a few hundred
+  // items would otherwise hold a thousand media-query subscriptions to answer one question that
+  // cannot differ between them.
+  const coarse = useCoarsePointer();
+
   // Single chart-level hover/tap host: replaces two MUI `Tooltip` instances per bar with event
-  // delegation on the SVG container. Stores the mark's key rather than the event object so the
-  // overlay follows refreshed data and clears cleanly if a filter removes the hovered bar.
-  const [hovered, setHovered] = useState<{ key: string; anchor: Element } | null>(null);
-  const [sheetEvent, setSheetEvent] = useState<PlacedTimelineData | null>(null);
+  // delegation on the HTML wrapper. Anchors Popper via a virtual element computed off the `<svg>`
+  // rect rather than a raw `<foreignObject>` or transformed `<g>` child, avoiding Safari/WebKit's
+  // `getBoundingClientRect` and `<foreignObject pointer-events="none">` bugs.
+  const [hovered, setHovered] = useState<{
+    key: string;
+    eventKey: string;
+    member: TimelineData;
+    anchor: OverlayAnchor;
+  } | null>(null);
+  const [sheetEvent, setSheetEvent] = useState<TimelineData | null>(null);
   const sheet = useDialogMount();
   const pendingKey = useRef<string | null>(null);
   const enterTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -614,13 +1150,13 @@ const TimelineGrid = ({
 
   useEffect(() => clearPending, []);
 
-  // Drop hover state whenever the timeline's rows turn over so an open card never anchors on a
+  // Drop hover state whenever the placed rows turn over so an open card never anchors on a
   // bar that was filtered out or repositioned.
   useEffect(() => {
     clearPending();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setHovered(null);
-  }, [data]);
+  }, [placed]);
 
   // Escape closes an open timeline hover card; the popper's `.MuiTooltip-popper` class keeps
   // `useEscapeLeavesSubPage` from navigating back on the same keypress.
@@ -636,39 +1172,87 @@ const TimelineGrid = ({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [hoverOpen]);
 
-  // Computed after all hooks so the React Compiler keeps both `placeLabels` and the mapped bar
-  // elements memoized across hover-state updates.
-  const placed = placeLabels(data, startDate, endDate, totalDays, gridPx, labelFont);
-
-  const markFromTarget = (target: EventTarget | null) => {
-    const anchor = target instanceof Element ? target.closest("[data-mark-index]") : null;
-    if (!anchor) return undefined;
-    const index = Number(anchor.getAttribute("data-mark-index"));
-    const event = placed[index];
-    return event ? { event, anchor } : undefined;
+  const markFromEvent = (e: MouseEvent<HTMLDivElement>): HitTarget | undefined => {
+    const svg = gridRef.current;
+    const rect = svg?.getBoundingClientRect();
+    const target = e.target instanceof Element ? e.target.closest("[data-mark-index]") : null;
+    if (target) {
+      const event = placed[Number(target.getAttribute("data-mark-index"))];
+      if (event) {
+        const explicitMember = target.getAttribute("data-member-index");
+        const memberIndex =
+          explicitMember !== null
+            ? Number(explicitMember)
+            : rect
+              ? memberIndexAtY(event, beneathRow, e.clientY - rect.top)
+              : 0;
+        return { event, memberIndex };
+      }
+    }
+    if (!rect) return undefined;
+    const scale = rect.width > 0 && gridPx > 0 ? rect.width / gridPx : 1;
+    return hitAtPoint(placed, beneathRow, (e.clientX - rect.left) / scale, e.clientY - rect.top);
   };
 
-  const handleMouseOver = (e: MouseEvent<SVGSVGElement>) => {
+  const anchorFor = (event: PlacedTimelineData, memberIndex: number): OverlayAnchor => {
+    const bounds = event.layout.kind === "moment" ? event.layout.rows[memberIndex] : event;
+    const left = bounds.hitLeftPx;
+    const width = Math.max(bounds.hitRightPx - bounds.hitLeftPx, MIN_BAR_WIDTH);
+    const top = rowY(event.rowNumber + memberIndex, beneathRow);
+    const layoutWidth = gridPx;
+    return {
+      contextElement: gridRef.current ?? undefined,
+      getBoundingClientRect: () => {
+        const rect = gridRef.current?.getBoundingClientRect();
+        if (!rect) return new DOMRect(0, 0, 0, 0);
+        const scale = rect.width > 0 && layoutWidth > 0 ? rect.width / layoutWidth : 1;
+        return new DOMRect(rect.left + left * scale, rect.top + top, width * scale, BAR_HEIGHT);
+      },
+    };
+  };
+
+  const handleMouseMove = (e: MouseEvent<HTMLDivElement>) => {
     if (coarse) return;
-    const hit = markFromTarget(e.target);
+    const hit = markFromEvent(e);
     if (!hit) {
-      clearPending();
-      setHovered(null);
+      if (hovered !== null || pendingKey.current !== null) {
+        clearPending();
+        setHovered(null);
+      }
       return;
     }
+    const member = memberOfHit(hit);
     // Returning to the already-open mark cancels any timer armed while crossing a neighbour and
     // keeps the card open without restarting the enter delay between a bar and its label.
-    if (hit.event.key === hovered?.key) {
+    if (member.key === hovered?.key) {
       clearPending();
       return;
     }
-    if (hit.event.key === pendingKey.current) return;
+    // Gliding between stacked rows inside the same combined pill switches cards immediately.
+    if (hovered !== null && hit.event.key === hovered.eventKey) {
+      clearPending();
+      setHovered({
+        key: member.key,
+        eventKey: hit.event.key,
+        member,
+        anchor: anchorFor(hit.event, hit.memberIndex),
+      });
+      return;
+    }
+    if (member.key === pendingKey.current) return;
     clearPending();
-    pendingKey.current = hit.event.key;
+    pendingKey.current = member.key;
     enterTimer.current = setTimeout(() => {
       enterTimer.current = undefined;
       pendingKey.current = null;
-      if (hit.anchor.isConnected) setHovered({ key: hit.event.key, anchor: hit.anchor });
+      if (gridRef.current?.isConnected) {
+        setHovered({
+          key: member.key,
+          eventKey: hit.event.key,
+          member,
+          anchor: anchorFor(hit.event, hit.memberIndex),
+        });
+      }
     }, HOVER_CARD_ENTER_DELAY);
   };
 
@@ -677,52 +1261,124 @@ const TimelineGrid = ({
     setHovered(null);
   };
 
-  const handleClick = (e: MouseEvent<SVGSVGElement>) => {
-    const hit = markFromTarget(e.target);
+  const handleClick = (e: MouseEvent<HTMLDivElement>) => {
+    const hit = markFromEvent(e);
     if (!hit) return;
     clearPending();
     setHovered(null);
+    const member = memberOfHit(hit);
     if (coarse) {
-      setSheetEvent(hit.event);
+      // A collapsed multi-row dot pill hides every title on touch, so tapping it opens all members
+      // stacked in the sheet; tapping any row of a pill with visible titles opens that member.
+      const collapsedGroup =
+        hit.event.members &&
+        hit.event.layout.kind === "moment" &&
+        hit.event.layout.rows.every((row) => row.placement === "dot");
+      setSheetEvent(collapsedGroup ? hit.event : member);
       sheet.show();
     } else {
-      onOpen(hit.event);
+      onOpen(member);
     }
   };
 
-  const hoveredEvent =
-    hovered && hovered.anchor.isConnected ? placed.find((candidate) => candidate.key === hovered.key) : undefined;
-  const activeOverlay = coarse ? sheetEvent : hoveredEvent;
-  const onCard = theme.vars.palette.text.primary;
+  const hoveredEvent = hovered ? placed.find((candidate) => candidate.key === hovered.eventKey) : undefined;
+  const hoveredRange: HoveredRange | undefined =
+    !coarse && hoveredEvent
+      ? {
+          xPercent: hoveredEvent.xPercent,
+          widthPercent: hoveredEvent.widthPercent,
+          colour: hoveredEvent.colour,
+          moment: hoveredEvent.layout.kind === "moment",
+        }
+      : undefined;
+  const activeOverlay = coarse ? sheetEvent : hoveredEvent ? hovered?.member : undefined;
 
   return (
     <>
-      <Box
-        component="svg"
-        ref={gridRef}
-        height={totalHeight}
-        width="100%"
-        sx={TIMELINE_SVG_SX}
-        onMouseOver={coarse ? undefined : handleMouseOver}
+      {/* `minHeight: 0` because a column flex item defaults to `min-height: auto` and would
+          refuse to shrink below the grid's height — the scroll would fall through to the
+          container above and take the axis off-screen with it. Pointer handlers live on this HTML
+          wrapper rather than `<svg>` so WebKit/Safari never fires spurious `mouseleave` events
+          when crossing between SVG primitives and `<foreignObject>` HTML labels. */}
+      <div
+        style={{ overflowY: "auto", minHeight: 0 }}
+        onMouseMove={coarse ? undefined : handleMouseMove}
         onMouseLeave={coarse ? undefined : handleMouseLeave}
         onClick={handleClick}
       >
-        <TimelineBackground
-          ticks={ticks}
-          markers={markers}
-          density={density}
+        <Box
+          component="svg"
+          ref={gridRef}
           height={totalHeight}
-        />
-        {placed.map((event, index) => (
-          <TimelineText
-            key={event.key}
-            index={index}
-            event={event}
-            onCard={onCard}
-            theme={theme}
+          width="100%"
+          sx={TIMELINE_SVG_SX}
+        >
+          <TimelineBackground
+            ticks={ticks}
+            markers={markers}
+            density={density}
+            height={totalHeight}
+            todayPercent={todayPercent}
+            beneathDividerY={beneathDividerY}
+            fit={fit}
           />
-        ))}
-      </Box>
+          <g pointerEvents="none">
+            {hoveredRange &&
+              (hoveredRange.moment ? (
+                <line
+                  x1={pct(hoveredRange.xPercent)}
+                  x2={pct(hoveredRange.xPercent)}
+                  y1={0}
+                  y2={totalHeight}
+                  stroke={hoveredRange.colour}
+                  strokeOpacity={0.55}
+                  strokeWidth={1.5}
+                  strokeDasharray="3 2"
+                />
+              ) : (
+                <>
+                  <rect
+                    x={pct(hoveredRange.xPercent)}
+                    y={0}
+                    width={pct(hoveredRange.widthPercent)}
+                    height={totalHeight}
+                    fill={hoveredRange.colour}
+                    fillOpacity={0.08}
+                    style={{ width: `max(${pct(hoveredRange.widthPercent)}, ${MIN_BAR_WIDTH}px)` }}
+                  />
+                  <line
+                    x1={pct(hoveredRange.xPercent)}
+                    x2={pct(hoveredRange.xPercent)}
+                    y1={0}
+                    y2={totalHeight}
+                    stroke={hoveredRange.colour}
+                    strokeOpacity={0.4}
+                    strokeWidth={1}
+                  />
+                  {hoveredRange.widthPercent > 0 && (
+                    <line
+                      x1={pct(hoveredRange.xPercent + hoveredRange.widthPercent)}
+                      x2={pct(hoveredRange.xPercent + hoveredRange.widthPercent)}
+                      y1={0}
+                      y2={totalHeight}
+                      stroke={hoveredRange.colour}
+                      strokeOpacity={0.4}
+                      strokeWidth={1}
+                    />
+                  )}
+                </>
+              ))}
+          </g>
+          {children}
+        </Box>
+      </div>
+      <TimeAxis
+        ticks={ticks}
+        density={density}
+        todayPercent={todayPercent}
+        hoveredRange={hoveredRange}
+        onYear={onYear}
+      />
       <HoverCardOverlay
         coarse={coarse}
         anchorEl={coarse || !hoveredEvent ? null : (hovered?.anchor ?? null)}
@@ -730,7 +1386,25 @@ const TimelineGrid = ({
         sheetMounted={sheet.mounted}
         colour={activeOverlay?.colour}
         name={activeOverlay?.name}
-        title={activeOverlay ? <LazyTooltip render={activeOverlay.tooltip} /> : null}
+        title={
+          activeOverlay ? (
+            activeOverlay.members ? (
+              <Stack
+                spacing={0.75}
+                sx={{ maxHeight: "75vh", overflowY: "auto" }}
+              >
+                {activeOverlay.members.map((member) => (
+                  <LazyTooltip
+                    key={member.key}
+                    render={member.tooltip}
+                  />
+                ))}
+              </Stack>
+            ) : (
+              <LazyTooltip render={activeOverlay.tooltip} />
+            )
+          ) : null
+        }
         onCloseSheet={sheet.hide}
         onSheetExited={() => {
           sheet.onExited();
@@ -744,12 +1418,20 @@ const TimelineGrid = ({
 const TimelineText = ({
   index,
   event,
+  beneathRow,
+  openFill,
+  dimmed,
   onCard,
+  paper,
   theme,
 }: {
   index: number;
   event: PlacedTimelineData;
+  beneathRow: number | undefined;
+  openFill: string | undefined;
+  dimmed: boolean;
   onCard: string;
+  paper: string;
   theme: Theme;
 }) => {
   const layoutInfo = event.layout;
@@ -757,10 +1439,98 @@ const TimelineText = ({
   // The coordinate space is solved once for the chart, in `placeLabels`, and read here: the bar's
   // own offset and width, and the label's box spanning to the row's neighbours either side.
   const x = pct(event.xPercent);
-  const width = pct(event.widthPercent);
-  const y = event.rowNumber * ROW_HEIGHT + SVG_PADDING + "px";
+  const y = `${rowY(event.rowNumber, beneathRow)}px`;
   const foreignObjectX = pct(event.labelXPercent);
   const totalTextContainerWidth = pct(event.labelWidthPercent);
+
+  if (layoutInfo.kind === "moment") {
+    const pillFill = `color-mix(in srgb, ${event.colour} 14%, ${paper})`;
+    const pillStroke = `color-mix(in srgb, ${event.colour} 42%, transparent)`;
+    const members = event.members ?? [event];
+    const rowSpan = event.rowSpan ?? 1;
+    const singleRow = layoutInfo.rows[0];
+
+    return (
+      <g
+        className="pd-tl-row"
+        style={{ transform: `translate(${x}, ${y})`, opacity: dimmed ? 0.16 : 1 }}
+      >
+        {rowSpan > 1 ? (
+          <path
+            className="pd-tl-pill-multi"
+            data-mark-index={index}
+            d={layoutInfo.pathD}
+            fill={pillFill}
+            stroke={pillStroke}
+            strokeWidth={1}
+          />
+        ) : (
+          <rect
+            className="pd-tl-bar"
+            data-mark-index={index}
+            x={singleRow.leftPx}
+            y={0.5}
+            width={singleRow.rightPx - singleRow.leftPx}
+            height={BAR_HEIGHT - 1}
+            rx={BAR_HEIGHT / 2}
+            fill={pillFill}
+            stroke={pillStroke}
+            strokeWidth={1}
+          />
+        )}
+        {members.map((member, memberIndex) => {
+          const row = layoutInfo.rows[memberIndex];
+          const dotCenterX =
+            row.placement === "dot"
+              ? 0
+              : row.placement === "left"
+                ? row.rightPx - MOMENT_OUTER_PAD - MOMENT_DOT_SIZE / 2
+                : row.leftPx + MOMENT_OUTER_PAD + MOMENT_DOT_SIZE / 2;
+          return (
+            <circle
+              key={`dot-${member.key}`}
+              cx={dotCenterX}
+              cy={memberIndex * ROW_HEIGHT + BAR_HEIGHT / 2}
+              r={MOMENT_DOT_SIZE / 2}
+              fill={member.colour}
+              pointerEvents="none"
+            />
+          );
+        })}
+        {members.map((member, memberIndex) => {
+          const row = layoutInfo.rows[memberIndex];
+          if (row.placement === "dot") return null;
+          const isLeft = row.placement === "left";
+          const textX = isLeft
+            ? row.leftPx + MOMENT_TEXT_PAD
+            : row.leftPx + MOMENT_OUTER_PAD + MOMENT_DOT_SIZE + MOMENT_DOT_GAP;
+          const textWidth = Math.max(0, row.rightPx - row.leftPx - MOMENT_PILL_CHROME);
+          return (
+            <foreignObject
+              key={`label-${member.key}`}
+              x={textX}
+              y={memberIndex * ROW_HEIGHT}
+              width={textWidth}
+              height={BAR_HEIGHT}
+              overflow="hidden"
+              pointerEvents="none"
+            >
+              <div
+                className="pd-tl-label"
+                data-mark-index={index}
+                data-member-index={memberIndex}
+                style={{ color: onCard, width: "100%", textAlign: isLeft ? "right" : "left" }}
+              >
+                {member.name}
+              </div>
+            </foreignObject>
+          );
+        })}
+      </g>
+    );
+  }
+
+  const width = pct(event.widthPercent);
 
   const leftPadding = layoutInfo.placement === "right" ? `${layoutInfo.barPx + LABEL_PADDING}px` : `${LABEL_PADDING}px`;
   const rightPadding = layoutInfo.placement === "left" ? `${layoutInfo.barPx + LABEL_PADDING}px` : `${LABEL_PADDING}px`;
@@ -809,7 +1579,7 @@ const TimelineText = ({
   return (
     <g
       className="pd-tl-row"
-      style={{ transform: `translate(${x}, ${y})` }}
+      style={{ transform: `translate(${x}, ${y})`, opacity: dimmed ? 0.16 : 1 }}
     >
       {/* The bar carries the card as well as the label does. The label is the only thing hittable
           on a row where it sits in the gap beside its bar, which is most of them — and a finger
@@ -821,9 +1591,11 @@ const TimelineText = ({
         data-mark-index={index}
         width={width}
         height={BAR_HEIGHT}
-        fill={event.colour}
+        fill={openFill ?? event.colour}
         rx={BAR_RADIUS}
-        style={{ width: `max(${width}, ${MIN_BAR_WIDTH}px)` }}
+        stroke={openFill ? undefined : paper}
+        strokeWidth={openFill ? undefined : 1}
+        style={{ width: `max(${width}, ${MIN_BAR_WIDTH}px)`, paintOrder: openFill ? undefined : "stroke" }}
       />
       {/* The label spans the whole gap around its bar, so left to itself it would swallow the
           pointer across most of the chart — including over the bar it sits on. The label re-enables
@@ -851,72 +1623,133 @@ const TimelineText = ({
 /**
  * The month/quarter/year scale beneath the grid.
  *
- * A tick's significance is carried by its length, its weight and its strength together, all from
- * the same token the labels use — so the axis reads as one piece of chrome and follows the colour
- * scheme rather than a fixed grey.
+ * Ticks hang from the top rule so they read as direct continuations of the gridlines above them;
+ * year labels are rendered as interactive buttons when `onYear` is provided so clicking any year
+ * scopes the page to it, matching `Stacked`, `Grid` and `PictureClock`.
  */
-const TimeAxis = ({ ticks, density }: { ticks: TimelineTick[]; density: AxisDensity }) => {
+const TimeAxis = ({
+  ticks,
+  density,
+  todayPercent,
+  hoveredRange,
+  onYear,
+}: {
+  ticks: TimelineTick[];
+  density: AxisDensity;
+  todayPercent: number | undefined;
+  hoveredRange: HoveredRange | undefined;
+  onYear?: (year: YearNumber) => void;
+}) => {
   const theme = useTheme();
+  const visibleTicks = ticks.filter(
+    (tick) =>
+      tick.level === "year" ||
+      (tick.level === "quarter" && density.quarterTicks) ||
+      (tick.level === "month" && density.monthTicks),
+  );
 
   return (
-    <svg
-      height={AXIS_HEIGHT}
-      width={"100%"}
-    >
-      {/* Closes the scale off from the grid above it. Without a rule the ticks hang in space, and
-          the only thing marking where the chart ends is where the bars happen to stop. */}
-      <line
-        x1={0}
-        x2="100%"
-        y1={0}
-        y2={0}
-        style={{ stroke: theme.vars.palette.divider }}
-      />
-      {ticks
-        .filter(
-          (tick) =>
-            tick.level === "year" ||
-            (tick.level === "quarter" && density.quarterTicks) ||
-            (tick.level === "month" && density.monthTicks),
-        )
-        .map((tick) => (
-          <g
-            key={tick.percent}
-            style={{ transform: `translateX(${pct(tick.percent)})` }}
-          >
-            {/* A year runs the full height so it continues the gridline behind the bars into the
-              label naming it; the shorter marks stay inset, which is the hierarchy. */}
-            <line
-              y1={tick.level === "year" ? 0 : tick.level === "quarter" ? 25 : 30}
-              y2={AXIS_HEIGHT - 2}
-              style={{ stroke: theme.vars.palette.text.secondary }}
-              strokeOpacity={tick.level === "year" ? 1 : tick.level === "quarter" ? 0.6 : 0.3}
-              strokeWidth={tick.level === "year" ? 1.5 : 1}
+    <Box sx={{ position: "relative", height: AXIS_HEIGHT, flexShrink: 0 }}>
+      <svg
+        height={AXIS_HEIGHT}
+        width="100%"
+        style={{ display: "block" }}
+      >
+        {/* Closes the scale off from the grid above it. Without a rule the ticks hang in space, and
+            the only thing marking where the chart ends is where the bars happen to stop. */}
+        <line
+          x1={0}
+          x2="100%"
+          y1={0.5}
+          y2={0.5}
+          style={{ stroke: theme.vars.palette.divider }}
+        />
+        {hoveredRange &&
+          (hoveredRange.moment ? (
+            <circle
+              cx={pct(hoveredRange.xPercent)}
+              cy={3}
+              r={3.5}
+              fill={hoveredRange.colour}
             />
-            {/* January is named by its year, so labelling the month as well says the same thing
-              twice and costs a quarter of the labels on a crowded scale. */}
-            {tick.level === "quarter" && density.quarterLabels && (
-              <text
-                x="5"
-                y="20"
-                style={{ fill: theme.vars.palette.text.secondary, fontSize: MONTH_FONT_SIZE }}
+          ) : (
+            <rect
+              x={pct(hoveredRange.xPercent)}
+              y={0}
+              width={pct(hoveredRange.widthPercent)}
+              height={3}
+              rx={1.5}
+              fill={hoveredRange.colour}
+              style={{ width: `max(${pct(hoveredRange.widthPercent)}, ${MIN_BAR_WIDTH}px)` }}
+            />
+          ))}
+        {visibleTicks.map((tick) => (
+          <line
+            key={tick.percent}
+            x1={pct(tick.percent)}
+            x2={pct(tick.percent)}
+            y1={0}
+            y2={tick.level === "year" ? AXIS_HEIGHT - 2 : tick.level === "quarter" ? 11 : 6}
+            style={{ stroke: theme.vars.palette.text.secondary }}
+            strokeOpacity={tick.level === "year" ? 0.85 : tick.level === "quarter" ? 0.5 : 0.28}
+            strokeWidth={tick.level === "year" ? 1.25 : 1}
+          />
+        ))}
+        {todayPercent !== undefined && (
+          <circle
+            cx={pct(todayPercent)}
+            cy={3}
+            r={3}
+            style={{ fill: theme.vars.palette.primary.main }}
+          />
+        )}
+      </svg>
+      <Box sx={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {visibleTicks.map((tick) => {
+          if (tick.level === "quarter" && density.quarterLabels) {
+            return (
+              <Typography
+                key={`q-${tick.percent}`}
+                component="span"
+                sx={AXIS_QUARTER_SX}
+                style={{ left: pct(tick.percent) }}
               >
                 {tick.monthLabel}
-              </text>
-            )}
-            {/* A tier of its own, so years read as the stratum you navigate by and the months as
-              subdivisions of one. Dropping January's month label leaves this line to itself. */}
-            {tick.level === "year" && tick.year % density.yearLabelEvery === 0 && (
-              <text
-                x="5"
-                y="40"
-                style={{ fill: theme.vars.palette.text.primary, fontSize: YEAR_FONT_SIZE, fontWeight: "bold" }}
+              </Typography>
+            );
+          }
+          if (tick.level === "year" && tick.year % density.yearLabelEvery === 0) {
+            const label = (
+              <Typography
+                component="span"
+                sx={{ ...NUMERIC_LABEL_SX, fontSize: YEAR_FONT_SIZE, fontWeight: 600, lineHeight: 1.2 }}
               >
                 {tick.yearLabel}
-              </text>
-            )}
-          </g>
-        ))}
-    </svg>
+              </Typography>
+            );
+            return onYear ? (
+              <ButtonBase
+                key={`y-${tick.percent}`}
+                onClick={() => onYear(tick.year as YearNumber)}
+                aria-label={`In ${tick.year}`}
+                sx={axisYearButtonSx}
+                style={{ left: pct(tick.percent) }}
+              >
+                {label}
+              </ButtonBase>
+            ) : (
+              <Box
+                key={`y-${tick.percent}`}
+                sx={AXIS_YEAR_STATIC_SX}
+                style={{ left: pct(tick.percent) }}
+              >
+                {label}
+              </Box>
+            );
+          }
+          return null;
+        })}
+      </Box>
+    </Box>
   );
 };

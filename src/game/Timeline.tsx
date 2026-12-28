@@ -78,6 +78,7 @@ const GameTimeline = ({ data, yearType, yearTo }: { data: VideoGame[]; yearType:
       />
     ),
     colour: colour.fill(game),
+    colourGroup: colour.group(game),
     start: game.startDate,
     end: game.endDate ?? CURRENT_PLAINDATE,
     open: !game.endDate,
