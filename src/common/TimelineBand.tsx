@@ -162,22 +162,40 @@ const BAND_LABEL_SX = {
  * card's ink; and running from the band into the gap painted in both, switching at the band's edge
  * to the pixel, since no one colour reads on both grounds.
  */
-const bandLabelStyle = (label: BandLabel, onBar: () => string, onCard: string) => {
+/** Share of an open band's width kept at full fill before tapering towards today. */
+const OPEN_SOLID_PERCENT = 72;
+/** Point along an open band where the tapered fill crosses onto card ground and label ink switches. */
+const OPEN_INK_SWITCH_RATIO = 0.78;
+
+const bandLabelStyle = (label: BandLabel, onBar: () => string, onCard: string, openTail: boolean) => {
   switch (label.placement) {
     case "left":
       return { right: "100%", color: onCard };
     case "right":
       return { left: "100%", color: onCard };
-    case "span":
+    case "span": {
+      const switchPx = openTail ? Math.round(label.barPx * OPEN_INK_SWITCH_RATIO) : label.barPx;
       return {
         left: 0,
         width: label.roomPx,
         color: "transparent",
-        backgroundImage: `linear-gradient(to right, ${onBar()} 0 ${label.barPx}px, ${onCard} ${label.barPx}px)`,
+        backgroundImage: `linear-gradient(to right, ${onBar()} 0 ${switchPx}px, ${onCard} ${switchPx}px)`,
         WebkitBackgroundClip: "text",
         backgroundClip: "text",
       };
+    }
     case "center":
+      if (openTail) {
+        const switchPx = Math.round(label.barPx * OPEN_INK_SWITCH_RATIO);
+        return {
+          left: 0,
+          width: label.barPx,
+          color: "transparent",
+          backgroundImage: `linear-gradient(to right, ${onBar()} 0 ${switchPx}px, ${onCard} ${switchPx}px)`,
+          WebkitBackgroundClip: "text",
+          backgroundClip: "text",
+        };
+      }
       return { left: 0, width: label.barPx, color: onBar() };
   }
 };
@@ -232,7 +250,7 @@ export const TimelineBandBox = ({
           height: `${laneHeight - inset * 2}%`,
           backgroundColor: openTail ? undefined : colour,
           backgroundImage: openTail
-            ? `linear-gradient(to right, ${colour} 0%, ${colour} 65%, color-mix(in srgb, ${colour} 22%, transparent) 100%)`
+            ? `linear-gradient(to right, ${colour} 0%, ${colour} ${OPEN_SOLID_PERCENT}%, color-mix(in srgb, ${colour} 22%, transparent) 100%)`
             : undefined,
           boxShadow: openTail ? undefined : `0 0 0 0.75px ${theme.vars.palette.background.paper}`,
           borderRadius: point ? 999 : undefined,
@@ -251,6 +269,7 @@ export const TimelineBandBox = ({
               placedLabel,
               () => theme.palette.getContrastText(colour),
               theme.vars.palette.text.primary,
+              openTail,
             )}
           >
             {placedLabel.text}

@@ -98,10 +98,8 @@ const OmniTimeline = (props: {
     hoverCard: hoverCard(mark === "group" ? grouping : undefined),
     picture: pictureOf,
   };
-  const marks =
-    mark === "entry"
-      ? omniTimeline(data, CURRENT_PLAINDATE, drawing)
-      : GROUPINGS[grouping].timeline(data, CURRENT_PLAINDATE, drawing);
+  const grouped = mark === "group" ? GROUPINGS[grouping].timeline(data, CURRENT_PLAINDATE, drawing) : undefined;
+  const marks = grouped ? grouped.map(({ mark: item }) => item) : omniTimeline(data, CURRENT_PLAINDATE, drawing);
   const marksOn: readonly SegmentOption<Mark>[] = [
     { value: "entry", label: "Entries" },
     { value: "group", label: GROUPINGS[grouping].label },
@@ -124,7 +122,9 @@ const OmniTimeline = (props: {
           />
         </>
       }
-      colourKey={colour.colourKey(data)}
+      // Build the key from the marks' lead items when grouped, matching Games/Movies/Books so the
+      // legend only offers buckets that grouped marks actually wear.
+      colourKey={colour.colourKey(grouped ? grouped.map(({ lead }) => lead) : data)}
       yearType={yearType}
       yearTo={yearTo}
       dispatch={props.dispatch}

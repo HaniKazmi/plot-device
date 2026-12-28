@@ -51,13 +51,13 @@ export const omniTimeline = (items: OmniItem[], today: YearMonthDay, drawing: Ma
  * of its own entries — a show's seasons one span — and a series met in two media is one span across
  * both.
  */
-export const omniFranchiseTimeline = (items: OmniItem[], today: YearMonthDay, drawing: MarkDrawing): TimelineData[] =>
+export const omniFranchiseTimeline = (items: OmniItem[], today: YearMonthDay, drawing: MarkDrawing) =>
   groupMarks(
     items,
     (item) => omniMark(item, today, drawing),
     (item) => item.franchise,
     (item) => drawing.picture(omniWork(item)),
-  ).map(({ mark }) => mark);
+  );
 
 /**
  * The line an item stands on inside its franchise: its own medium's series, a season's being its
@@ -67,10 +67,10 @@ export const omniFranchiseTimeline = (items: OmniItem[], today: YearMonthDay, dr
 export const lineOf = (item: OmniItem): string => (item.series ? seriesIdentifier(item.medium, item.series) : "");
 
 /** Every series of a set of items as one span, and every standalone work as its own mark. */
-export const omniSeriesTimeline = (items: OmniItem[], today: YearMonthDay, drawing: MarkDrawing): TimelineData[] =>
+export const omniSeriesTimeline = (items: OmniItem[], today: YearMonthDay, drawing: MarkDrawing) =>
   groupMarks(
     items,
     (item) => omniMark(item, today, drawing),
     lineOf,
     (item) => drawing.picture(omniWork(item)),
-  ).map(({ mark }) => mark);
+  );
