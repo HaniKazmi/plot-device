@@ -89,13 +89,23 @@ const MOMENT_TEXT_PAD = 8;
 /** Total horizontal chrome inside an expanded moment pill outside the title text glyphs. */
 const MOMENT_PILL_CHROME = MOMENT_OUTER_PAD + MOMENT_DOT_SIZE + MOMENT_DOT_GAP + MOMENT_TEXT_PAD;
 const MOMENT_CAP_PX = BAR_HEIGHT / 2;
-const MOMENT_CLEARANCE_PX = BAR_HEIGHT / 2 + 2;
 /** Minimum gap width worth rendering a truncated moment pill (dot + ~5 chars + ellipsis). */
 const MIN_MOMENT_PILL_PX = 58;
 /** Small breathing gap between a moment pill and an adjacent bar or dot on the same row. */
 const MOMENT_NEIGHBOUR_GAP_PX = 3;
-/** Cap moment row-packing pad in days so `All` zoom over 25 years stays vertically compact. */
-const MAX_MOMENT_PAD_DAYS = 15;
+/** Floor for collapsed dot-pill diameter when zoomed far out so dots never overlap without exploding row count. */
+const MIN_COMPACT_DOT_PX = 8;
+/** Target half-pad in days before collapsed dots shrink below `BAR_HEIGHT` (20px stays full through Desktop 5y & Phone 1y). */
+const TARGET_DOT_PAD_DAYS = 18;
+
+/** Collapsed dot-pill diameter at the current pixels-per-day scale, bounded to `[8, BAR_HEIGHT]`. */
+const dotSizeFor = (totalDays: number, gridPx: number) => {
+  if (totalDays <= 0 || gridPx <= 0) return BAR_HEIGHT;
+  return Math.max(
+    MIN_COMPACT_DOT_PX,
+    Math.min(BAR_HEIGHT, Math.floor((gridPx / totalDays) * TARGET_DOT_PAD_DAYS * 2) - 2),
+  );
+};
 
 /** Height of a single- or multi-row moment pill spanning `rowSpan` consecutive rows. */
 const pillHeightFor = (rowSpan: number) => rowSpan * ROW_HEIGHT - ROW_PADDING;
@@ -264,7 +274,9 @@ type LayoutInfo =
       kind: "moment";
       /** Per-row placement and bounds (`length === rowSpan`), shaped individually to each title. */
       rows: MomentRowLayout[];
-      /** Precomputed stepped SVG path `d` for multi-row pills (single-row pills draw `<rect>`). */
+      /** Collapsed dot-pill diameter for all-dot marks (scales down cleanly when zoomed far out). */
+      dotSizePx: number;
+      /** Precomputed stepped SVG path `d` for multi-row pills with at least one expanded row. */
       pathD?: string;
     };
 
@@ -319,15 +331,17 @@ const placeLabels = (
   totalDays: number,
   gridPx: number,
   font: string,
+  dotSizePx: number,
 ): PlacedTimelineData[] => {
   const rightUsed: boolean[] = [];
+  const momentClearancePx = dotSizePx / 2 + 2;
 
   return data.map((event) => {
     const isMoment = isMomentMark(event);
     const spaceLeftStart = event.previousDate ?? startDate;
     const textPx = measureLabel(event.name, font, LABEL_FONT_SIZE, LABEL_PADDING);
-    const leftMomentInset = event.previousIsMoment ? MOMENT_CLEARANCE_PX : 0;
-    const rightMomentInset = event.nextIsMoment ? MOMENT_CLEARANCE_PX : 0;
+    const leftMomentInset = event.previousIsMoment ? momentClearancePx : 0;
+    const rightMomentInset = event.nextIsMoment ? momentClearancePx : 0;
 
     if (isMoment) {
       const members = event.members ?? [event];
@@ -348,10 +362,10 @@ const placeLabels = (
         const rowRawLeftPx = (Math.max(0, xPercent - rowLeftStart) / 100) * gridPx;
         const rowRawRightPx = (Math.max(0, rowRightEnd - xPercent) / 100) * gridPx;
         const rowLeftGuard = neighbour.previousDate
-          ? (neighbour.previousIsMoment ? MOMENT_CLEARANCE_PX : 0) + MOMENT_NEIGHBOUR_GAP_PX
+          ? (neighbour.previousIsMoment ? momentClearancePx : 0) + MOMENT_NEIGHBOUR_GAP_PX
           : 0;
         const rowRightGuard = neighbour.nextDate
-          ? (neighbour.nextIsMoment ? MOMENT_CLEARANCE_PX : 0) + MOMENT_NEIGHBOUR_GAP_PX
+          ? (neighbour.nextIsMoment ? momentClearancePx : 0) + MOMENT_NEIGHBOUR_GAP_PX
           : 0;
         const leftWidth = Math.max(0, rowRawLeftPx - rowLeftGuard);
         const rightWidth = Math.max(0, rowRawRightPx - rowRightGuard);
@@ -372,15 +386,15 @@ const placeLabels = (
           ? Math.min(MOMENT_CAP_PX, Math.max(0, xPx), ...rowMetrics.map((metric) => metric.leftWidth))
           : sharedSide === "left"
             ? Math.min(MOMENT_CAP_PX, Math.max(0, gridPx - xPx), ...rowMetrics.map((metric) => metric.rightWidth))
-            : MOMENT_CAP_PX;
-      const dotOnlyLeft = Math.max(-xPx, Math.min(gridPx - xPx - BAR_HEIGHT, -BAR_HEIGHT / 2));
+            : dotSizePx / 2;
+      const dotOnlyLeft = Math.max(-xPx, Math.min(gridPx - xPx - dotSizePx, -dotSizePx / 2));
 
       const rawRows = decisions.map((decision, j) => {
         const { leftWidth, rightWidth } = rowMetrics[j];
         let placement = decision.placement;
         let left = dotOnlyLeft;
-        let right = dotOnlyLeft + BAR_HEIGHT;
-        let dotX = dotOnlyLeft + BAR_HEIGHT / 2;
+        let right = dotOnlyLeft + dotSizePx;
+        let dotX = dotOnlyLeft + dotSizePx / 2;
         let nextRightUsed = decision.rightUsed;
 
         if (sharedSide === "right") {
@@ -443,8 +457,9 @@ const placeLabels = (
         hitLeftPx: xPx + row.left,
         hitRightPx: xPx + row.right,
       }));
+      const allDots = rows.every((row) => row.placement === "dot");
       const pathD =
-        rowSpan > 1
+        rowSpan > 1 && !allDots
           ? buildSteppedPillPath(
               rows.map((row) => ({ left: row.leftPx, right: row.rightPx })),
               ROW_HEIGHT,
@@ -465,6 +480,7 @@ const placeLabels = (
         layout: {
           kind: "moment",
           rows,
+          dotSizePx: allDots ? dotSizePx : BAR_HEIGHT,
           pathD,
         },
       };
@@ -648,8 +664,10 @@ export const TimeLineChart = ({
   // The grid's width before it is measured, from the card's own until that has been measured too.
   const gridGuess = (frameWidth || window.innerWidth) * screens;
 
-  // Keeps the active markers current for the rAF scroll flush and cancels any queued frame when
-  // the grid's span or ticks turn over.
+  // Keeps the active markers current for the rAF scroll flush, cancels any queued frame, and
+  // immediately syncs `scrollReading` from the scroller after `useOpenAtLatest` / `useKeepPlace`
+  // settle — so zooming while already at `scrollLeft === 0` (which fires no scroll event) still
+  // lights the right visible years.
   useLayoutEffect(() => {
     markersRef.current = markers;
     screensRef.current = screens;
@@ -657,7 +675,17 @@ export const TimeLineChart = ({
       cancelAnimationFrame(scrollFrame.current);
       scrollFrame.current = 0;
     }
-  }, [markers, screens]);
+    const target = scrollRef.current;
+    if (!target) return;
+    const maxScroll = target.scrollWidth - target.clientWidth;
+    const nextActive = yearAtPercent(markers, percentAtScroll(markers, target.scrollLeft, maxScroll));
+    const nextVisible = visibleYears(markers, target.scrollLeft, target.clientWidth, target.scrollWidth);
+    setScrollReading((prev) =>
+      prev.activeYear === nextActive && prev.screens === screens && sameYears(prev.visible, nextVisible)
+        ? prev
+        : { activeYear: nextActive, visible: nextVisible, screens },
+    );
+  }, [markers, screens, scrollRef]);
 
   useEffect(
     () => () => {
@@ -763,6 +791,7 @@ export const TimeLineChart = ({
               density={density}
               gridGuess={gridGuess}
               fit={fit}
+              scrollRef={scrollRef}
               highlightedGroup={highlightedGroup}
               onOpen={onOpen}
               onYear={onYear}
@@ -966,15 +995,14 @@ const buildPlacedRows = (
   labelFont: string,
 ) => {
   const combined = combineSameDayMoments(data);
-  const momentPadDays =
-    totalDays > 0 && gridPx > 0
-      ? Math.min(MAX_MOMENT_PAD_DAYS, Math.ceil((MOMENT_CLEARANCE_PX / gridPx) * totalDays))
-      : 0;
+  const dotSizePx = dotSizeFor(totalDays, gridPx);
+  const dotClearancePx = dotSizePx / 2 + 2;
+  const momentPadDays = totalDays > 0 && gridPx > 0 ? Math.ceil((dotClearancePx / gridPx) * totalDays) : 0;
   const [positionedData, maxRow] = packRows(combined, momentPadDays);
   const beneathRow = beneathRowOf(positionedData);
   const totalHeight =
     (maxRow + 1) * ROW_HEIGHT + SVG_PADDING * 2 - ROW_PADDING + (beneathRow !== undefined ? BENEATH_GAP : 0);
-  const placed = placeLabels(positionedData, startDate, endDate, totalDays, gridPx, labelFont);
+  const placed = placeLabels(positionedData, startDate, endDate, totalDays, gridPx, labelFont, dotSizePx);
   return { placed, beneathRow, totalHeight };
 };
 
@@ -1059,6 +1087,7 @@ const TimelineGrid = ({
   density,
   gridGuess,
   fit,
+  scrollRef,
   highlightedGroup,
   onOpen,
   onYear,
@@ -1074,6 +1103,7 @@ const TimelineGrid = ({
   /** The grid's width until it has been measured. */
   gridGuess: number;
   fit: boolean;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
   highlightedGroup?: string | null;
   onOpen: (mark: TimelineData) => void;
   onYear?: (year: YearNumber) => void;
@@ -1108,6 +1138,7 @@ const TimelineGrid = ({
   return (
     <TimelineCanvas
       gridRef={gridRef}
+      scrollRef={scrollRef}
       placed={placed}
       beneathRow={beneathRow}
       totalHeight={totalHeight}
@@ -1136,6 +1167,7 @@ const TimelineGrid = ({
 
 const TimelineCanvas = ({
   gridRef,
+  scrollRef,
   placed,
   beneathRow,
   totalHeight,
@@ -1151,6 +1183,7 @@ const TimelineCanvas = ({
   children,
 }: {
   gridRef: React.RefObject<SVGSVGElement | null>;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
   placed: PlacedTimelineData[];
   beneathRow: number | undefined;
   totalHeight: number;
@@ -1183,6 +1216,8 @@ const TimelineCanvas = ({
   const [sheetEvent, setSheetEvent] = useState<TimelineData | null>(null);
   const sheet = useDialogMount();
   const pendingKey = useRef<string | null>(null);
+  /** Suppresses hover re-arming on a mark that was just clicked open until the pointer leaves it. */
+  const pressedKey = useRef<string | null>(null);
   const enterTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const clearPending = () => {
@@ -1199,9 +1234,23 @@ const TimelineCanvas = ({
   // bar that was filtered out or repositioned.
   useEffect(() => {
     clearPending();
+    pressedKey.current = null;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setHovered(null);
   }, [placed]);
+
+  // Clear hover and any pending enter timer whenever the outer horizontal scroller moves under a
+  // stationary pointer (browsers do not fire `mousemove` when scrolled content shifts underneath).
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || coarse) return;
+    const onHorizontalScroll = () => {
+      clearPending();
+      setHovered((prev) => (prev === null ? null : null));
+    };
+    scroller.addEventListener("scroll", onHorizontalScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onHorizontalScroll);
+  }, [scrollRef, coarse]);
 
   // Escape closes an open timeline hover card; the popper's `.MuiTooltip-popper` class keeps
   // `useEscapeLeavesSubPage` from navigating back on the same keypress.
@@ -1260,6 +1309,7 @@ const TimelineCanvas = ({
     if (coarse) return;
     const hit = markFromEvent(e);
     if (!hit) {
+      pressedKey.current = null;
       if (hovered !== null || pendingKey.current !== null) {
         clearPending();
         setHovered(null);
@@ -1267,6 +1317,10 @@ const TimelineCanvas = ({
       return;
     }
     const member = memberOfHit(hit);
+    // Keep a clicked mark quiet until the pointer moves off it, so tiny drift before the dialog
+    // backdrop mounts cannot reopen the hover card above the dialog.
+    if (member.key === pressedKey.current) return;
+    pressedKey.current = null;
     // Returning to the already-open mark cancels any timer armed while crossing a neighbour and
     // keeps the card open without restarting the enter delay between a bar and its label.
     if (member.key === hovered?.key) {
@@ -1302,8 +1356,14 @@ const TimelineCanvas = ({
   };
 
   const handleMouseLeave = () => {
+    pressedKey.current = null;
     clearPending();
     setHovered(null);
+  };
+
+  const handleVerticalScroll = () => {
+    clearPending();
+    setHovered((prev) => (prev === null ? null : null));
   };
 
   const handleClick = (e: MouseEvent<HTMLDivElement>) => {
@@ -1322,6 +1382,7 @@ const TimelineCanvas = ({
       setSheetEvent(collapsedGroup ? hit.event : member);
       sheet.show();
     } else {
+      pressedKey.current = member.key;
       onOpen(member);
     }
   };
@@ -1349,6 +1410,7 @@ const TimelineCanvas = ({
         style={{ overflowY: "auto", minHeight: 0 }}
         onMouseMove={coarse ? undefined : handleMouseMove}
         onMouseLeave={coarse ? undefined : handleMouseLeave}
+        onScroll={coarse ? undefined : handleVerticalScroll}
         onClick={handleClick}
       >
         <Box
@@ -1494,13 +1556,17 @@ const TimelineText = ({
     const members = event.members ?? [event];
     const rowSpan = event.rowSpan ?? 1;
     const singleRow = layoutInfo.rows[0];
+    const dotSize = layoutInfo.dotSizePx;
+    const dotInsetY = (BAR_HEIGHT - dotSize) / 2;
+    const dotRadius =
+      dotSize < BAR_HEIGHT ? Math.max(1.75, (dotSize / BAR_HEIGHT) * (MOMENT_DOT_SIZE / 2)) : MOMENT_DOT_SIZE / 2;
 
     return (
       <g
         className="pd-tl-row"
         style={{ transform: `translate(${x}, ${y})`, opacity: dimmed ? 0.16 : 1 }}
       >
-        {rowSpan > 1 ? (
+        {layoutInfo.pathD ? (
           <path
             className="pd-tl-pill-multi"
             data-mark-index={index}
@@ -1511,13 +1577,13 @@ const TimelineText = ({
           />
         ) : (
           <rect
-            className="pd-tl-bar"
+            className={rowSpan > 1 ? "pd-tl-pill-multi" : "pd-tl-bar"}
             data-mark-index={index}
             x={singleRow.leftPx}
-            y={0.5}
+            y={dotInsetY + 0.5}
             width={singleRow.rightPx - singleRow.leftPx}
-            height={BAR_HEIGHT - 1}
-            rx={BAR_HEIGHT / 2}
+            height={(rowSpan - 1) * ROW_HEIGHT + dotSize - 1}
+            rx={dotSize / 2}
             fill={pillFill}
             stroke={pillStroke}
             strokeWidth={1}
@@ -1530,7 +1596,7 @@ const TimelineText = ({
               key={`dot-${member.key}`}
               cx={row.dotX}
               cy={memberIndex * ROW_HEIGHT + BAR_HEIGHT / 2}
-              r={MOMENT_DOT_SIZE / 2}
+              r={dotRadius}
               fill={member.colour}
               pointerEvents="none"
             />
@@ -1591,6 +1657,13 @@ const TimelineText = ({
   // Asked only by the two placements that put glyphs on the bar. Every other label is read against
   // the card and never needs it, and the chart draws hundreds of them.
   const onBar = spanning || centred ? theme.palette.getContrastText(event.colour) : undefined;
+  // An open bar tapers to 22% opacity over its trailing `OPEN_FADE_PX`: switch any glyphs reaching
+  // into that faded tail to card ink so white text never fades out on light paper.
+  const openSolidRatio = event.open ? Math.max(0.4, 1 - OPEN_FADE_PX / Math.max(layoutInfo.barPx, 1)) : 1;
+  const openSwitchPx = Math.round(layoutInfo.barPx * (openSolidRatio + (1 - openSolidRatio) * 0.45));
+  const splitOnFade = Boolean(event.open && (spanning || centred) && layoutInfo.textPx > openSwitchPx);
+  const splitPx = splitOnFade ? openSwitchPx : layoutInfo.barPx;
+  const gradientClip = spanning || splitOnFade;
 
   const labelStyle = {
     paddingLeft: leftPadding,
@@ -1598,21 +1671,20 @@ const TimelineText = ({
     marginLeft: leftOffset,
     width: labelWidth,
     /**
-     * A span is the one label crossing from its bar onto the card, so no single colour has
-     * contrast for the whole run — and a halo only softens the mismatch rather than removing it,
-     * which shows up worst in the light scheme where the text is dark and the bar beneath it is
-     * not.
+     * A span (or an open bar whose title runs into the faded tail) crosses from solid bar fill
+     * onto card ground, so no single colour has contrast for the whole run — and a halo only
+     * softens the mismatch rather than removing it, which shows up worst in the light scheme where
+     * the text is dark and the bar beneath it is not.
      *
-     * Painting the glyphs with a gradient clipped to the text switches colour at the bar's edge to
-     * the pixel, so each half gets the contrast it would have had on its own. The stops are hard,
-     * and measured from the element's left edge, which is the bar's left edge.
+     * Painting the glyphs with a gradient clipped to the text switches colour at `splitPx` to the
+     * pixel, so each half gets the contrast it would have had on its own.
      */
-    color: spanning ? "transparent" : centred ? onBar : onCard,
-    backgroundImage: spanning
-      ? `linear-gradient(to right, ${onBar} 0 ${layoutInfo.barPx}px, ${onCard} ${layoutInfo.barPx}px)`
+    color: gradientClip ? "transparent" : centred ? onBar : onCard,
+    backgroundImage: gradientClip
+      ? `linear-gradient(to right, ${onBar} 0 ${splitPx}px, ${onCard} ${splitPx}px)`
       : undefined,
-    WebkitBackgroundClip: spanning ? "text" : undefined,
-    backgroundClip: spanning ? "text" : undefined,
+    WebkitBackgroundClip: gradientClip ? "text" : undefined,
+    backgroundClip: gradientClip ? "text" : undefined,
   };
 
   return (
@@ -1743,7 +1815,7 @@ const TimeAxis = ({
           />
         )}
       </svg>
-      <Box sx={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      <Box sx={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
         {visibleTicks.map((tick) => {
           if (tick.level === "quarter" && density.quarterLabels) {
             return (
